@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "See which agent sessions across all Orca workspaces need your approval or just finished, as character chips in the sidebar and a status bar summary. Click or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",
@@ -38,6 +38,10 @@
       {
         "id": "looknmedam.statusPress",
         "title": "Looknme Dam: Go to approval (or open the sidebar)"
+      },
+      {
+        "id": "looknmedam.reloadPanel",
+        "title": "Looknme Dam: Reload the panel (if it stopped responding)"
       }
     ],
     "keybindings": [
@@ -48,7 +52,7 @@
         "id": "status",
         "text": "Looknme Dam",
         "icon": "agent",
-        "tooltip": "Looknme Dam — jumps to the session waiting for approval, or opens the sidebar",
+        "tooltip": "Looknme Dam — jumps to the session waiting for approval, or opens the sidebar (and reloads the panel if it stopped responding)",
         "command": "looknmedam.statusPress"
       }
     ],

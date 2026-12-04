@@ -79,6 +79,10 @@ Orca Settings → Plugins → Looknme Dam
 
 It does not ask to type into terminals, run agents or read your files.
 
+## If the panel says it stopped responding
+
+When Orca itself freezes for a few seconds, it may suspend the panel ("This plugin panel stopped responding and was suspended."), and Orca keeps it suspended until the panel is opened again. Click the **Looknme Dam status bar item** (with no approval waiting), or run `Looknme Dam: Reload the panel` from the command palette: the plugin closes and reopens the right sidebar so the panel comes back.
+
 ## Uninstall
 
 Disable or remove Looknme Dam in Orca Settings → Plugins. Nothing is left behind.

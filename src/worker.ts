@@ -47,6 +47,10 @@ const PREVIEW_TRIES = 2
 /** 작업 중이 이만큼 이어진 터미널부터, 이 간격으로 맨 아래 줄을 읽어 백그라운드 셸만 도는지 본다 */
 const BG_MIN_MS = 60_000
 const BG_CHECK_MS = 60_000
+/** 패널의 '살아 있음' 신호(3초마다)가 이만큼 끊기면 패널이 닫혔거나 Orca 가 '응답 없음'으로 멈춘 것 */
+const PANEL_STALE_MS = 7_000
+/** 사이드바를 연 뒤 패널이 다시 신호를 보내기를 기다리는 시간 */
+const PANEL_WAIT_MS = 2_000
 
 type Workspace = { id: string; name: string; status?: { state: string; terminalCount: number } }
 
@@ -71,6 +75,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** 저장해 둔 Orca locale 문자열, 패널이 이번 실행에서 언어를 알려 줬는지 */
   let savedLocale: string | null = null
   let panelLocaleSet = false
+  let panelAliveAt = 0
+  let panelLatest = { id: '', mountedAt: 0 }
   /** 완료·확인함 보관 기간 (설정 keepDays, 0 이면 계속 보관) */
   let keepMs = DEFAULT_KEEP_DAYS * DAY_MS
   let hidden = new Map<string, number>()
@@ -575,6 +581,40 @@ export default function activate(orca: OrcaWorkerApi): void {
     return opened
   }
 
+  /**
+   * 오른쪽 사이드바를 열고 닫는다. 멈춘 패널은 사이드바를 다시 열어야 새로 뜨므로 그것도 여기서 한다.
+   * - 패널 신호가 살아 있고 force 가 아니면: 한 번 뒤집는다 (보통의 열기/닫기)
+   * - force(팔레트의 '패널 다시 띄우기')인데 살아 있으면: 먼저 닫고 아래로
+   * - 그다음: 뒤집을 때마다 새 패널이 뜨기를 기다린다. 새 패널은 자기가 시작한 시각(mountedAt)을 알려 주므로
+   *   어느 뒤집기가 그 패널을 열었는지 알 수 있다. 신호가 늦게 와 그 뒤에 한 번 더 뒤집었으면(=지금 닫힘) 한 번 더 연다.
+   *   끝까지 새 패널이 없으면(사이드바에 다른 탭이 떠 있음) 세 번 뒤집어, 한 번 누른 것과 같은 상태로 끝난다.
+   * 겹쳐 눌러도 한 번만 돈다.
+   */
+  let reviving: Promise<void> | null = null
+  const toggleOrRevivePanel = (force = false): Promise<void> => {
+    reviving ??= (async () => {
+      const flips: number[] = []
+      const flip = async () => {
+        flips.push(Date.now())
+        await orca.host.call('commands.run', { action: 'sidebar.right.toggle' }).catch(() => {})
+      }
+      const fresh = Date.now() - panelAliveAt < PANEL_STALE_MS
+      if (fresh && !force) return flip()
+      if (fresh) await flip()
+      const before = panelLatest.id
+      for (let i = 0; i < 3 && !stopped; i++) {
+        await flip()
+        for (let waited = 0; waited < PANEL_WAIT_MS && panelLatest.id === before && !stopped; waited += 100) await sleep(100)
+        if (panelLatest.id !== before) {
+          const opener = flips.filter((t) => t <= panelLatest.mountedAt).length
+          if ((flips.length - opener) % 2 === 1 && !stopped) await flip()
+          return
+        }
+      }
+    })().finally(() => { reviving = null })
+    return reviving
+  }
+
   /** 가장 오래 기다린 승인 세션으로 이동 */
   const openNextWaiting = async (): Promise<{ row: Row | null; opened: boolean }> => {
     await settled()
@@ -609,6 +649,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     return { ok: true as const }
   })
+  /** 패널이 살아 있다고 알린다 (언제 시작한 패널인지와 함께) */
+  orca.panels.handle('panel.alive', async ({ id, mountedAt }) => {
+    panelAliveAt = Date.now()
+    // 가장 나중에 시작한 패널을 기억한다 (닫힌 옛 패널의 늦은 신호는 무시)
+    if (id !== panelLatest.id && Number.isFinite(mountedAt) && mountedAt >= panelLatest.mountedAt) panelLatest = { id, mountedAt }
+    return { ok: true as const }
+  })
   /** 패널이 Orca UI 언어를 알려 준다 → 상태 표시줄·알림도 같은 언어로 */
   orca.panels.handle('panel.locale', async ({ locale }) => {
     panelLocaleSet = true
@@ -639,8 +686,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   // 상태 표시줄을 누르면: 승인 대기가 있으면 그리로, 없으면 오른쪽 사이드바(룩앤미담 패널) 열기/닫기
   orca.commands.register('looknmedam.statusPress', async () => {
     const result = await openNextWaiting()
-    if (!result.row) await orca.host.call('commands.run', { action: 'sidebar.right.toggle' }).catch(() => {})
+    if (!result.row) await toggleOrRevivePanel()
     return moveMessage(result)
+  })
+  // 팔레트: 패널이 '응답 없음'으로 멈췄을 때 다시 띄우기
+  orca.commands.register('looknmedam.reloadPanel', async () => {
+    await toggleOrRevivePanel(true)
   })
 
   // 시작: 저장해 둔 완료 확인 표시를 읽고 전체를 한 번 맞춘다 (시작할 때는 알림 없음)

@@ -79,6 +79,10 @@ Orca 设置 → 插件 → Looknme Dam
 
 它不会请求向终端输入、运行智能体或读取你的文件的权限。
 
+## 面板显示"已停止响应"时
+
+Orca 本身卡住几秒时，可能会暂停面板（"This plugin panel stopped responding and was suspended."），并一直保持暂停，直到面板被重新打开。请点击**状态栏上的 Looknme Dam**（没有待批准时），或在命令面板运行 `Looknme Dam: Reload the panel`：插件会关闭再打开右侧边栏，让面板重新显示。
+
 ## 卸载
 
 在 Orca 设置 → 插件中停用或移除 Looknme Dam，不会留下任何东西。

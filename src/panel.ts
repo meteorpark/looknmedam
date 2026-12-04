@@ -74,6 +74,8 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 `
 
 const FILTER_KEY = 'looknmedam.filter'
+/** 워커에 '패널 살아 있음'을 알리는 간격 (워커의 PANEL_STALE_MS 보다 충분히 짧게) */
+const ALIVE_MS = 3_000
 const EMPTY: Counts = { all: 0, waiting: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
@@ -192,6 +194,13 @@ document.addEventListener('keydown', (ev) => {
 })
 
 orca.plugin.on('sessions.changed', apply)
+// 살아 있다고 워커에 알린다. Orca 가 패널을 '응답 없음'으로 멈추면 이 신호가 끊기고,
+// 워커는 상태 표시줄을 눌렀을 때 사이드바를 닫았다 열어 패널을 다시 띄운다
+const mountedAt = Date.now()
+const panelId = `${mountedAt}-${Math.random().toString(36).slice(2)}`
+const alive = () => void orca.plugin.request('panel.alive', { id: panelId, mountedAt }).catch(() => {})
+alive()
+setInterval(alive, ALIVE_MS)
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
 void load('sessions.get')
 // "몇 분 전" 글자만 30초마다 다시 그린다

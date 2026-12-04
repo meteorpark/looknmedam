@@ -16,6 +16,8 @@ declare module 'orca' {
     'session.hide': { input: { key: string }; output: { ok: true } }
     /** 패널이 Orca UI 언어(orca.locale)를 워커에 알려 준다 (상태 표시줄·알림 언어) */
     'panel.locale': { input: { locale: string }; output: { ok: true } }
+    /** 패널이 살아 있다고 알린다 (3초마다, 그 패널이 시작한 시각과 함께). 끊기면 상태 표시줄 누름이 패널을 다시 띄운다 */
+    'panel.alive': { input: { id: string; mountedAt: number }; output: { ok: true } }
     /** 완료 표시를 모두 지운다 */
     'sessions.dismissDone': { output: { ok: true } }
     /** 처음부터 다시 읽는다 */

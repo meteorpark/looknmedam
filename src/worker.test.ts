@@ -147,9 +147,69 @@ test('단축키·상태 표시줄: 가장 오래 기다린 승인 세션으로 �
 
   agents = [agent('t1', 'working', '빌드', 1)]
   await worker.request('sessions.refresh')
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() }) // 패널이 떠 있으면 한 번만 뒤집는다 (닫기)
   assert.equal(await worker.command('looknmedam.statusPress'), '승인을 기다리는 세션이 없어요')
-  assert.equal(paramsOf(h, 'commands.run').at(-1).action, 'sidebar.right.toggle')
+  assert.deepEqual(paramsOf(h, 'commands.run').map((p) => p.action), ['sidebar.right.toggle'])
   assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+/**
+ * 오른쪽 사이드바 흉내: sidebar.right.toggle 로 열고 닫히고, 열리면 새 패널이 delays 순서대로 늦게 신호를 보낸다.
+ * open 이 처음 상태 (멈춘 패널이 떠 있으면 true)
+ */
+async function sidebarWorker(open: boolean, delays: number[] = []) {
+  const side = { open, toggles: 0 }
+  let worker: Awaited<ReturnType<typeof mountWorker>> | null = null
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': { agents: [] },
+      'commands.run': () => {
+        side.toggles++
+        side.open = !side.open
+        if (side.open) {
+          const mountedAt = Date.now()
+          const id = `mount-${side.toggles}`
+          // 테스트가 끝난 뒤 도착한 신호는 버린다 (진짜 패널도 실패를 삼킨다)
+          setTimeout(() => void worker?.request('panel.alive', { id, mountedAt }).catch(() => {}), delays.shift() ?? 50)
+        }
+        return { ran: true }
+      }
+    },
+    storage: KO
+  })
+  worker = await mountWorker(main, { host: h })
+  return { side, worker }
+}
+
+test('멈춘 패널 다시 띄우기: 신호가 끊긴 채 열려 있으면 닫았다 열고, 새 패널 신호가 오면 멈춘다', async () => {
+  const { side, worker } = await sidebarWorker(true)
+  await worker.command('looknmedam.statusPress')
+  assert.equal(side.toggles, 2) // 닫기(신호 없음) → 열기(새 패널 신호)
+  assert.ok(side.open)
+  await worker.command('looknmedam.statusPress') // 이제 살아 있으니 그냥 닫기
+  assert.equal(side.toggles, 3)
+  assert.ok(!side.open)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('멈춘 패널 다시 띄우기: 새 패널 신호가 늦게 와 그사이 닫았으면 한 번 더 열어 열린 채 끝난다', async () => {
+  // 닫혀 있음 → 열기(패널 신호 2.5초 뒤) → 기다리다 닫기 → 그때 늦은 신호 도착 → 다시 열기
+  const { side, worker } = await sidebarWorker(false, [2_500, 50])
+  await worker.command('looknmedam.statusPress')
+  assert.equal(side.toggles, 3)
+  assert.ok(side.open)
+  await worker.deactivate()
+})
+
+test('팔레트 Reload the panel: 패널이 살아 있어도 닫았다 다시 열고, 겹쳐 눌러도 한 번만 돈다', async () => {
+  const { side, worker } = await sidebarWorker(true)
+  await worker.request('panel.alive', { id: 'first', mountedAt: Date.now() })
+  await Promise.all([worker.command('looknmedam.reloadPanel'), worker.command('looknmedam.reloadPanel')])
+  assert.equal(side.toggles, 2)
+  assert.ok(side.open)
   await worker.deactivate()
 })
 
