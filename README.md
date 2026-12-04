@@ -1,99 +1,91 @@
-# 룩앤미담 · Looknme Dam (Orca 플러그인)
+# Looknme Dam · 룩앤미담 (Orca plugin)
 
-"Look and me, Dam" — 담이를 봐 줘. 이름과 캐릭터는 담이에게서 왔습니다.
+**English** · [한국어](README.ko.md) · [中文](README.zh-CN.md)
 
-Orca에서 돌리는 에이전트(Claude Code 등) 세션 중 **승인을 기다리거나 끝난 것**을 한눈에 보여 주는 Orca 플러그인입니다.
+"Look and me, Dam" — *look at Dam*. The name and the character come from Dam, a little boy.
 
-- **상태 표시줄**: Orca 아래쪽에 `완료 1 · 작업 3`처럼 개수가 보이고, 승인 대기가 생기면 `승인 대기: API 수정 외 1`처럼 가장 오래 기다린 세션 이름으로 바뀝니다(주황·경고 아이콘). 누르면 그 세션의 터미널로 이동하고, 승인 대기가 없으면 오른쪽 사이드바를 열고 닫습니다.
-- **단축키 `Cmd+Option+L`** (명령 팔레트: `Looknme Dam: Go to the session waiting for approval`): 가장 오래 기다린 승인 대기 세션의 터미널로 바로 이동합니다.
-- **사이드바 패널 (Looknme Dam)**: 캐릭터 + 세션 이름 + 상태 칩이 쌓입니다. 위쪽 `전체 · 승인 · 완료 · 작업 · 확인함` 탭으로 걸러 봅니다.
-  - 승인 대기 칩은 주황 테두리로 깜빡이고, 그 터미널의 마지막 몇 줄(무엇을 묻는지)을 칩 아래에 보여 줍니다. 완료 칩은 초록 테두리입니다.
-  - 승인 → 완료 → 작업 → 대기 순서이고, 같은 분류 안에서는 오래 기다린 것이 위에 옵니다.
-  - 칩을 누르면 그 터미널로 이동합니다. 완료 칩은 열거나 `✓`를 누르면 `확인함`으로 옮겨집니다. `완료 모두 확인`으로 한꺼번에 옮길 수도 있습니다.
-  - 완료·확인함 칩에 마우스를 올리면 `×`가 나옵니다. 누르면 목록에서 지워지고, 그 세션이 다시 일하면 다시 나타납니다.
-  - 답은 끝났는데 백그라운드 셸(띄워 둔 서버 등)이 살아 있으면 Claude Code 가 계속 '작업 중'으로 보고합니다. 1분 넘게 작업 중인 터미널은 1분마다 맨 아래 줄을 읽어, 일하는 표시("esc to interrupt") 없이 `1 shell` 같은 표시만 있으면 회색 `백그라운드 셸 1개` 칩으로 바꾸고 상태 표시줄에서도 '작업' 대신 '백그라운드'로 셉니다. 화면 글자로 하는 추정이라 Claude Code 문구가 바뀌면 그냥 '작업 중'으로 보입니다. 채팅 창 세션에는 적용되지 않습니다.
-  - 제목은 Orca가 플러그인에 주는 세션 제목(Claude Code 대화 이름)을 따라가며, 바뀌면 20초 안에 반영됩니다. 탭 이름을 직접 바꾼 것은 Orca가 플러그인에 알려 주지 않아 따라가지 못합니다.
-  - Orca 채팅 창에서 도는 에이전트는 `채팅`으로 표시되고, 제목은 Orca 세션 기록에서 가져옵니다. 터미널이 없어서 누르면 그 워크스페이스를 엽니다.
-  - 색은 Orca 테마를 따릅니다: 밝은 테마는 흰 바탕에 연한 회색 칩, 어두운 테마는 짙은 칩.
-- **캐릭터**: 기본은 담이(버섯 머리에 혀를 내민 아이, 직접 그린 그림)이고, Orca 설정 → 플러그인 → Looknme Dam → `Character`에서 바꿉니다 (`dam` 담이, `blob` 몽글이, `cat` 고양이). 담이는 승인 필요면 손을 들고, 완료면 혀를 내밀고, 작업 중이면 노트북을 보고, 확인함이면 잡니다. 작은 칩에서도 구분되도록 오른쪽 위에 큰 표시(주황 !, 초록 ✓, 파란 …, 회색 Z)가 붙습니다.
-- **알림**: 에이전트가 승인을 기다리기 시작하면 데스크톱 알림을 띄웁니다. 완료 알림은 기본으로 꺼져 있습니다 (같은 설정 화면에서 켜고 끔).
-- 모든 워크스페이스를 함께 봅니다. 지금 보고 있는 워크스페이스만이 아닙니다.
-- **언어**: 패널·상태 표시줄·알림은 Orca UI 언어를 따릅니다 (영어·한국어·중국어 간체·일본어, 그 밖은 영어). Orca 설정 화면과 명령 팔레트에 보이는 이름은 Orca가 한 언어만 받아서 영어로 둡니다. 글자는 `src/i18n.ts`에 모여 있습니다.
+An Orca plugin that shows, at a glance, which agent sessions (Claude Code and others) **are waiting for your approval or just finished** — across every Orca workspace.
 
-## 세션의 흐름
+![Looknme Dam panel](assets/screenshot-light.png)
+
+## Features
+
+- **Status bar**: shows counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.
+- **Shortcut `Cmd+Option+L`** (command palette: `Looknme Dam: Go to the session waiting for approval`): jump straight to the terminal that has waited longest for approval.
+- **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Done · Working · Seen` tabs.
+  - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border.
+  - Order: approval → done → working → seen; within a group, the one waiting longest comes first.
+  - Click a chip to jump to its terminal. Opening a done chip, or pressing `✓`, moves it to `Seen`. `Mark all done as seen` does it for all of them.
+  - Hover a done or seen chip to show `×`, which removes it from the list. It comes back if that session starts working again.
+  - When the agent has answered but a background shell (a dev server, say) is still running, Claude Code keeps reporting "working". For terminals working longer than a minute, the plugin reads the bottom lines once a minute; if there is a shell marker like `1 shell` and no busy marker ("esc to interrupt"), the chip turns grey and reads `Background shell`. This is a guess from screen text: if Claude Code changes its wording, the chip simply stays "working".
+  - Titles follow the session title Orca gives plugins (the Claude Code conversation name) and update within 20 seconds. A tab you renamed by hand is not visible to plugins, so it is not followed.
+  - Agents running in Orca's chat pane are marked `chat`. They have no terminal, so clicking opens their workspace.
+  - Colors follow your Orca theme (light or dark).
+- **Dam**: raises a hand when approval is needed, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
+- **Notifications**: a desktop notification when an agent starts waiting for approval. Done notifications are off by default.
+- Covers every workspace, not just the one you are looking at.
+- **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
+
+## Session lifecycle
 
 ```
-작업 중 ──(사람이 허용해야 하는 일)──▶ 승인 필요 ──(허용)──▶ 작업 중
-작업 중 ──(받은 지시를 다 처리하고 멈춤)──▶ 완료 ──(열어 봄 / ✓)──▶ 확인함
-완료·확인함 ──(새 지시)──▶ 작업 중
+Working ──(needs a human to allow something)──▶ Needs approval ──(allowed)──▶ Working
+Working ──(finished the instructions and stopped)──▶ Done ──(opened / ✓)──▶ Seen
+Done / Seen ──(new instructions)──▶ Working
 ```
 
-- **완료**는 "에이전트가 받은 지시를 끝내고 다음 지시를 기다림"입니다. 프로젝트 전체가 끝났다는 뜻은 아닙니다.
-- **확인함**은 이미 본 완료입니다.
-- 목록에서 빠지는 때: 완료·확인함은 **완료된 지 7일**(설정 `Keep finished sessions (days)`, 0 이하면 계속 보관)이 지나거나 `×`로 지울 때, 모든 세션은 **터미널·채팅 탭을 닫을 때**(늦어도 20초 안). 승인 필요·작업 중은 기간이 지나도 빠지지 않습니다.
+- **Done** means "the agent finished what it was asked and is waiting for the next instruction", not that the whole project is finished.
+- **Seen** is a done session you have already looked at.
+- Sessions leave the list when: done and seen ones are **7 days old** or removed with `×`; any session's **terminal or chat tab is closed** (within 20 seconds). Approval and working sessions never expire.
 
-## 설치
+## Settings
 
-Orca에서 설치합니다. 따로 실행할 앱, `install.sh`, Claude Code 훅은 없습니다.
+Orca Settings → Plugins → Looknme Dam
 
-1. Orca 설정 → 플러그인에서 플러그인 기능을 켭니다 ("Turn on plugins").
-2. 플러그인 목록에서 `Looknme Dam`을 찾아 설치하거나, 레포 주소 `https://github.com/meteorpark/looknmedam`(또는 내려받은 폴더)를 플러그인으로 추가합니다.
-3. Orca가 보여 주는 권한 목록을 확인하고 승인합니다.
+| Setting | Default | Meaning |
+|---|---|---|
+| `Keep finished sessions (days)` | 7 | How long done and seen sessions stay. 0 or less keeps them until the terminal closes |
+| `Notify when approval is needed` | on | Notification when an agent waits for approval |
+| `Notify when done` | off | Notification when an agent finishes (can be frequent) |
 
-| 권한 | 쓰는 곳 |
+## Install
+
+1. In Orca Settings → Plugins, turn plugins on ("Turn on plugins").
+2. Find `Looknme Dam` in the plugin directory and install it, or use Add plugin → From a Git URL… with `https://github.com/meteorpark/looknmedam`.
+3. Review the access list Orca shows and approve it.
+
+| Access | Used for |
 |---|---|
-| `agent:read` | 에이전트 상태 변화 받기 |
-| `workspace:read` | 워크스페이스 이름과 그 안의 에이전트 목록 읽기 |
-| `workspace:write` | 칩을 눌렀을 때 그 터미널(또는 워크스페이스)로 이동, 사이드바 열기 |
-| `terminal:read` | 승인 대기 터미널의 마지막 몇 줄 읽기 (승인 대기로 바뀐 순간 한 번, 화면에만 보여 주고 저장하지 않음) |
-| `history:read` | 채팅 창 에이전트의 세션 제목 읽기 (대화 내용은 받지 않음) |
-| `notifications:show` | 승인 대기·완료 알림 |
-| `storage:own` | 확인함·지운 세션 표시와 패널이 알려 준 언어 저장 (플러그인 전용 저장소) |
-| `settings:own` | 캐릭터·보관 기간·알림 설정 |
+| `agent:read` | Receive agent status changes |
+| `workspace:read` | Read workspace names and the agents in them |
+| `workspace:write` | Jump to a terminal (or workspace) when you click a chip; open the sidebar |
+| `terminal:read` | Read the last few lines of a terminal waiting for approval, and the bottom lines of long-running ones (shown only, never stored) |
+| `history:read` | Read session titles of chat-pane agents (not the conversation) |
+| `notifications:show` | Approval and done notifications |
+| `storage:own` | Remember seen/removed sessions and the language (plugin-private storage) |
+| `settings:own` | Keep-days and notification settings |
 
-터미널에 글자를 보내거나, 에이전트를 실행하거나, 파일을 읽는 권한은 요청하지 않습니다.
+It does not ask to type into terminals, run agents or read your files.
 
-## 제거
+## Uninstall
 
-Orca 설정 → 플러그인에서 Looknme Dam을 끄거나 제거합니다. 남는 것은 없습니다.
+Disable or remove Looknme Dam in Orca Settings → Plugins. Nothing is left behind.
 
-## 예전 Looknme 앱(Electron)과 다른 점
-
-예전 앱은 맥 메뉴 막대와 화면 위 목록으로 보여 주고 Claude Code 훅으로 상태를 받았습니다. 플러그인은 Orca 안에서만 동작하므로 다음은 할 수 없습니다.
-
-- Orca 밖(맥 메뉴 막대, 화면 위)에 표시하기
-- 그 자리에서 [허용]/[거부] 누르기 → 칩에서 무엇을 묻는지 보고, 눌러서 해당 터미널로 이동한 뒤 승인합니다
-- Orca 밖에서 실행한 Claude 세션 보기
-
-예전 앱을 쓰고 있었다면 `~/.looknme/app/uninstall.sh`로 지웁니다 (훅·자동 실행·설치본 정리).
-
-## 캐릭터 추가
-
-`art/<id>/`에 `waiting.svg`·`done.svg`·`working.svg`·`idle.svg`(정사각 viewBox 권장)와 표시 이름 `name.txt`를 넣고 다음을 실행합니다.
+## Development
 
 ```bash
-node tools/gen-characters.mjs   # src/characters.ts 를 다시 만듦
-```
-
-그다음 `orca-plugin.json`의 `character` 설정 `enum`에 `<id>`를 더합니다. 기본값을 바꾸려면 `default`도 바꿉니다.
-
-## 개발
-
-```bash
-orca plugin test . --json     # 테스트
-orca plugin validate . --json # 규격 검사
+orca plugin test . --json        # tests
+orca plugin validate . --json    # manifest and API checks
 npx -p typescript tsc -p . --noEmit
-orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다시 불러오기
-orca plugin shot local.looknmedam --panel sessions --width 360   # 패널을 Orca가 그린 그대로 PNG로
+orca plugin dev watch . --json   # load into Orca and reload on save
 ```
 
-- `src/sessions.ts`: 분류·정렬·상태 표시줄 문구·알림 판정·미리보기 줄 고르기 (순수 함수)
-- `src/worker.ts`: 워크스페이스·에이전트 상태 수집, 상태 표시줄, 알림, 단축키·명령, 미리보기·세션 제목, 패널 요청 처리. Orca가 잦은 요청을 거절하므로 다시 읽기는 한 번에 하나만 돌고, 패널·상태 표시줄·저장은 1초씩 모아 바뀐 것만 보냅니다. 응답에 `undefined` 값이 있으면 Orca가 거절하므로 값 없는 필드는 넣지 않습니다
-- `panel/index.html` → `src/panel.ts`: 사이드바 패널 (HTML, 테마별 색). 칩 HTML은 `src/chips.ts`
-- `src/characters.ts`: `art/`에서 만든 캐릭터 그림 (직접 고치지 않음)
-- `src/protocol.ts`: 패널 ↔ 워커 요청·이벤트 약속
-- `assets/`: 플러그인 목록용 아이콘·커버·스크린숏 (예시 데이터로 그림)
+- `src/sessions.ts`: grouping, sorting, status-bar text, notification rules, preview lines (pure functions)
+- `src/worker.ts`: state collection, status bar, notifications, shortcut and commands, panel requests
+- `panel/index.html` → `src/panel.ts`: the sidebar panel; chip HTML lives in `src/chips.ts`
+- `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
+- `src/characters.ts`: Dam drawings generated from `art/dam/` (`node tools/gen-characters.mjs`; do not edit by hand)
 
-## 라이선스
+## License
 
-코드는 MIT입니다 ([LICENSE](LICENSE)). 담이 캐릭터 그림(`art/dam/`, `src/characters.ts` 안의 담이 그림, `assets/`)은 MIT에 포함되지 않으며 저작권자가 모든 권리를 가집니다. 이 플러그인 안에서 그대로 쓰는 것 말고는 따로 쓰거나 고치거나 배포하지 마세요.
+The code is MIT ([LICENSE](LICENSE)). The Dam artwork (`art/dam/`, the Dam drawings in `src/characters.ts`, and `assets/`) is not covered by the MIT License; all rights are reserved. Please do not reuse, modify or redistribute it outside this plugin.
