@@ -1,0 +1,175 @@
+// 세션 상태를 모으고 분류하는 순수 로직 (Orca 를 부르지 않음 → 테스트가 쉽다)
+//
+// 한 세션의 흐름 (Claude Code 기준):
+//   작업 중 ──(사람이 허용해야 하는 일)──▶ 승인 필요 ──(허용)──▶ 작업 중
+//   작업 중 ──(받은 지시를 다 처리하고 멈춤)──▶ 완료 ──(사람이 열어 봄 / ✓)──▶ 확인함
+//   완료·확인함 ──(새 지시)──▶ 작업 중
+//   완료·확인함 은 보관 기간(기본 7일)이 지나거나 × 로 지우면 목록에서 빠진다. 터미널을 닫으면 바로 빠진다.
+import { t, type Lang } from './i18n'
+
+/** Orca 가 알려 주는 에이전트 상태. blocked·waiting 은 둘 다 "사람이 봐야 함" */
+export type AgentState = 'working' | 'blocked' | 'waiting' | 'done'
+
+/** 패널 분류: 전체 / 승인 / 완료 / 작업 / 확인함(확인한 완료). 화면 글자는 i18n.ts */
+export type Category = 'all' | 'waiting' | 'done' | 'working' | 'idle'
+
+export const CATEGORIES: Category[] = ['all', 'waiting', 'done', 'working', 'idle']
+
+export type Counts = Record<Category, number>
+
+export type Row = {
+  /** 터미널 id (없으면 Orca 의 pane 키) */
+  key: string
+  terminalId: string | null
+  workspaceId: string | null
+  workspaceName: string
+  title: string
+  agent: string | null
+  state: AgentState
+  /** 이 상태가 시작된 시각 (ms) */
+  since: number
+  /** 완료를 확인해서 대기로 옮겼는지 */
+  dismissed: boolean
+  /** 터미널이 아닌 Orca 채팅 창에서 도는 에이전트 (누르면 워크스페이스만 열 수 있음) */
+  chat?: boolean
+  /** 승인 대기일 때 터미널 마지막 몇 줄 (무엇을 묻는지) */
+  preview?: string[]
+  /** 작업 중인데 실제로는 답이 끝나고 백그라운드 셸만 돌고 있으면 그 셸 개수 (터미널 맨 아래 줄로 추정) */
+  background?: number
+}
+
+/** 작업 중으로 보이지만 백그라운드 셸만 돌고 있는 세션인지 */
+export const isBackground = (row: Row): boolean => row.state === 'working' && (row.background ?? 0) > 0
+
+/** Claude Code 가 일하는 중이면 화면 아래에 보이는 줄 ("esc to interrupt") */
+const BUSY = /\b(esc|ctrl\s*\+\s*c) to interrupt\b/i
+/** 백그라운드 셸 표시 ("⏵⏵ auto mode on · 1 shell · ↓ to manage", "done 9:59 AM · 2 shells still running") */
+const SHELLS = /(\d+)\s+(?:background\s+)?(?:shells?|bash(?:es)?|background tasks?)\b/i
+
+/** 터미널 마지막 출력으로 "답은 끝났고 백그라운드 셸만 도는 중"인지 본다. 맞으면 셸 개수, 아니면 null.
+ *  화면 글자로 하는 추정이라, 일하는 표시가 보이거나 셸 표시가 없으면 null (= 그냥 작업 중으로 둔다) */
+export function backgroundShells(lines: readonly string[]): number | null {
+  const tail = lines
+    .map((l) => l.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').trim())
+    .filter(Boolean)
+    .slice(-12)
+  if (tail.some((l) => BUSY.test(l))) return null
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const m = SHELLS.exec(tail[i])
+    if (m) return Number(m[1]) > 0 ? Number(m[1]) : null
+  }
+  return null
+}
+
+export function categoryOf(row: Row): Exclude<Category, 'all'> {
+  if (row.state === 'blocked' || row.state === 'waiting') return 'waiting'
+  if (row.state === 'working') return 'working'
+  return row.dismissed ? 'idle' : 'done'
+}
+
+export function countByCategory(rows: readonly Row[]): Counts {
+  const c: Counts = { all: rows.length, waiting: 0, done: 0, working: 0, idle: 0 }
+  for (const r of rows) c[categoryOf(r)] += 1
+  return c
+}
+
+const ORDER: Record<Exclude<Category, 'all'>, number> = { waiting: 0, done: 1, working: 2, idle: 3 }
+
+/** 승인 → 완료 → 작업 → 대기, 같은 분류 안에서는 오래 기다린 것부터 */
+export function sortRows(rows: readonly Row[]): Row[] {
+  return [...rows].sort((a, b) => ORDER[categoryOf(a)] - ORDER[categoryOf(b)] || a.since - b.since)
+}
+
+export function matches(row: Row, filter: Category): boolean {
+  return filter === 'all' || categoryOf(row) === filter
+}
+
+/** 화면에 보일 제목. 제목을 모르는 세션은 "claude 채팅" / "에이전트" 처럼 언어에 맞춰 붙인다 */
+export function displayTitle(row: Row, lang: Lang): string {
+  if (row.title.trim()) return row.title
+  const m = t(lang)
+  return row.chat ? m.agentChat(row.agent || m.agent) : row.agent || m.agent
+}
+
+/** 완료·확인함 세션이 보관 기간을 넘겼는지 (넘기면 목록에서 뺀다) */
+export function expired(row: Row, now: number, keepMs: number): boolean {
+  return row.state === 'done' && keepMs > 0 && now - row.since > keepMs
+}
+
+/** 가장 오래 기다린 승인 대기 세션 (없으면 undefined) */
+export function oldestWaiting(rows: readonly Row[]): Row | undefined {
+  return rows.filter((r) => categoryOf(r) === 'waiting').sort((a, b) => a.since - b.since)[0]
+}
+
+/** 승인 창의 질문 줄 ("Do you want to proceed?", "허용할까요?" 같은 물음표로 끝나는 줄) */
+const QUESTION = /\?\s*$|\b(proceed|allow|approve|permission)\b/i
+/** 선택지 줄 ("❯ 1. Yes", "2. No, and tell Claude…") */
+const OPTION = /^[❯›>▸]?\s*\d+[.)]\s/
+/** 화면 아래 안내 줄 (단축키 안내·상태 줄) */
+const FOOTER = /\besc to (cancel|interrupt)\b|\bshift\s*\+\s*tab\b|\bctrl\s*\+|⏵⏵|\? for shortcuts/i
+const LINE_MAX = 200
+
+/** 미리보기에 질문이 들어 있는지 (없으면 승인 창이 아직 안 그려진 것일 수 있음) */
+export function hasQuestion(lines: readonly string[]): boolean {
+  return lines.some((l) => QUESTION.test(l))
+}
+
+/** 터미널 마지막 출력에서 미리보기 줄을 고른다.
+ *  승인 창이면 "무엇을 하려는지 + 질문"(선택지·안내 줄은 뺌), 아니면 끝에서 max 줄.
+ *  색·제어·방향 바꾸기 문자와 테두리를 지우고 줄마다 길이를 자른다 (터미널 글자는 믿지 않는다) */
+export function previewLines(lines: readonly string[], max = 4): string[] {
+  const clean: string[] = []
+  for (const raw of lines) {
+    const line = raw
+      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '') // 색 코드(CSI)
+      .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g, '') // OSC
+      .replace(/[\u0000-\u001F\u007F-\u009F‎‏‪-‮⁦-⁩]/g, '') // 제어·방향 바꾸기 문자
+      .replace(/[│┃║╭╮╰╯┌┐└┘├┤─━═⎿▌▐]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!line || /^[-=_.·•\s]+$/.test(line) || FOOTER.test(line)) continue
+    clean.push(cut(line, LINE_MAX))
+  }
+  let q = -1
+  for (let i = clean.length - 1; i >= 0; i--) if (QUESTION.test(clean[i]) && !OPTION.test(clean[i])) { q = i; break }
+  if (q < 0) return clean.filter((l) => !OPTION.test(l)).slice(-max)
+  const before = clean.slice(0, q).filter((l) => !OPTION.test(l)).slice(-(max - 1))
+  return [...before, clean[q]]
+}
+
+export function cut(text: string, max: number): string {
+  const chars = [...text]
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : text
+}
+
+/** 상태 표시줄 문구. 승인 대기가 있으면 그 세션 이름을, 없으면 개수를 보여 준다 */
+export function statusLine(rows: readonly Row[], c: Counts, lang: Lang): string {
+  const first = oldestWaiting(rows)
+  if (first) return t(lang).statusWaiting(cut(displayTitle(first, lang), 18), Math.max(0, c.waiting - 1))
+  return statusText(c, lang, rows.filter(isBackground).length)
+}
+
+/** 상태 표시줄 문구: 승인 2 · 완료 1 · 작업 3 · 백그라운드 1 (0 인 분류는 뺀다).
+ *  백그라운드 셸만 도는 세션은 '작업'에서 빼서 따로 센다 */
+export function statusText(c: Counts, lang: Lang, background = 0): string {
+  const m = t(lang)
+  const counts = m.statusCounts({ waiting: c.waiting, done: c.done, working: c.working - background, background })
+  return counts || (c.all ? m.statusSeenOnly(c.idle) : m.statusNone)
+}
+
+export function statusTone(c: Counts): 'warning' | 'success' | 'neutral' {
+  if (c.waiting) return 'warning'
+  if (c.done) return 'success'
+  return 'neutral'
+}
+
+/** 상태가 바뀌어서 알림을 띄울지: 사람이 봐야 하는 상태로 새로 들어왔을 때만 */
+export function notifyKind(
+  prev: AgentState | undefined,
+  next: AgentState
+): 'waiting' | 'done' | null {
+  const needsYou = (s: AgentState | undefined) => s === 'blocked' || s === 'waiting'
+  if (needsYou(next) && !needsYou(prev)) return 'waiting'
+  if (next === 'done' && prev !== undefined && prev !== 'done') return 'done'
+  return null
+}

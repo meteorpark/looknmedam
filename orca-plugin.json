@@ -1,0 +1,103 @@
+{
+  "manifestVersion": 2,
+  "id": "looknmedam",
+  "name": "Looknme Dam",
+  "version": "0.8.0",
+  "description": "See which agent sessions across all Orca workspaces need your approval or just finished, as character chips in the sidebar and a status bar summary. Click or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
+  "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
+  "license": "MIT",
+  "repository": "https://github.com/meteorpark/looknmedam",
+  "homepage": "https://github.com/meteorpark/looknmedam#readme",
+  "icon": "assets/icon.png",
+  "cover": { "path": "assets/cover.png", "alt": "Looknme Dam: the Dam character in four states — needs approval, done, working and seen" },
+  "screenshots": [
+    { "path": "assets/screenshot-light.png", "alt": "Sidebar panel with agent sessions grouped as approval, done, working, background shell and seen", "caption": "One glance, every agent", "theme": "light" },
+    { "path": "assets/screenshot-dark.png", "alt": "The same panel in a dark Orca theme", "caption": "Follows your Orca theme", "theme": "dark" },
+    { "path": "assets/screenshot-ko.png", "alt": "The panel in Korean", "caption": "English, Korean, Chinese and Japanese", "theme": "light" }
+  ],
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "sessions",
+        "title": "Looknme Dam",
+        "icon": "bell",
+        "entry": "panel/index.html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "looknmedam.nextWaiting",
+        "title": "Looknme Dam: Go to the session waiting for approval"
+      },
+      {
+        "id": "looknmedam.statusPress",
+        "title": "Looknme Dam: Go to approval (or open the sidebar)"
+      }
+    ],
+    "keybindings": [
+      { "command": "looknmedam.nextWaiting", "key": "Mod+Alt+L" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "status",
+        "text": "Looknme Dam",
+        "icon": "agent",
+        "tooltip": "Looknme Dam — jumps to the session waiting for approval, or opens the sidebar",
+        "command": "looknmedam.statusPress"
+      }
+    ],
+    "events": [
+      { "on": "agent.status.changed" },
+      { "on": "workspace.changed" },
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" }
+    ],
+    "settings": [
+      {
+        "key": "character",
+        "title": "Character",
+        "description": "Character shown on each chip: dam (Dam, default), blob or cat.",
+        "type": "string",
+        "enum": ["dam", "blob", "cat"],
+        "default": "dam"
+      },
+      {
+        "key": "keepDays",
+        "title": "Keep finished sessions (days)",
+        "description": "Done and seen sessions leave the list after this many days. You can also remove one with ×. 0 or less keeps them until the terminal closes.",
+        "type": "integer",
+        "default": 7
+      },
+      {
+        "key": "notifyWaiting",
+        "title": "Notify when approval is needed",
+        "description": "Show a desktop notification when an agent starts waiting for your approval.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "notifyDone",
+        "title": "Notify when done",
+        "description": "Show a desktop notification when an agent finishes. Can be frequent with many sessions.",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "agent:read" },
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "terminal:read" },
+    { "kind": "history:read" },
+    { "kind": "notifications:show" },
+    { "kind": "storage:own" },
+    { "kind": "settings:own" }
+  ]
+}

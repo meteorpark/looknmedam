@@ -1,0 +1,664 @@
+// 룩앤미담(Looknme Dam) 워커: Orca 의 모든 워크스페이스에서 에이전트 상태를 모아
+// 상태 표시줄 개수 · 사이드바 패널 목록 · 승인/완료 알림으로 보여 준다.
+// 저장 파일을 고치면 워커가 다시 시작되므로, 남겨야 하는 것(완료 확인 표시)은 storage 에 둔다.
+//
+// Orca 는 잦은 호출을 "요청이 너무 많습니다"(rate_limited)로 거절한다. 그래서
+//  - 전체 다시 읽기(sync)는 한 번에 하나만 돌고, 도는 중에 들어온 요청은 끝난 뒤 한 번으로 합친다
+//  - 패널·상태 표시줄·저장은 바뀐 것만, 1초씩 모아서 보낸다
+import type { OrcaWorkerApi } from 'orca/worker'
+import { langOf, t, type Lang } from './i18n'
+import type { Snapshot } from './protocol'
+import {
+  backgroundShells,
+  countByCategory,
+  cut,
+  displayTitle,
+  expired,
+  hasQuestion,
+  notifyKind,
+  oldestWaiting,
+  previewLines,
+  sortRows,
+  statusLine,
+  statusTone,
+  type AgentState,
+  type Row
+} from './sessions'
+
+const STATUS_ITEM = 'status'
+const DISMISSED = 'dismissed'
+/** 사람이 × 로 지운 세션: key → 지울 때의 since (상태가 다시 바뀌면 다시 보인다) */
+const HIDDEN = 'hidden'
+/** 패널이 알려 준 Orca UI 언어 (워커에는 언어 정보가 없다) */
+const LOCALE = 'locale'
+const DAY_MS = 86_400_000
+const DEFAULT_KEEP_DAYS = 7
+/** 터미널이 닫혀 에이전트가 사라진 것을 거두는 주기. 상태 변화 자체는 이벤트로 바로 온다 */
+const RESYNC_MS = 20_000
+/** 워크스페이스 변경 이벤트가 몰릴 때 다시 읽기를 미루는 시간 */
+const SYNC_DEBOUNCE_MS = 1_000
+const PUBLISH_MS = 1_000
+/** 채팅 세션 제목을 다시 읽는 최소 간격 */
+const TITLES_MS = 60_000
+/** 승인 대기로 바뀐 뒤 화면이 그려질 때까지 기다렸다 읽는 시간, 읽기 사이 간격, 한 승인 대기당 최대 읽기 횟수 */
+const PREVIEW_DELAY_MS = 700
+const PREVIEW_GAP_MS = 200
+const PREVIEW_TRIES = 2
+/** 작업 중이 이만큼 이어진 터미널부터, 이 간격으로 맨 아래 줄을 읽어 백그라운드 셸만 도는지 본다 */
+const BG_MIN_MS = 60_000
+const BG_CHECK_MS = 60_000
+
+type Workspace = { id: string; name: string; status?: { state: string; terminalCount: number } }
+
+let deactivateHook: (() => void) | null = null
+
+export default function activate(orca: OrcaWorkerApi): void {
+  const rows = new Map<string, Row>()
+  const names = new Map<string, string>()
+  /** 이벤트의 pane 키 → 목록 키 (이벤트에 터미널 id 가 빠져 와도 같은 줄로 모으려고) */
+  const paneAlias = new Map<string, string>()
+  /** 에이전트 세션 id → 목록 키 */
+  const sessionAlias = new Map<string, string>()
+  /** 마지막으로 이벤트가 그 줄을 바꾼 시점의 sync 세대 */
+  const touchedGen = new Map<string, number>()
+  let dismissed = new Set<string>()
+  let gen = 0
+  let ready = false // 첫 sync 가 끝나기 전에는 알림을 띄우지 않는다
+  let stopped = false
+  let rev = 0
+  /** 처음엔 이 컴퓨터의 언어, 패널이 열리면 Orca UI 언어로 맞춘다 */
+  let lang: Lang = langOf(Intl.DateTimeFormat().resolvedOptions().locale)
+  /** 저장해 둔 Orca locale 문자열, 패널이 이번 실행에서 언어를 알려 줬는지 */
+  let savedLocale: string | null = null
+  let panelLocaleSet = false
+  /** 완료·확인함 보관 기간 (설정 keepDays, 0 이면 계속 보관) */
+  let keepMs = DEFAULT_KEEP_DAYS * DAY_MS
+  let hidden = new Map<string, number>()
+
+  const minor = () => (orca.api.major > 1 ? 99 : orca.api.minor)
+  const retryAfter = (e: unknown) => (e as { retryAfterMs?: number })?.retryAfterMs ?? 2_000
+
+  /** 목록에 보일 세션: × 로 지운 것과 보관 기간이 지난 완료는 뺀다 */
+  const visible = (now = Date.now()) =>
+    [...rows.values()].filter((r) => !hidden.has(r.key) && !expired(r, now, keepMs))
+
+  const snapshot = (): Snapshot => {
+    const list = sortRows(visible())
+    return { rev: ++rev, rows: list, counts: countByCategory(list) }
+  }
+
+  // ── 패널·상태 표시줄 갱신 ──────────────────────────────────────────────
+  let postTimer: ReturnType<typeof setTimeout> | null = null
+  let lastPanel = ''
+  let lastStatus = ''
+  let postAt = 0
+  /** 패널·상태 표시줄에 보낸다. 잦은 갱신은 1초씩 모으고, 사람이 누른 동작(delay 0)은 기다리던 것도 당겨서 바로 보낸다 */
+  const publish = (delay = PUBLISH_MS) => {
+    if (stopped) return
+    const at = Date.now() + delay
+    if (postTimer) {
+      if (at >= postAt) return
+      clearTimeout(postTimer)
+    }
+    postAt = at
+    postTimer = setTimeout(() => {
+      postTimer = null
+      if (stopped) return
+      const snap = snapshot()
+      const panelSig = JSON.stringify(snap.rows)
+      if (panelSig !== lastPanel) {
+        lastPanel = panelSig
+        orca.panels.post('sessions.changed', snap)
+      }
+      const status = {
+        id: STATUS_ITEM,
+        text: statusLine(snap.rows, snap.counts, lang),
+        icon: snap.counts.waiting ? 'warning' : 'agent',
+        tone: statusTone(snap.counts),
+        tooltip: t(lang).tooltip(snap.counts)
+      } as const
+      const statusSig = JSON.stringify(status)
+      if (statusSig === lastStatus) return
+      lastStatus = statusSig // 보내는 중에 또 보내지 않게 먼저 적고, 실패하면 지워서 다시 보낸다
+      orca.host.call('statusBar.update', status).catch((e) => {
+        if (lastStatus === statusSig) lastStatus = ''
+        publish(retryAfter(e))
+      })
+    }, delay)
+  }
+
+  // ── 완료 확인 표시 저장 (바뀌었을 때만) ────────────────────────────────
+  let lastSaved = ''
+  const saveDismissed = () => {
+    const list = [...dismissed].sort()
+    const sig = JSON.stringify(list)
+    if (sig === lastSaved) return
+    lastSaved = sig
+    orca.storage.set(DISMISSED, list).catch(() => {
+      if (lastSaved === sig) lastSaved = ''
+    })
+  }
+
+  let lastHidden = ''
+  /** prune: 모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 세션 표시를 버린다 (일부만 읽힌 때 버리면 안 됨) */
+  const saveHidden = (prune = false) => {
+    if (prune) for (const key of [...hidden.keys()]) if (!rows.has(key)) hidden.delete(key)
+    const obj = Object.fromEntries([...hidden].sort(([a], [b]) => a.localeCompare(b)))
+    const sig = JSON.stringify(obj)
+    if (sig === lastHidden) return
+    lastHidden = sig
+    orca.storage.set(HIDDEN, obj).catch(() => {
+      if (lastHidden === sig) lastHidden = ''
+    })
+  }
+
+  /** 보관 기간 설정 (일, 정수). 0 이하 = 계속 보관, 숫자가 아니면 기본 7일 */
+  const loadKeep = async () => {
+    const v = await orca.settings.get('keepDays').catch(() => undefined)
+    const days = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : DEFAULT_KEEP_DAYS
+    keepMs = days * DAY_MS
+  }
+
+  const notify = async (kind: 'waiting' | 'done', row: Row) => {
+    const settings = await orca.settings.get().catch(() => ({}) as Record<string, unknown>)
+    const on = kind === 'waiting' ? settings.notifyWaiting !== false : settings.notifyDone === true
+    if (!on || stopped) return
+    const m = t(lang)
+    const head = kind === 'waiting' ? m.notifyWaiting : m.notifyDone
+    await orca.host
+      .call('notifications.show', { title: `${head} — ${row.workspaceName || m.currentWorkspace}`, body: displayTitle(row, lang) })
+      .catch(() => {})
+  }
+
+  /** 상태 하나를 반영하고, 사람이 봐야 하는 상태로 새로 바뀌었으면 알린다 */
+  const apply = (next: Row) => {
+    const prev = rows.get(next.key)
+    const changed = !prev || prev.state !== next.state
+    // 완료 확인 표시는 완료 상태로 남아 있는 동안만 유지. 처음 보는 세션은 저장해 둔 표시를 따른다
+    let isDismissed = false
+    if (next.state === 'done') isDismissed = prev ? !changed && prev.dismissed : dismissed.has(next.key)
+    // Orca 는 undefined 값이 든 응답을 "JSON 이 아님"으로 거절한다 → 값이 없는 필드는 아예 넣지 않는다
+    const { chat: _c, preview: _p, background: _b, ...base } = next
+    const chat = next.chat ?? prev?.chat
+    const preview = changed ? undefined : prev?.preview // 상태가 바뀌면 예전 미리보기는 버린다
+    const background = changed ? undefined : prev?.background // 백그라운드 판정도 상태가 바뀌면 다시
+    // × 로 지운 세션은 상태가 실제로 바뀌면(다시 일함) 다시 보인다. 처음 보는 줄(재시작 직후)은 저장한 숨김을 따른다
+    if (prev && prev.state !== next.state && hidden.delete(next.key)) saveHidden()
+    const row: Row = {
+      ...base,
+      ...(chat ? { chat: true } : {}),
+      ...(preview ? { preview } : {}),
+      ...(background ? { background } : {}),
+      dismissed: isDismissed,
+      since: changed || !prev ? next.since : prev.since
+    }
+    rows.set(row.key, row)
+    if (row.dismissed) dismissed.add(row.key)
+    else dismissed.delete(row.key)
+    if (ready) {
+      const kind = notifyKind(prev?.state, row.state)
+      if (kind) void notify(kind, row)
+    }
+  }
+
+  const forget = (key: string) => {
+    rows.delete(key)
+    touchedGen.delete(key)
+    previewed.delete(key)
+    bgCheckedAt.delete(key)
+    for (const [k, v] of paneAlias) if (v === key) paneAlias.delete(k)
+    for (const [k, v] of sessionAlias) if (v === key) sessionAlias.delete(k)
+  }
+
+  // ── 채팅 세션 제목 ─────────────────────────────────────────────────────
+  // 채팅 창 에이전트는 터미널 제목이 없어 "claude" 로만 보인다. Orca 세션 기록에서 제목을 가져온다
+  let sessionTitles = new Map<string, string>()
+  let titlesAt = 0
+  let titlesLoading = false
+  /** 제목이 비었거나 에이전트 이름 그대로면 쓸모없는 제목으로 본다 (표시 이름은 패널이 언어에 맞게 붙인다) */
+  const goodTitle = (title: string | null | undefined, agentName: string | null) => {
+    const t = title?.trim()
+    if (!t || t === agentName) return ''
+    return t
+  }
+  /** 세션 기록 제목은 첫 메시지 앞부분일 수 있다 → 첫 줄만, 짧게 */
+  const historyTitle = (title: string) => cut(title.split('\n')[0].trim(), 60)
+  /** sync 를 붙잡지 않도록 따로 돌고, 끝나면 패널을 갱신한다 */
+  const loadSessionTitles = () => {
+    if (titlesLoading || stopped || Date.now() - titlesAt < TITLES_MS || minor() < 9) return
+    titlesLoading = true
+    titlesAt = Date.now()
+    void (async () => {
+      try {
+        const { sessions } = await orca.host.call('agent.listSessions', { limit: 200 })
+        const next = new Map<string, string>() // 지금 기록에 있는 것만 둔다 (계속 쌓이지 않게)
+        for (const s of sessions) if (s.title?.trim()) next.set(s.sessionId, historyTitle(s.title))
+        sessionTitles = next
+      } catch (e) {
+        orca.log(`세션 제목을 읽지 못함: ${(e as Error).message}`)
+        return
+      } finally {
+        titlesLoading = false
+      }
+      let changed = false
+      for (const [sessionId, key] of sessionAlias) {
+        const row = rows.get(key)
+        const title = goodTitle(sessionTitles.get(sessionId), row?.agent ?? null)
+        if (row?.chat && title && !goodTitle(row.title, row.agent)) {
+          rows.set(key, { ...row, title })
+          changed = true
+        }
+      }
+      if (changed) publish()
+    })()
+  }
+
+  // ── 승인 대기 미리보기 ─────────────────────────────────────────────────
+  // 승인을 기다리는 터미널의 마지막 몇 줄을 읽어 칩 아래에 보여 준다 (무엇을 묻는지).
+  // 승인 창이 그려질 시간을 조금 준 뒤 읽고, 질문이 안 보이면 한 번만 더 읽는다
+  const previewed = new Map<string, { since: number; tries: number; asked: boolean }>()
+  let previewing = false
+  let previewAgain = false
+  let previewRetry: ReturnType<typeof setTimeout> | null = null
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const needsPreview = (row: Row) => {
+    if (!(row.state === 'blocked' || row.state === 'waiting') || !row.terminalId) return false
+    const p = previewed.get(row.key)
+    return !p || p.since !== row.since || (!p.asked && p.tries < PREVIEW_TRIES)
+  }
+  const refreshPreviews = async (): Promise<void> => {
+    if (stopped) return
+    if (previewing) {
+      previewAgain = true // 읽는 중에 들어온 요청은 끝난 뒤 한 번 더
+      return
+    }
+    previewing = true
+    try {
+      do {
+        previewAgain = false
+        if (![...rows.values()].some(needsPreview)) break
+        await sleep(PREVIEW_DELAY_MS)
+        for (const row of [...rows.values()]) {
+          if (stopped) return
+          if (!needsPreview(row)) continue
+          const p = previewed.get(row.key)
+          const tries = p && p.since === row.since ? p.tries + 1 : 1
+          let lines: string[]
+          try {
+            lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: 60 })).lines
+          } catch (e) {
+            orca.log(`터미널을 읽지 못함: ${(e as Error).message}`)
+            if ((e as { code?: string }).code === 'rate_limited') {
+              // 한도에 걸리면 멈추고 기다렸다가 다시 (이번 줄은 읽은 것으로 치지 않는다)
+              if (!previewRetry) previewRetry = setTimeout(() => { previewRetry = null; void refreshPreviews() }, retryAfter(e))
+              return
+            }
+            previewed.set(row.key, { since: row.since, tries: PREVIEW_TRIES, asked: false }) // 다른 실패는 다시 시도하지 않음
+            continue
+          }
+          const now = rows.get(row.key)
+          if (!now || now.since !== row.since) continue // 읽는 사이 상태가 바뀜 → 다음 바퀴에서
+          const preview = previewLines(lines)
+          previewed.set(row.key, { since: row.since, tries, asked: hasQuestion(preview) })
+          if (preview.length) {
+            rows.set(row.key, { ...now, preview })
+            publish()
+          }
+          await sleep(PREVIEW_GAP_MS)
+        }
+      } while (!stopped && (previewAgain || [...rows.values()].some(needsPreview)))
+    } finally {
+      previewing = false
+    }
+  }
+
+  // ── 백그라운드 셸만 도는 '작업 중' 가려내기 ───────────────────────────
+  // Claude Code 는 답을 끝냈어도 백그라운드 셸(띄워 둔 서버 등)이 살아 있으면 계속 '작업 중'으로 보고한다.
+  // 플러그인 API 에는 그 구분이 없어서, 오래 작업 중인 터미널의 맨 아래 줄을 가끔 읽어 추정한다
+  const bgCheckedAt = new Map<string, number>()
+  let bgChecking = false
+  const needsBgCheck = (row: Row, now: number) =>
+    row.state === 'working' &&
+    !!row.terminalId &&
+    now - row.since >= BG_MIN_MS &&
+    now - (bgCheckedAt.get(row.key) ?? 0) >= BG_CHECK_MS
+  const checkBackground = async (): Promise<void> => {
+    if (bgChecking || stopped) return
+    bgChecking = true
+    try {
+      for (const row of [...rows.values()]) {
+        if (stopped) return
+        if (!needsBgCheck(row, Date.now())) continue
+        bgCheckedAt.set(row.key, Date.now())
+        let lines: string[]
+        try {
+          lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: 30 })).lines
+        } catch (e) {
+          if ((e as { code?: string }).code === 'rate_limited') {
+            bgCheckedAt.delete(row.key) // 이번 것은 읽지 못했으니 다음 바퀴에 다시
+            return
+          }
+          continue
+        }
+        const now = rows.get(row.key)
+        if (!now || now.state !== 'working' || now.since !== row.since) continue // 읽는 사이 상태가 바뀜
+        const shells = backgroundShells(lines)
+        if ((shells ?? undefined) !== now.background) {
+          const { background: _b, ...rest } = now
+          rows.set(row.key, shells ? { ...rest, background: shells } : rest)
+          publish()
+        }
+        await sleep(PREVIEW_GAP_MS)
+      }
+    } finally {
+      bgChecking = false
+    }
+  }
+
+  // ── 전체 다시 읽기 ─────────────────────────────────────────────────────
+  /** 모든 워크스페이스를 다시 읽어 목록을 맞춘다. 닫힌 터미널은 빠진다 */
+  const syncOnce = async () => {
+    const myGen = ++gen
+    let workspaces: Workspace[]
+    try {
+      const res = minor() >= 7
+        ? await orca.host.call('workspace.list', { includeStatus: true })
+        : await orca.host.call('workspace.list')
+      workspaces = res.workspaces
+    } catch (e) {
+      orca.log(`workspace.list 실패: ${(e as Error).message}`)
+      return
+    }
+    if (stopped) return
+    names.clear()
+    for (const w of workspaces) names.set(w.id, w.name)
+
+    // 워크스페이스별 조회는 host API 1.10 부터. 그 전에는 지금 보는 워크스페이스만
+    const targets: (string | undefined)[] = minor() >= 10
+      ? workspaces
+          .filter((w) => !w.status || (w.status.terminalCount > 0 && w.status.state !== 'inactive'))
+          .map((w) => w.id)
+      : [undefined]
+
+    const seen = new Set<string>()
+    const failed = new Set<string | null>()
+    let missingTitle = false
+    for (const workspaceId of targets) {
+      let agents
+      try {
+        agents = (await orca.host.call('agents.list', workspaceId ? { workspaceId } : {})).agents
+      } catch {
+        failed.add(workspaceId ?? null) // 못 읽은 워크스페이스의 줄은 지우지 않고 둔다
+        continue
+      }
+      if (stopped) return
+      for (const a of agents) {
+        const key = a.terminalId ?? (a.sessionId ? `s:${a.sessionId}` : `${workspaceId ?? 'focused'}:${a.agent ?? '?'}`)
+        seen.add(key)
+        if (a.sessionId) sessionAlias.set(a.sessionId, key)
+        const prev = rows.get(key)
+        const chat = !a.terminalId // 터미널이 없는 에이전트 = Orca 채팅 창
+        if (chat && a.sessionId && !sessionTitles.has(a.sessionId)) missingTitle = true
+        // 상태와 상관없는 정보(이름·제목·에이전트 종류): 이벤트는 이것을 모르므로 조회 결과로 채운다
+        const meta = {
+          // 이름·제목을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 (displayTitle)
+          workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
+          title:
+            a.task?.title ||
+            // 세션 기록 제목은 채팅 창 에이전트에만 (터미널 줄은 터미널 제목이 더 정확하다)
+            (chat && a.sessionId && goodTitle(sessionTitles.get(a.sessionId), a.agent ?? null)) ||
+            // 탭 제목(Orca 가 지금 보여 주는 이름)이 우선. 탭 이름을 바꾸면 다음 다시 읽기에 따라간다
+            goodTitle(a.title, a.agent ?? null) ||
+            goodTitle(prev?.title, a.agent ?? null) ||
+            '',
+          agent: a.agent ?? null
+        }
+        // 이번 sync 가 도는 사이 이벤트가 바꾼 줄, 또는 이벤트가 이미 더 새 상태를 알려 준 줄은
+        // 상태는 그대로 두고 이름·제목만 맞춘다 (계속 일하는 세션은 매번 이벤트가 와서, 안 그러면 제목을 영영 못 받는다)
+        if (
+          prev &&
+          (touchedGen.get(key) === myGen || (touchedGen.has(key) && a.state !== prev.state && a.stateStartedAt < prev.since))
+        ) {
+          rows.set(key, { ...prev, ...meta, ...(chat ? { chat: true } : {}) })
+          continue
+        }
+        apply({
+          key,
+          terminalId: a.terminalId ?? null, // 빠져 오면 undefined 가 되어 Orca 가 응답을 거절한다
+          workspaceId: workspaceId ?? null,
+          ...meta,
+          state: a.state,
+          since: a.stateStartedAt,
+          dismissed: false,
+          chat
+        })
+      }
+    }
+    for (const [key, row] of [...rows]) {
+      if (seen.has(key) || touchedGen.get(key) === myGen || failed.has(row.workspaceId)) continue
+      if (failed.has(null) && row.workspaceId === null) continue
+      forget(key)
+    }
+    if (missingTitle) loadSessionTitles()
+    void refreshPreviews()
+    void checkBackground() // 다시 읽기(20초)마다 불리지만, 한 터미널은 1분에 한 번만 읽는다
+    // 저장해 둔 확인 표시는 모두 읽어 낸 때에만 거른다 (일부만 읽힌 상태로 거르면 지워지면 안 될 것까지 지워진다)
+    if (failed.size === 0) dismissed = new Set([...dismissed].filter((k) => rows.has(k)))
+    saveDismissed()
+    saveHidden(failed.size === 0)
+    publish()
+  }
+
+  const boot = Promise.all([
+    orca.storage.get(DISMISSED).then((v) => {
+      if (Array.isArray(v)) dismissed = new Set(v.filter((x): x is string => typeof x === 'string'))
+      lastSaved = JSON.stringify([...dismissed].sort())
+    }),
+    orca.storage.get(HIDDEN).then((v) => {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        hidden = new Map(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
+      }
+      lastHidden = JSON.stringify(Object.fromEntries([...hidden].sort(([a], [b]) => a.localeCompare(b))))
+    }),
+    orca.storage.get(LOCALE).then((v) => {
+      if (typeof v !== 'string') return
+      savedLocale = v
+      if (!panelLocaleSet) lang = langOf(v) // 패널이 먼저 알려 줬으면 그 값이 최신이다
+    }),
+    loadKeep()
+  ])
+    .then(() => {})
+    .catch(() => {})
+  // 보관 기간을 설정 화면에서 바꾸면 바로 반영
+  orca.settings.onDidChange(() => void loadKeep().then(() => publish()))
+
+  let running: Promise<void> | null = null
+  let again = false
+  /** 다시 읽기. 이미 돌고 있으면 끝난 뒤 한 번만 더 돈다 */
+  const sync = (): Promise<void> => {
+    if (running) {
+      again = true
+      return running
+    }
+    running = (async () => {
+      await boot
+      do {
+        again = false
+        await syncOnce()
+        ready = true
+      } while (again && !stopped)
+    })().finally(() => {
+      running = null
+    })
+    return running
+  }
+  /** 지금 도는 sync 만 기다린다 (뒤에 줄 선 것까지 기다리지 않음) */
+  const settled = () => running ?? boot
+
+  let syncTimer: ReturnType<typeof setTimeout> | null = null
+  const syncSoon = () => {
+    if (syncTimer || stopped) return
+    syncTimer = setTimeout(() => {
+      syncTimer = null
+      void sync()
+    }, SYNC_DEBOUNCE_MS)
+  }
+
+  // ── 이벤트 ─────────────────────────────────────────────────────────────
+  orca.events.on('agent.status.changed', (e) => {
+    if (stopped) return
+    if (e.terminalId) paneAlias.set(e.paneKey, e.terminalId)
+    const key =
+      e.terminalId ??
+      paneAlias.get(e.paneKey) ??
+      (e.sessionId ? sessionAlias.get(e.sessionId) ?? `s:${e.sessionId}` : undefined) ??
+      e.paneKey
+    if (e.sessionId) sessionAlias.set(e.sessionId, key)
+    touchedGen.set(key, gen)
+    const workspaceId = e.workspaceListId ?? e.workspaceId
+    const prev = rows.get(key)
+    apply({
+      key,
+      terminalId: e.terminalId ?? prev?.terminalId ?? null,
+      workspaceId: prev?.workspaceId ?? workspaceId ?? null,
+      workspaceName: prev?.workspaceName || (workspaceId && names.get(workspaceId)) || '',
+      // 터미널 제목은 자주 바뀐다(스피너 등). 이미 아는 제목(작업 제목)이 있으면 그대로 둔다
+      title: prev?.title || e.title || '',
+      agent: prev?.agent ?? null,
+      state: (e.mainAgent?.state ?? e.state) as AgentState,
+      since: e.mainAgent?.stateStartedAt ?? e.receivedAt,
+      dismissed: false
+    })
+    saveDismissed()
+    publish()
+    void refreshPreviews()
+  })
+  orca.events.on('workspace.changed', syncSoon)
+  orca.events.on('workspace.created', syncSoon)
+  orca.events.on('workspace.removed', syncSoon)
+
+  // ── 패널 요청 ──────────────────────────────────────────────────────────
+  orca.panels.handle('sessions.get', async () => {
+    await settled()
+    return snapshot()
+  })
+  orca.panels.handle('sessions.refresh', async () => {
+    await sync()
+    return snapshot()
+  })
+
+  /** 완료 표시를 지워 대기로 옮긴다 (완료가 아니면 아무것도 안 함) */
+  const dismiss = (key: string): boolean => {
+    const row = rows.get(key)
+    if (!row || row.state !== 'done' || row.dismissed) return false
+    rows.set(key, { ...row, dismissed: true })
+    dismissed.add(key)
+    return true
+  }
+
+  /** 그 세션의 터미널로 이동 (안 되면 워크스페이스를 연다). 열면 완료 표시는 지운다 */
+  const openRow = async (row: Row): Promise<boolean> => {
+    let opened = false
+    try {
+      if (row.terminalId) opened = (await orca.host.call('terminal.focus', { terminalId: row.terminalId })).focused
+      if (!opened && row.workspaceId) {
+        await orca.host.call('workspace.open', { workspaceId: row.workspaceId })
+        opened = true
+      }
+    } catch (e) {
+      orca.log(`열기 실패: ${(e as Error).message}`)
+    }
+    if (opened && dismiss(row.key)) {
+      saveDismissed()
+      publish(0)
+    }
+    return opened
+  }
+
+  /** 가장 오래 기다린 승인 세션으로 이동 */
+  const openNextWaiting = async (): Promise<{ row: Row | null; opened: boolean }> => {
+    await settled()
+    const row = oldestWaiting([...rows.values()]) ?? null
+    return { row, opened: row ? await openRow(row) : false }
+  }
+  const moveMessage = ({ row, opened }: { row: Row | null; opened: boolean }) => {
+    const m = t(lang)
+    if (!row) return m.noneWaiting
+    const title = displayTitle(row, lang)
+    return opened ? m.movedTo(title) : m.moveFailed(title)
+  }
+
+  orca.panels.handle('session.open', async ({ key }) => {
+    const row = rows.get(key)
+    return { opened: row ? await openRow(row) : false }
+  })
+  orca.panels.handle('session.dismiss', async ({ key }) => {
+    if (dismiss(key)) {
+      saveDismissed()
+      publish(0)
+    }
+    return { ok: true as const }
+  })
+  /** × : 완료·확인함 세션을 목록에서 지운다. 그 세션이 다시 일하면(상태가 바뀌면) 다시 보인다 */
+  orca.panels.handle('session.hide', async ({ key }) => {
+    const row = rows.get(key)
+    if (row && row.state === 'done') {
+      hidden.set(key, row.since)
+      saveHidden()
+      publish(0)
+    }
+    return { ok: true as const }
+  })
+  /** 패널이 Orca UI 언어를 알려 준다 → 상태 표시줄·알림도 같은 언어로 */
+  orca.panels.handle('panel.locale', async ({ locale }) => {
+    panelLocaleSet = true
+    const next = langOf(locale)
+    if (next !== lang) {
+      lang = next
+      publish()
+    }
+    await boot // 저장값을 읽은 뒤에 비교해야 재시작 직후 같은 값을 또 쓰거나 다른 값을 빠뜨리지 않는다
+    if (locale !== savedLocale) {
+      savedLocale = locale
+      void orca.storage.set(LOCALE, locale).catch(() => {})
+    }
+    return { ok: true as const }
+  })
+  orca.panels.handle('sessions.dismissDone', async () => {
+    let any = false
+    for (const key of [...rows.keys()]) any = dismiss(key) || any
+    if (any) {
+      saveDismissed()
+      publish(0)
+    }
+    return { ok: true as const }
+  })
+
+  // 단축키·팔레트: 승인 대기 세션으로 바로 가기
+  orca.commands.register('looknmedam.nextWaiting', async () => moveMessage(await openNextWaiting()))
+  // 상태 표시줄을 누르면: 승인 대기가 있으면 그리로, 없으면 오른쪽 사이드바(룩앤미담 패널) 열기/닫기
+  orca.commands.register('looknmedam.statusPress', async () => {
+    const result = await openNextWaiting()
+    if (!result.row) await orca.host.call('commands.run', { action: 'sidebar.right.toggle' }).catch(() => {})
+    return moveMessage(result)
+  })
+
+  // 시작: 저장해 둔 완료 확인 표시를 읽고 전체를 한 번 맞춘다 (시작할 때는 알림 없음)
+  void sync()
+  const timer = setInterval(() => void sync(), RESYNC_MS)
+  // 이 타이머 때문에 프로세스가 끝나지 못하는 일이 없게 (테스트가 실패해 deactivate 가 안 불려도)
+  ;(timer as { unref?: () => void }).unref?.()
+
+  deactivateHook = () => {
+    stopped = true
+    clearInterval(timer)
+    if (postTimer) clearTimeout(postTimer)
+    if (syncTimer) clearTimeout(syncTimer)
+    if (previewRetry) clearTimeout(previewRetry)
+  }
+}
+
+export function deactivate(): void {
+  deactivateHook?.()
+  deactivateHook = null
+}
