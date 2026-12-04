@@ -2,7 +2,8 @@
 // 칩을 누르면 그 터미널로 이동하고, 완료 칩의 ✓ 는 완료 표시만 지운다.
 // 색은 Orca 테마를 따른다: Orca 가 <html> 에 light/dark 클래스를 붙이고 바뀌면 바로 바꿔 준다.
 import type { Snapshot } from './protocol'
-import { artOf, esc, listHtml, tabsHtml } from './chips'
+import { DAM } from './characters'
+import { esc, listHtml, tabsHtml } from './chips'
 import { langOf, t } from './i18n'
 import { countByCategory, type Category, type Counts, type Row } from './sessions'
 
@@ -79,7 +80,6 @@ let rows: Row[] = []
 let counts: Counts = EMPTY
 let loaded = false
 let rev = -1
-let art = artOf(undefined)
 let filter: Category = 'all'
 try {
   const saved = localStorage.getItem(FILTER_KEY)
@@ -100,7 +100,7 @@ function render(): void {
       ? `[data-filter="${CSS.escape(active.dataset.filter)}"]`
       : null
   $('tabs').innerHTML = tabsHtml(counts, filter, lang)
-  if (loaded) $('list').innerHTML = listHtml(rows, counts, filter, Date.now(), art, lang)
+  if (loaded) $('list').innerHTML = listHtml(rows, counts, filter, Date.now(), DAM, lang)
   $('dismissAll').style.display = counts.done ? '' : 'none'
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
 }
@@ -122,18 +122,6 @@ async function load(name: 'sessions.get' | 'sessions.refresh'): Promise<void> {
     $('err').textContent = m.loadError((e as Error).message)
     $('err').style.display = 'block'
   }
-}
-
-/** 설정의 캐릭터를 읽는다 (설정 화면에서 바꾸면 바로 다시 그림) */
-let characterSeq = 0
-async function loadCharacter(): Promise<void> {
-  const seq = ++characterSeq
-  try {
-    const value = await orca.settings.get('character')
-    if (seq !== characterSeq) return // 더 나중에 시작한 읽기가 있으면 그 결과를 쓴다
-    art = artOf(value)
-    render()
-  } catch {}
 }
 
 /** 워커 응답을 기다리지 않고 화면부터 바꾼다 (워커가 보내는 다음 목록이 최종 상태) */
@@ -204,8 +192,6 @@ document.addEventListener('keydown', (ev) => {
 })
 
 orca.plugin.on('sessions.changed', apply)
-orca.settings.onDidChange(() => void loadCharacter())
-void loadCharacter()
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
 void load('sessions.get')
 // "몇 분 전" 글자만 30초마다 다시 그린다

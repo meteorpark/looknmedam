@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "See which agent sessions across all Orca workspaces need your approval or just finished, as character chips in the sidebar and a status bar summary. Click or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",
@@ -59,14 +59,6 @@
       { "on": "workspace.removed" }
     ],
     "settings": [
-      {
-        "key": "character",
-        "title": "Character",
-        "description": "Character shown on each chip: dam (Dam, default), blob or cat.",
-        "type": "string",
-        "enum": ["dam", "blob", "cat"],
-        "default": "dam"
-      },
       {
         "key": "keepDays",
         "title": "Keep finished sessions (days)",

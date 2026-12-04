@@ -8,6 +8,18 @@ An Orca plugin that shows, at a glance, which agent sessions (Claude Code and ot
 
 ![Looknme Dam panel](assets/screenshot-light.png)
 
+## Why, when Orca already shows agent status?
+
+Orca shows agent state on tabs, on worktree cards and in its Agents feed. That tells you **what every agent is doing**. Looknme Dam answers one narrower question, fast: **who needs me right now, and what do they want?**
+
+- **Approvals first, in one list.** Every workspace in one sidebar panel, sorted approval → done → working, longest wait on top. No scanning worktree cards one by one, no experimental dashboard to turn on.
+- **One key to get there.** `Cmd+Option+L`, or a click on the status bar, jumps to the terminal that has waited longest. The status bar names that session, so you know before you switch.
+- **See the question before you jump.** An approval chip shows the terminal's last lines — the command and the question — so you know if it is a quick "yes".
+- **A ping when it needs you.** A desktop notification the moment an agent starts waiting for approval, not only when it finishes.
+- **Done stays out of the way.** Done moves to `Seen` once you look, leaves after 7 days, or goes now with `×`.
+- **Background shells aren't "working".** A finished agent that left a dev server running turns grey (`Background shell`) instead of looking busy forever.
+- And Dam's face tells you the state before you read a word.
+
 ## Features
 
 - **Status bar**: shows counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.

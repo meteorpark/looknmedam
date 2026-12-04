@@ -1,16 +1,10 @@
 // 패널 칩 HTML 을 만드는 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다)
-import { CHARACTERS, DEFAULT_CHARACTER, type Art } from './characters'
+import { type Art } from './characters'
 import { t, type Lang } from './i18n'
 import { CATEGORIES, categoryOf, cut, displayTitle, isBackground, matches, type Category, type Counts, type Row } from './sessions'
 
 export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
-}
-
-/** 설정값으로 캐릭터를 고른다. 모르는 값이면 기본 캐릭터 */
-export function artOf(id: unknown): Art {
-  // hasOwn: "constructor" 같은 값이 Object 기본 속성을 집어 오지 않게
-  return (typeof id === 'string' && Object.hasOwn(CHARACTERS, id) && CHARACTERS[id]) || CHARACTERS[DEFAULT_CHARACTER]
 }
 
 /** 몇 분 전 (now 기준) */

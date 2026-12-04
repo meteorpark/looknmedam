@@ -1,6 +1,7 @@
 // 패널 칩 HTML·상태 표시줄 문구·화면 글자 (순수 함수)
 import { assert, test } from 'orca/testing'
-import { ago, artOf, chipHtml, esc, listHtml, tabsHtml } from './chips'
+import { DAM } from './characters'
+import { ago, chipHtml, esc, listHtml, tabsHtml } from './chips'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, type Row } from './sessions'
 
@@ -8,7 +9,7 @@ const row = (key: string, state: Row['state'], title: string, since = 0, dismiss
   key, terminalId: key, workspaceId: 'w1', workspaceName: '홈페이지', title, agent: 'claude', state, since, dismissed
 })
 const NOW = 10 * 60_000
-const BLOB = artOf(undefined)
+const BLOB = DAM
 const chip = (r: Row, lang: Lang = 'ko') => chipHtml(r, NOW, BLOB, lang)
 
 test('칩: 상태별 클래스·글자·버튼 (완료는 ✓와 ×, 확인함은 ×만, 나머지는 없음)', () => {
@@ -100,13 +101,12 @@ test('제목을 모르는 세션은 언어에 맞는 이름, 보관 기간이 �
   assert.equal(expired(row('t1', 'done', 'a', 0), week * 10, 0), false) // 0 = 계속 보관
 })
 
-test('캐릭터: 기본은 담이, 설정값으로 몽글이·고양이, 모르는 값은 기본', () => {
-  assert.equal(artOf(undefined).name, '담이')
-  assert.equal(artOf('blob').name, '몽글이')
-  assert.equal(artOf('cat').name, '고양이')
-  assert.equal(artOf('없는캐릭터').name, '담이')
-  assert.equal(artOf('constructor').name, '담이')
-  assert.ok(chipHtml(row('t1', 'working', 'a'), NOW, artOf('cat'), 'ko').includes(artOf('cat').working))
+test('캐릭터: 담이 하나, 상태마다 다른 그림', () => {
+  assert.equal(DAM.name, '담이')
+  const pics = [DAM.waiting, DAM.done, DAM.working, DAM.idle]
+  assert.equal(new Set(pics).size, 4)
+  assert.ok(chipHtml(row('t1', 'working', 'a'), NOW, DAM, 'ko').includes(DAM.working))
+  assert.ok(chipHtml(row('t2', 'blocked', 'a'), NOW, DAM, 'ko').includes(DAM.waiting))
 })
 
 test('채팅 칩·승인 미리보기', () => {
