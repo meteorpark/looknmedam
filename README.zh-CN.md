@@ -102,6 +102,10 @@ orca plugin dev watch . --json   # 加载到 Orca，保存时自动重新加载
 - `src/i18n.ts`：界面文字（英语、韩语、中文、日语）
 - `src/characters.ts`：由 `art/dam/` 生成的 Dam 图（`node tools/gen-characters.mjs`，请勿手动修改）
 
+## 同一作者的其他插件
+
+[Dev Tools](https://github.com/meteorpark/devtools-orca)：另一个 Orca 插件，在侧边栏面板中解码 JWT（JSON Web Token）、时间戳和 JSON。
+
 ## 许可
 
 代码采用 MIT 许可（[LICENSE](LICENSE)）。Dam 角色图（`art/dam/`、`src/characters.ts` 中的 Dam 图以及 `assets/`）不在 MIT 许可范围内，保留所有权利。请勿在本插件之外使用、修改或再分发。

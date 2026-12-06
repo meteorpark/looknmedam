@@ -102,6 +102,10 @@ orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다
 - `src/i18n.ts`: 화면 글자 (영어·한국어·중국어·일본어)
 - `src/characters.ts`: `art/dam/`에서 만든 담이 그림 (`node tools/gen-characters.mjs`로 다시 만듦, 직접 고치지 않음)
 
+## 같은 제작자의 다른 플러그인
+
+[Dev Tools](https://github.com/meteorpark/devtools-orca) — 사이드바 패널에서 JWT(JSON Web Token), 타임스탬프, JSON을 해독해 보는 또 다른 Orca 플러그인입니다.
+
 ## 라이선스
 
 코드는 MIT입니다([LICENSE](LICENSE)). 담이 그림(`art/dam/`, `src/characters.ts` 안의 담이 그림, `assets/`)은 MIT에 포함되지 않으며 저작권자가 모든 권리를 가집니다. 이 플러그인 안에서 그대로 쓰는 것 말고는 따로 쓰거나 고치거나 배포하지 마세요.

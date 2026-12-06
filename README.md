@@ -102,6 +102,10 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
 - `src/characters.ts`: Dam drawings generated from `art/dam/` (`node tools/gen-characters.mjs`; do not edit by hand)
 
+## Also by the author
+
+[Dev Tools](https://github.com/meteorpark/devtools-orca) — another Orca plugin: decode JWTs (JSON Web Tokens), timestamps and JSON in a sidebar panel.
+
 ## License
 
 The code is MIT ([LICENSE](LICENSE)). The Dam artwork (`art/dam/`, the Dam drawings in `src/characters.ts`, and `assets/`) is not covered by the MIT License; all rights are reserved. Please do not reuse, modify or redistribute it outside this plugin.
