@@ -103,6 +103,7 @@ orca plugin dev watch . --json   # 加载到 Orca，保存时自动重新加载
 - `panel/index.html` → `src/panel.ts`：侧边栏面板；卡片 HTML 在 `src/chips.ts`
 - `src/i18n.ts`：界面文字（英语、韩语、中文、日语）
 - `src/characters.ts`：由 `art/dam/` 生成的 Dam 图（`node tools/gen-characters.mjs`，请勿手动修改）
+- `tools/screenshots.mjs`：用真实面板代码重新生成 `assets/screenshot-*.png`（`node tools/screenshots.mjs`，需要 bun 和 Chrome）
 
 ## 同一作者的其他插件
 

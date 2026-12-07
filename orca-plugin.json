@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "See which agent sessions across all Orca workspaces need your approval or just finished, as character chips in the sidebar (Dam, or your own picture) and a status bar summary. Click or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",
@@ -13,6 +13,7 @@
   "screenshots": [
     { "path": "assets/screenshot-light.png", "alt": "Sidebar panel with agent sessions grouped as approval, done, working, background shell and seen", "caption": "One glance, every agent", "theme": "light" },
     { "path": "assets/screenshot-dark.png", "alt": "The same panel in a dark Orca theme", "caption": "Follows your Orca theme", "theme": "dark" },
+    { "path": "assets/screenshot-settings.png", "alt": "Settings: your own picture for every state or per state, and the order of the tabs", "caption": "Your picture, your order", "theme": "light" },
     { "path": "assets/screenshot-ko.png", "alt": "The panel in Korean", "caption": "English, Korean, Chinese and Japanese", "theme": "light" }
   ],
   "engines": {

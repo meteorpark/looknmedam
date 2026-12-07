@@ -103,6 +103,7 @@ orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다
 - `panel/index.html` → `src/panel.ts`: 사이드바 패널. 칩 HTML은 `src/chips.ts`
 - `src/i18n.ts`: 화면 글자 (영어·한국어·중국어·일본어)
 - `src/characters.ts`: `art/dam/`에서 만든 담이 그림 (`node tools/gen-characters.mjs`로 다시 만듦, 직접 고치지 않음)
+- `tools/screenshots.mjs`: 실제 패널 코드로 `assets/screenshot-*.png`를 다시 찍음 (`node tools/screenshots.mjs`, bun·Chrome 필요)
 
 ## 같은 제작자의 다른 플러그인
 

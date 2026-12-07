@@ -103,6 +103,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 - `panel/index.html` → `src/panel.ts`: the sidebar panel; chip HTML lives in `src/chips.ts`
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
 - `src/characters.ts`: Dam drawings generated from `art/dam/` (`node tools/gen-characters.mjs`; do not edit by hand)
+- `tools/screenshots.mjs`: regenerates `assets/screenshot-*.png` from the real panel code (`node tools/screenshots.mjs`, needs bun and Chrome)
 
 ## Also by the author
 
