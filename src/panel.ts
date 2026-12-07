@@ -76,7 +76,8 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .ord li span { flex:1; font-size:12px; }
 .ord li i { width:7px; height:7px; border-radius:50%; }
 .ord button { font-size:13px !important; width:22px; padding:1px 0 !important; }
-#foot #setBtn { font-size:15px; padding:0 6px; margin-right:auto; }
+#foot #setBtn { padding:0 8px; margin-right:auto; } #foot #setBtn svg { display:block; }
+#foot #setBtn[aria-expanded="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); }
 #charErr { color:var(--orca-destructive, #e03131); font-size:11px; margin-top:6px; } #charErr:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
 .body { flex:1; min-width:0; display:flex; flex-direction:column; }
@@ -100,9 +101,11 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
-#foot { display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:10px; }
-#foot button { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:8px; color:var(--orca-muted-foreground, #868e96); font-size:11px; }
-#foot button:hover { background:var(--orca-accent); color:var(--orca-accent-foreground); }
+/* 아래 바: 위쪽 탭 바와 같은 둥근 회색 바 */
+#foot { display:flex; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; border-radius:14px; background:var(--bar); }
+#foot button { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 10px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
+#foot button:hover { background:var(--tab-hover); }
+#foot button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 #err { display:none; color:var(--orca-destructive, #e03131); padding:8px 2px; }
 @keyframes pulse { 0%,100% { box-shadow:var(--shadow); } 50% { box-shadow:0 0 0 3px var(--wait-glow), var(--shadow); } }
 @media (prefers-reduced-motion: reduce) { .st-waiting { animation:none; } }
@@ -131,7 +134,7 @@ try {
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
 document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div>
-<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}">⚙</button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
+<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 
