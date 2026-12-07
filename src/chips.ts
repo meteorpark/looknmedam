@@ -1,7 +1,7 @@
 // 패널 칩 HTML 을 만드는 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다)
 import { type Art } from './characters'
 import { t, type Lang } from './i18n'
-import { CATEGORIES, categoryOf, cut, displayTitle, isBackground, matches, type Category, type Counts, type Row } from './sessions'
+import { categoryOf, cut, DEFAULT_ORDER, displayTitle, isBackground, matches, type Category, type Counts, type Kind, type Row } from './sessions'
 
 export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
@@ -19,9 +19,9 @@ export function ago(at: number, now: number, lang: Lang): string {
   return m.daysAgo(Math.floor(h / 24))
 }
 
-export function tabsHtml(counts: Counts, current: Category, lang: Lang): string {
+export function tabsHtml(counts: Counts, current: Category, lang: Lang, order: readonly Kind[] = DEFAULT_ORDER): string {
   const m = t(lang)
-  return CATEGORIES.map((id) => {
+  return (['all', ...order] as Category[]).map((id) => {
     const cls = ['tab', `t-${id}`, current === id && 'on', !counts[id] && 'zero'].filter(Boolean).join(' ')
     return `<button class="${cls}" data-filter="${id}" type="button"><i></i>${esc(m.tab[id])} <b>${counts[id]}</b></button>`
   }).join('')
@@ -48,7 +48,7 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
     : ''
   return (
     `<div class="chip st-${look}" data-open="${key}" role="button" tabindex="0" title="${tip}">` +
-    `<span class="art">${picture}</span>` +
+    `<span class="art${picture.startsWith('<img') ? ' badge' : ''}">${picture}</span>` +
     `<span class="body"><span class="line"><span class="name">${esc(cut(title, 40))}</span>` +
     `<span class="st">${esc(label)}</span></span>` +
     `<span class="sub">${esc(workspace)} · ${row.chat ? `${esc(m.chat)} · ` : ''}${ago(row.since, now, lang)}</span>` +

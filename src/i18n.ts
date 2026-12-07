@@ -47,6 +47,21 @@ type Messages = {
   movedTo: (title: string) => string
   moveFailed: (title: string) => string
   noneWaiting: string
+  settings: string
+  orderTitle: string
+  orderHint: string
+  moveUp: (what: string) => string
+  moveDown: (what: string) => string
+  resetOrder: string
+  charTitle: string
+  charHint: string
+  charAll: string
+  choose: string
+  clear: string
+  resetDam: string
+  close: string
+  charError: string
+  charSaveError: string
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
@@ -84,7 +99,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDone: 'Done',
     movedTo: (t) => `Went to: ${t}`,
     moveFailed: (t) => `Could not go to: ${t}`,
-    noneWaiting: 'No session is waiting for approval'
+    noneWaiting: 'No session is waiting for approval',
+    settings: 'Settings',
+    orderTitle: 'Order',
+    orderHint: 'Order of the tabs, and of the chips under All.',
+    moveUp: (w) => `Move ${w} up`,
+    moveDown: (w) => `Move ${w} down`,
+    resetOrder: 'Default order',
+    charTitle: 'My character',
+    charHint: 'Use your own picture instead of Dam: one for every state, or a different one per state. Pictures stay on this computer.',
+    charAll: 'Every state',
+    choose: 'Choose picture',
+    clear: 'Remove',
+    resetDam: 'Back to Dam',
+    close: 'Close',
+    charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
+    charSaveError: 'Could not save the picture. Try a smaller one.'
   },
   ko: {
     tab: { all: '전체', waiting: '승인', done: '완료', working: '작업', idle: '확인함' },
@@ -118,7 +148,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDone: '완료',
     movedTo: (t) => `승인 대기로 이동: ${t}`,
     moveFailed: (t) => `이동하지 못했어요: ${t}`,
-    noneWaiting: '승인을 기다리는 세션이 없어요'
+    noneWaiting: '승인을 기다리는 세션이 없어요',
+    settings: '설정',
+    orderTitle: '순서',
+    orderHint: '위쪽 탭과 전체 목록에 보이는 순서예요.',
+    moveUp: (w) => `${w} 위로`,
+    moveDown: (w) => `${w} 아래로`,
+    resetOrder: '기본 순서로',
+    charTitle: '내 캐릭터',
+    charHint: '담이 대신 내 그림을 써요. 한 장으로 모든 상태에 쓰거나, 상태마다 따로 넣을 수 있어요. 그림은 이 컴퓨터에만 저장돼요.',
+    charAll: '모든 상태',
+    choose: '그림 고르기',
+    clear: '빼기',
+    resetDam: '담이로 되돌리기',
+    close: '닫기',
+    charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
+    charSaveError: '그림을 저장하지 못했어요. 더 작은 그림으로 해 보세요.'
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', done: '已完成', working: '进行中', idle: '已查看' },
@@ -152,7 +197,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDone: '已完成',
     movedTo: (t) => `已跳转：${t}`,
     moveFailed: (t) => `无法跳转：${t}`,
-    noneWaiting: '没有等待批准的会话'
+    noneWaiting: '没有等待批准的会话',
+    settings: '设置',
+    orderTitle: '顺序',
+    orderHint: '顶部标签和“全部”列表中的显示顺序。',
+    moveUp: (w) => `${w} 上移`,
+    moveDown: (w) => `${w} 下移`,
+    resetOrder: '恢复默认顺序',
+    charTitle: '我的角色',
+    charHint: '用你自己的图片代替 Dam：一张图用于所有状态，或每个状态各放一张。图片只保存在这台电脑上。',
+    charAll: '所有状态',
+    choose: '选择图片',
+    clear: '移除',
+    resetDam: '恢复为 Dam',
+    close: '关闭',
+    charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
+    charSaveError: '无法保存图片，请换一张小一些的。'
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', done: '完了', working: '作業中', idle: '確認済み' },
@@ -186,7 +246,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDone: '完了',
     movedTo: (t) => `移動しました: ${t}`,
     moveFailed: (t) => `移動できません: ${t}`,
-    noneWaiting: '承認待ちのセッションはありません'
+    noneWaiting: '承認待ちのセッションはありません',
+    settings: '設定',
+    orderTitle: '順番',
+    orderHint: '上のタブと「すべて」の一覧に並ぶ順番です。',
+    moveUp: (w) => `${w} を上へ`,
+    moveDown: (w) => `${w} を下へ`,
+    resetOrder: '既定の順番に戻す',
+    charTitle: 'マイキャラクター',
+    charHint: 'Dam の代わりに自分の画像を使います。1 枚をすべての状態に使うことも、状態ごとに別の画像を入れることもできます。画像はこのコンピューターにだけ保存されます。',
+    charAll: 'すべての状態',
+    choose: '画像を選ぶ',
+    clear: '外す',
+    resetDam: 'Dam に戻す',
+    close: '閉じる',
+    charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
+    charSaveError: '画像を保存できません。小さい画像で試してください。'
   }
 }
 

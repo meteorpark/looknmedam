@@ -34,6 +34,8 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - Agents running in Orca's chat pane are marked `chat`. They have no terminal, so clicking opens their workspace.
   - Colors follow your Orca theme (light or dark).
 - **Dam**: raises a hand when approval is needed, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
+- **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ✓, •, z) still shows the state. PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
+- **Order**: in the same **⚙ Settings**, move Approval, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back.
 - **Notifications**: a desktop notification when an agent starts waiting for approval. Done notifications are off by default.
 - Covers every workspace, not just the one you are looking at.
 - **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
@@ -74,7 +76,7 @@ Orca Settings → Plugins → Looknme Dam
 | `terminal:read` | Read the last few lines of a terminal waiting for approval, and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval and done notifications |
-| `storage:own` | Remember seen/removed sessions and the language (plugin-private storage) |
+| `storage:own` | Remember seen/removed sessions, the language, your own character pictures and your order (plugin-private storage) |
 | `settings:own` | Keep-days and notification settings |
 
 It does not ask to type into terminals, run agents or read your files.

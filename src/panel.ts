@@ -2,10 +2,11 @@
 // 칩을 누르면 그 터미널로 이동하고, 완료 칩의 ✓ 는 완료 표시만 지운다.
 // 색은 Orca 테마를 따른다: Orca 가 <html> 에 light/dark 클래스를 붙이고 바뀌면 바로 바꿔 준다.
 import type { Snapshot } from './protocol'
-import { DAM } from './characters'
+import { DAM, type Art } from './characters'
 import { esc, listHtml, tabsHtml } from './chips'
+import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, settingsHtml, SLOTS, type CustomArt, type Slot } from './custom'
 import { langOf, t } from './i18n'
-import { countByCategory, type Category, type Counts, type Row } from './sessions'
+import { countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
 
 /** Orca UI 언어 (en·ko·zh·ja, 그 밖은 영어) */
 const lang = langOf(orca.locale)
@@ -44,6 +45,40 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .chip:hover { background:var(--chip-hover); } .chip { transition:transform .08s, opacity .12s; } .chip:active { transform:scale(.98); }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
 .art { flex:none; width:28px; height:28px; align-self:flex-start; margin-top:2px; } .art svg { width:100%; height:100%; display:block; }
+/* 내 캐릭터: 동그랗게 자른 그림 + 오른쪽 아래 상태 표시 (그림만으로는 상태를 모르니) */
+.art img, .pic img { width:100%; height:100%; display:block; border-radius:50%; object-fit:cover; }
+.art.badge { position:relative; }
+.art.badge::after { position:absolute; right:-3px; bottom:-3px; width:12px; height:12px; border-radius:50%; color:#fff; text-align:center;
+  font:700 8px/12px -apple-system, sans-serif; box-shadow:0 0 0 1.5px var(--chip); content:''; }
+.st-waiting .art.badge::after { content:'!'; background:var(--wait); }
+.st-done .art.badge::after { content:'✓'; background:var(--done); }
+.st-working .art.badge::after { content:'•'; background:var(--work-fg); }
+.st-idle .art.badge::after, .st-bg .art.badge::after { content:'z'; background:var(--idle); }
+#set { display:none; margin-bottom:10px; padding:8px 10px 10px; border-radius:12px; background:var(--chip); color:var(--chip-fg); border:1px solid var(--chip-border); }
+#set.open { display:block; }
+.set-head { display:flex; align-items:center; justify-content:space-between; font-size:13px; }
+#set h4 { margin:10px 0 0; font-size:12px; }
+#set section + section { border-top:1px solid var(--chip-border); margin-top:10px; }
+#set p { margin:2px 0 8px; color:var(--muted); font-size:11px; line-height:1.45; }
+.slots { display:grid; grid-template-columns:repeat(auto-fill, minmax(78px, 1fr)); gap:6px; }
+.slot { display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:10px; border:1.5px dashed var(--idle); }
+.slot.own { border:1.5px solid var(--done); } .slot.drag { border-color:var(--orca-ring, #4263EB); background:var(--tab-hover); }
+.pic { width:40px; height:40px; } .pic svg { width:100%; height:100%; display:block; }
+.lbl { font-size:11px; font-weight:600; text-align:center; }
+#set button { all:unset; cursor:pointer; font-size:10.5px; padding:2px 6px; border-radius:6px; color:var(--muted); text-align:center; }
+#set button:hover { background:var(--tab-hover); color:var(--chip-fg); }
+#set button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+#set .clr { color:var(--orca-destructive, #e03131); }
+#setClose { font-size:15px !important; line-height:1; }
+#set button:disabled { opacity:.3; cursor:default; background:none; }
+.ord { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; }
+.ord li { display:flex; align-items:center; gap:6px; padding:3px 4px 3px 8px; border-radius:8px; background:var(--tab-hover); }
+.ord li span { flex:1; font-size:12px; }
+.ord li i { width:7px; height:7px; border-radius:50%; }
+.ord button { font-size:13px !important; width:22px; padding:1px 0 !important; }
+#foot #setBtn { font-size:15px; padding:0 6px; margin-right:auto; }
+#charErr { color:var(--orca-destructive, #e03131); font-size:11px; margin-top:6px; } #charErr:empty { display:none; }
+.sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
 .body { flex:1; min-width:0; display:flex; flex-direction:column; }
 .line { display:flex; align-items:baseline; gap:8px; min-width:0; }
 .name { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
@@ -65,8 +100,8 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
-#foot { display:flex; justify-content:flex-end; gap:6px; margin-top:10px; }
-#foot button { all:unset; cursor:pointer; padding:3px 8px; border-radius:8px; color:var(--orca-muted-foreground, #868e96); font-size:11px; }
+#foot { display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:10px; }
+#foot button { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:8px; color:var(--orca-muted-foreground, #868e96); font-size:11px; }
 #foot button:hover { background:var(--orca-accent); color:var(--orca-accent-foreground); }
 #err { display:none; color:var(--orca-destructive, #e03131); padding:8px 2px; }
 @keyframes pulse { 0%,100% { box-shadow:var(--shadow); } 50% { box-shadow:0 0 0 3px var(--wait-glow), var(--shadow); } }
@@ -79,6 +114,12 @@ const ALIVE_MS = 3_000
 const EMPTY: Counts = { all: 0, waiting: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
+/** 사용자가 올린 그림 (없으면 담이) */
+let custom: CustomArt | null = null
+let art: Art = DAM
+let setOpen = false
+/** 분류 순서 (사용자가 ⚙ 에서 바꿈) */
+let order: Kind[] = [...DEFAULT_ORDER]
 let counts: Counts = EMPTY
 let loaded = false
 let rev = -1
@@ -89,8 +130,9 @@ try {
 } catch {}
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
-document.body.innerHTML = `<div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div>
-<div id="foot"><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>`
+document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div>
+<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}">⚙</button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
+<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 
 function render(): void {
@@ -100,9 +142,16 @@ function render(): void {
     ? `[data-open="${CSS.escape(active.dataset.open)}"]`
     : active?.dataset.filter !== undefined
       ? `[data-filter="${CSS.escape(active.dataset.filter)}"]`
-      : null
-  $('tabs').innerHTML = tabsHtml(counts, filter, lang)
-  if (loaded) $('list').innerHTML = listHtml(rows, counts, filter, Date.now(), DAM, lang)
+      : active?.dataset.pick !== undefined
+        ? `[data-pick="${CSS.escape(active.dataset.pick)}"]`
+        : active?.dataset.up !== undefined
+          ? `[data-up="${CSS.escape(active.dataset.up)}"]`
+          : active?.dataset.down !== undefined
+            ? `[data-down="${CSS.escape(active.dataset.down)}"]`
+            : active?.id ? `#${CSS.escape(active.id)}` : null
+  renderChar()
+  $('tabs').innerHTML = tabsHtml(counts, filter, lang, order)
+  if (loaded) $('list').innerHTML = listHtml(sortRows(rows, order), counts, filter, Date.now(), art, lang)
   $('dismissAll').style.display = counts.done ? '' : 'none'
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
 }
@@ -152,8 +201,216 @@ async function openSession(key: string): Promise<void> {
   }
 }
 
+
+// ── 내 캐릭터 ──────────────────────────────────────────────
+let charShown = ''
+function renderChar(): void {
+  const box = $('set')
+  box.classList.toggle('open', setOpen)
+  $('setBtn').setAttribute('aria-expanded', String(setOpen))
+  if (!setOpen) return
+  const html = settingsHtml(custom, order, lang)
+  if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
+  box.innerHTML = html
+  charShown = html
+}
+
+function closeChar(focusButton: boolean): void {
+  setOpen = false
+  charError('')
+  render()
+  if (focusButton) $('setBtn').focus()
+}
+
+// ── 순서 ──────────────────────────────────────────────
+async function loadOrder(): Promise<void> {
+  order = parseOrder(await orca.storage.get(ORDER_KEY).catch(() => null))
+  render()
+}
+
+/** 순서를 바꾸고 저장한다. 화면은 먼저 바꾼다 */
+async function saveOrder(next: Kind[]): Promise<void> {
+  order = next
+  render()
+  await orca.storage.set(ORDER_KEY, next).catch(() => {})
+}
+
+function useCustom(v: unknown): void {
+  custom = parseCustom(v)
+  art = artOf(custom)
+  render()
+}
+
+async function loadCustom(): Promise<void> {
+  const got: Record<string, unknown> = {}
+  await Promise.all(SLOTS.map(async (s) => {
+    got[s] = await orca.storage.get(keyOf(s)).catch(() => null)
+  }))
+  useCustom(got)
+}
+
+function charError(text: string): void {
+  const el = document.getElementById('charErr')
+  if (el) el.textContent = text
+}
+
+/** 칸 하나만 바꾼다 (url 이 null 이면 뺀다). 칸마다 키가 달라 연달아 바꿔도 서로 덮지 않는다 */
+async function saveSlot(slot: Slot, url: string | null): Promise<void> {
+  charError('')
+  try {
+    if (url) await orca.storage.set(keyOf(slot), url)
+    else await orca.storage.delete(keyOf(slot))
+  } catch (e) {
+    console.warn('looknmedam: could not save picture', e)
+    charError(m.charSaveError)
+  }
+  await loadCustom()
+}
+
+async function resetDam(): Promise<void> {
+  charError('')
+  await Promise.all(SLOTS.map((s) => orca.storage.delete(keyOf(s)).catch(() => {})))
+  await loadCustom()
+}
+
+const SIZE = 128
+/** 올린 그림을 128px 정사각형 PNG(크면 JPEG) data URL 로 줄인다. SVG 도 여기서 그림으로 바뀐다 */
+function shrink(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type) || file.size > 20 * 1024 * 1024) return reject(new Error('type'))
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('read'))
+    reader.onload = () => {
+      const pic = new Image()
+      pic.onerror = () => reject(new Error('decode'))
+      pic.onload = () => {
+        try {
+        const w = pic.naturalWidth || SIZE
+        const h = pic.naturalHeight || SIZE
+        const { sx, sy, size } = coverCrop(w, h)
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = SIZE
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return reject(new Error('canvas'))
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(pic, sx, sy, size, size, 0, 0, SIZE, SIZE)
+        let url = canvas.toDataURL('image/png')
+        if (url.length > MAX_IMAGE_CHARS) url = canvas.toDataURL('image/jpeg', 0.85)
+        if (url.length > MAX_IMAGE_CHARS) return reject(new Error('size'))
+        resolve(url)
+        } catch (e) {
+          reject(e) // 오염된 canvas(SecurityError) 등
+        }
+      }
+      pic.src = reader.result as string
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+async function putPicture(slot: Slot, file: File | undefined): Promise<void> {
+  if (!file) return
+  let url: string
+  try {
+    url = await shrink(file)
+  } catch {
+    charError(m.charError)
+    return
+  }
+  await saveSlot(slot, url)
+}
+
+let pickSlot: Slot = 'all'
+const fileInput = $('file') as HTMLInputElement
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files?.[0]
+  fileInput.value = ''
+  void putPicture(pickSlot, f)
+})
+const slotOf = (el: EventTarget | null) => (el as HTMLElement | null)?.closest?.<HTMLElement>('[data-slot]') ?? null
+$('set').addEventListener('dragover', (ev) => {
+  const s = slotOf(ev.target)
+  if (!s) return
+  ev.preventDefault()
+  s.classList.add('drag')
+})
+$('set').addEventListener('dragleave', (ev) => {
+  const s = slotOf(ev.target)
+  if (s && !s.contains(ev.relatedTarget as Node | null)) s.classList.remove('drag')
+})
+// 칸 밖에 놓은 파일로 패널이 그 파일을 열어 버리지 않게
+const isFileDrag = (ev: DragEvent) => !!ev.dataTransfer?.types?.includes('Files')
+document.addEventListener('dragover', (ev) => { if (isFileDrag(ev)) ev.preventDefault() })
+document.addEventListener('drop', (ev) => { if (isFileDrag(ev)) ev.preventDefault() })
+$('set').addEventListener('drop', (ev) => {
+  const s = slotOf(ev.target)
+  if (!s) return
+  ev.preventDefault()
+  s.classList.remove('drag')
+  void putPicture(s.dataset.slot as Slot, ev.dataTransfer?.files?.[0])
+})
+
+/** ⚙ 설정 칸의 누름. 처리했으면 true */
+function charClick(t: HTMLElement): boolean {
+  if (t.closest('#setBtn')) {
+    if (setOpen) {
+      closeChar(false)
+      return true
+    }
+    setOpen = true
+    render()
+    document.querySelector<HTMLElement>('#setClose')?.focus()
+    return true
+  }
+  const up = t.closest<HTMLElement>('[data-up]')
+  const down = t.closest<HTMLElement>('[data-down]')
+  if (up || down) {
+    const kind = (up ?? down)?.dataset[up ? 'up' : 'down'] as Kind
+    void saveOrder(moveKind(order, kind, up ? -1 : 1))
+    // 옮긴 줄의 같은 버튼에 포커스, 끝에 닿아 못 누르면 반대 버튼
+    const same = document.querySelector<HTMLButtonElement>(`[data-${up ? 'up' : 'down'}="${kind}"]`)
+    const other = document.querySelector<HTMLButtonElement>(`[data-${up ? 'down' : 'up'}="${kind}"]`)
+    ;(same && !same.disabled ? same : other)?.focus()
+    return true
+  }
+  if (t.id === 'resetOrder') {
+    void saveOrder([...DEFAULT_ORDER])
+    document.querySelector<HTMLElement>('#set [data-up]:not([disabled]), #set [data-down]')?.focus()
+    return true
+  }
+  if (t.id === 'setClose') {
+    closeChar(true)
+    return true
+  }
+  if (t.id === 'resetDam') {
+    void resetDam().then(() => document.querySelector<HTMLElement>('#set [data-pick]')?.focus())
+    return true
+  }
+  const pick = t.closest<HTMLElement>('[data-pick]')
+  if (pick) {
+    pickSlot = pick.dataset.pick as Slot
+    fileInput.click()
+    return true
+  }
+  const clear = t.closest<HTMLElement>('[data-clear]')
+  if (clear) {
+    const slot = clear.dataset.clear as Slot
+    void saveSlot(slot, null).then(() => document.querySelector<HTMLElement>(`[data-pick="${slot}"]`)?.focus())
+    return true
+  }
+  return false
+}
+document.addEventListener('keydown', (ev) => {
+  // 설정 칸 안에서 누른 Escape 만 칸을 닫는다
+  if (ev.key === 'Escape' && setOpen && $('set').contains(ev.target as Node)) {
+    ev.preventDefault()
+    closeChar(true)
+  }
+})
+
 document.addEventListener('click', (ev) => {
   const t = ev.target as HTMLElement
+  if (charClick(t)) return
   const tab = t.closest<HTMLElement>('[data-filter]')
   if (tab) {
     const id = tab.dataset.filter as Category
@@ -203,5 +460,12 @@ alive()
 setInterval(alive, ALIVE_MS)
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
 void load('sessions.get')
+void loadCustom()
+// 다른 패널·창에서 바꾼 캐릭터도 따라간다
+void loadOrder()
+orca.storage.onDidChange(({ key }) => {
+  if (isCharacterKey(key)) void loadCustom()
+  if (key === ORDER_KEY) void loadOrder()
+})
 // "몇 분 전" 글자만 30초마다 다시 그린다
 setInterval(() => { if (loaded) render() }, 30_000)

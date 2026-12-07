@@ -73,11 +73,33 @@ export function countByCategory(rows: readonly Row[]): Counts {
   return c
 }
 
-const ORDER: Record<Exclude<Category, 'all'>, number> = { waiting: 0, done: 1, working: 2, idle: 3 }
+export type Kind = Exclude<Category, 'all'>
+/** 기본 순서: 승인 → 완료 → 작업 → 확인함. 사용자가 패널에서 바꿀 수 있다 (저장소 'order') */
+export const DEFAULT_ORDER: readonly Kind[] = ['waiting', 'done', 'working', 'idle']
+export const ORDER_KEY = 'order'
 
-/** 승인 → 완료 → 작업 → 대기, 같은 분류 안에서는 오래 기다린 것부터 */
-export function sortRows(rows: readonly Row[]): Row[] {
-  return [...rows].sort((a, b) => ORDER[categoryOf(a)] - ORDER[categoryOf(b)] || a.since - b.since)
+/** 저장된 순서 검사: 네 분류가 한 번씩 다 있어야 쓰고, 아니면 기본 순서 */
+export function parseOrder(v: unknown): Kind[] {
+  if (Array.isArray(v) && v.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((k) => v.includes(k))) return [...v] as Kind[]
+  return [...DEFAULT_ORDER]
+}
+
+export const isDefaultOrder = (order: readonly Kind[]): boolean => order.every((k, i) => k === DEFAULT_ORDER[i])
+
+/** 순서에서 한 칸 옮기기 (dir -1 위로, +1 아래로). 끝이면 그대로 */
+export function moveKind(order: readonly Kind[], kind: Kind, dir: -1 | 1): Kind[] {
+  const next = [...order]
+  const i = next.indexOf(kind)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= next.length) return next
+  ;[next[i], next[j]] = [next[j], next[i]]
+  return next
+}
+
+/** 분류 순서대로, 같은 분류 안에서는 오래 기다린 것부터 */
+export function sortRows(rows: readonly Row[], order: readonly Kind[] = DEFAULT_ORDER): Row[] {
+  const rank = (r: Row) => order.indexOf(categoryOf(r))
+  return [...rows].sort((a, b) => rank(a) - rank(b) || a.since - b.since)
 }
 
 export function matches(row: Row, filter: Category): boolean {
