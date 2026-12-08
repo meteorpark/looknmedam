@@ -40,6 +40,8 @@ const SYNC_DEBOUNCE_MS = 1_000
 const PUBLISH_MS = 1_000
 /** 채팅 세션 제목을 다시 읽는 최소 간격 */
 const TITLES_MS = 60_000
+/** 에이전트가 대화 이름을 정하기 전에 띄우는 기본 탭 제목 (소문자, 앞 기호 뗀 값) */
+const GENERIC_TITLES = new Set(['claude', 'claude code'])
 /** 승인 대기로 바뀐 뒤 화면이 그려질 때까지 기다렸다 읽는 시간, 읽기 사이 간격, 한 승인 대기당 최대 읽기 횟수 */
 const PREVIEW_DELAY_MS = 700
 const PREVIEW_GAP_MS = 200
@@ -221,10 +223,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   let sessionTitles = new Map<string, string>()
   let titlesAt = 0
   let titlesLoading = false
-  /** 제목이 비었거나 에이전트 이름 그대로면 쓸모없는 제목으로 본다 (표시 이름은 패널이 언어에 맞게 붙인다) */
+  /** 제목이 비었거나, 에이전트 이름·기본 제목("Claude Code" 등) 그대로면 쓸모없는 제목으로 본다
+   *  (표시 이름은 패널이 언어에 맞게 붙인다). Claude Code 는 대화 주제를 정하기 전, 또는 주제 요약을 하지 않는
+   *  환경(부가 모델 호출을 끈 경우 등)에서 탭 제목을 "✳ Claude Code" 로 둔다 → 앞 기호를 떼고 비교한다 */
   const goodTitle = (title: string | null | undefined, agentName: string | null) => {
     const t = title?.trim()
-    if (!t || t === agentName) return ''
+    if (!t) return ''
+    const bare = t.replace(/^[^\p{L}\p{N}]+/u, '').trim().toLowerCase()
+    if (!bare || bare === agentName?.trim().toLowerCase() || GENERIC_TITLES.has(bare)) return ''
     return t
   }
   /** 세션 기록 제목은 첫 메시지 앞부분일 수 있다 → 첫 줄만, 짧게 */
@@ -250,7 +256,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       for (const [sessionId, key] of sessionAlias) {
         const row = rows.get(key)
         const title = goodTitle(sessionTitles.get(sessionId), row?.agent ?? null)
-        if (row?.chat && title && !goodTitle(row.title, row.agent)) {
+        // 채팅 줄, 그리고 탭 제목이 기본값이라 제목이 없는 터미널 줄을 채운다
+        if (row && title && !goodTitle(row.title, row.agent)) {
           rows.set(key, { ...row, title })
           changed = true
         }
@@ -404,7 +411,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         if (a.sessionId) sessionAlias.set(a.sessionId, key)
         const prev = rows.get(key)
         const chat = !a.terminalId // 터미널이 없는 에이전트 = Orca 채팅 창
-        if (chat && a.sessionId && !sessionTitles.has(a.sessionId)) missingTitle = true
+        if (a.sessionId && !sessionTitles.has(a.sessionId) && (chat || !goodTitle(a.title, a.agent ?? null))) missingTitle = true
         // 상태와 상관없는 정보(이름·제목·에이전트 종류): 이벤트는 이것을 모르므로 조회 결과로 채운다
         const meta = {
           // 이름·제목을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 (displayTitle)
@@ -415,6 +422,8 @@ export default function activate(orca: OrcaWorkerApi): void {
             (chat && a.sessionId && goodTitle(sessionTitles.get(a.sessionId), a.agent ?? null)) ||
             // 탭 제목(Orca 가 지금 보여 주는 이름)이 우선. 탭 이름을 바꾸면 다음 다시 읽기에 따라간다
             goodTitle(a.title, a.agent ?? null) ||
+            // 탭 제목이 "Claude Code" 같은 기본값이면 세션 기록 제목(대화 이름·첫 메시지)으로 채운다
+            (a.sessionId && goodTitle(sessionTitles.get(a.sessionId), a.agent ?? null)) ||
             goodTitle(prev?.title, a.agent ?? null) ||
             '',
           agent: a.agent ?? null
@@ -529,7 +538,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       workspaceId: prev?.workspaceId ?? workspaceId ?? null,
       workspaceName: prev?.workspaceName || (workspaceId && names.get(workspaceId)) || '',
       // 터미널 제목은 자주 바뀐다(스피너 등). 이미 아는 제목(작업 제목)이 있으면 그대로 둔다
-      title: prev?.title || e.title || '',
+      title: prev?.title || goodTitle(e.title, prev?.agent ?? null) || '',
       agent: prev?.agent ?? null,
       state: (e.mainAgent?.state ?? e.state) as AgentState,
       since: e.mainAgent?.stateStartedAt ?? e.receivedAt,

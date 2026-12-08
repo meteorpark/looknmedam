@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "See which agent sessions across all Orca workspaces need your approval or just finished, as character chips in the sidebar (Dam, or your own picture) and a status bar summary. Click or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",

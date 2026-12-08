@@ -389,6 +389,39 @@ test('워크스페이스 변경 이벤트가 몰려도 다시 읽기는 한 번,
   await worker.deactivate()
 })
 
+test('탭 제목이 "Claude Code" 기본값인 터미널은 세션 기록 제목으로, 기록도 없으면 비워 둔다', async () => {
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => ({
+        agents: p?.workspaceId === 'w1'
+          ? [
+              { ...agent('t1', 'working', '✳ Claude Code', 1), sessionId: 'sess-1' },
+              { ...agent('t2', 'blocked', 'Claude Code', 2), sessionId: 'sess-2' },
+              { ...agent('t3', 'working', '⠋ 결제 리팩터링', 3), sessionId: 'sess-3' }
+            ]
+          : []
+      }),
+      'agent.listSessions': {
+        sessions: [
+          { sessionId: 'sess-1', agent: 'claude', title: '결제 버그 수정\n둘째 줄', workspaceId: 'w1', hostId: 'local', branch: null, createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running: true },
+          { sessionId: 'sess-3', agent: 'claude', title: '기록 제목 (탭 제목이 좋으면 안 씀)', workspaceId: 'w1', hostId: 'local', branch: null, createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running: true }
+        ],
+        truncated: false
+      }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await wait()
+  const snap = await worker.request('sessions.get')
+  const title = (k: string) => snap.rows.find((r) => r.key === k)?.title
+  assert.equal(title('t1'), '결제 버그 수정')
+  assert.equal(title('t2'), '') // 패널이 에이전트 이름으로 채운다 (displayTitle)
+  assert.equal(title('t3'), '⠋ 결제 리팩터링')
+  await worker.deactivate()
+})
+
 test('채팅 창 에이전트는 세션 기록의 제목으로, 승인 대기 터미널은 마지막 줄 미리보기를 붙인다', async () => {
   const h = mockHost({
     results: {
