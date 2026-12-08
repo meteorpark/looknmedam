@@ -1,6 +1,13 @@
 // src/worker.ts 의 activate(orca) 를 가짜 Orca 위에서 돌린다.
 import { assert, hostError, mockHost, mountWorker, test, type MockHost } from 'orca/testing'
 import * as main from './worker'
+import { projectOf } from './worker'
+
+test('프로젝트 이름: Orca 가 준 project 만 쓰고, 없으면 비워 둔다', () => {
+  assert.equal(projectOf({ project: ' gbike-core-api-server ' }), 'gbike-core-api-server')
+  assert.equal(projectOf({ project: null }), '')
+  assert.equal(projectOf({}), '')
+})
 
 const WS = {
   workspaces: [
@@ -296,6 +303,41 @@ test('이벤트가 계속 오는 세션도 다시 읽기에서 제목·에이전
   assert.equal(row?.agent, 'claude')
   assert.equal(row?.chat, true)
   assert.equal(row?.title, '훅 경로 오류 해결')
+  await worker.deactivate()
+})
+
+test('워크스페이스 이름을 바꾸면 다음 다시 읽기에서 칩의 워크스페이스 이름도 바뀐다 (터미널·채팅만 있는 워크스페이스 모두)', async () => {
+  const ws = (a: string, b: string) => ({
+    workspaces: [
+      { id: 'w1', kind: 'worktree', name: a, path: '/x', branch: 'main', hostId: 'local', status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 1 } },
+      // 채팅 창만 있는 워크스페이스 (Orca 는 inactive·터미널 0개로 보낸다)
+      { id: 'wc', kind: 'folder', name: b, path: '/c', branch: null, hostId: null, status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null } }
+    ],
+    truncated: false
+  })
+  let list = ws('새 워크스페이스', '채팅 워크스페이스')
+  const h = mockHost({
+    results: {
+      'workspace.list': () => list,
+      'agents.list': (p: { workspaceId?: string }) => ({
+        agents: p?.workspaceId === 'w1'
+          ? [agent('t1', 'working', '작업')]
+          : p?.workspaceId === 'wc'
+            ? [{ terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: Date.now(), sessionId: 'sess-c' }]
+            : []
+      }),
+      'agent.listSessions': { sessions: [], truncated: false }
+    },
+    storage: KO
+  })
+  const worker = await mountWorker(main, { host: h })
+  const names = async (name: 'sessions.get' | 'sessions.refresh') =>
+    Object.fromEntries((await worker.request(name)).rows.map((r) => [r.key, r.workspaceName]))
+  assert.deepEqual(await names('sessions.get'), { t1: '새 워크스페이스', 's:sess-c': '채팅 워크스페이스' })
+  list = ws('결제 리팩터링', '운영 채팅')
+  // 이벤트가 먼저 와도 (상태만 바뀜) 다시 읽기가 이름을 맞춘다
+  await worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p1', terminalId: 't1', state: 'done', receivedAt: Date.now() })
+  assert.deepEqual(await names('sessions.refresh'), { t1: '결제 리팩터링', 's:sess-c': '운영 채팅' })
   await worker.deactivate()
 })
 

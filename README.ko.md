@@ -1,12 +1,34 @@
-# 룩앤미담 · Looknme Dam (Orca 플러그인)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+    <img src="assets/logo-light.svg" alt="Looknme Dam for Orca" width="380" />
+  </picture>
+</p>
+<h3 align="center">모든 Orca 워크스페이스에서 나를 기다리거나 방금 끝난 에이전트를 한눈에 봅니다.</h3>
 
-[English](README.md) · **한국어** · [中文](README.zh-CN.md)
+<p align="center"><img src="assets/screenshot-ko.png" alt="워크스페이스마다 승인 대기·완료·작업 중 세션을 모아 보여 주는 룩앤미담 패널" width="900" /></p>
+
+<p align="center">
+  <a href="#install"><strong>설치</strong></a> &nbsp;·&nbsp;
+  <a href="README.md"><strong>English</strong></a> &nbsp;·&nbsp;
+  <a href="README.ko.md"><strong>한국어</strong></a> &nbsp;·&nbsp;
+  <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
+  <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
+  <img src="https://img.shields.io/badge/version-0.11.0-0891b2?style=flat-square" alt="Version 0.11.0" />
+  <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="네트워크 요청 없음" />
+</p>
 
 "Look and me, Dam" — 담이를 봐 줘. 이름과 캐릭터는 담이에게서 왔습니다.
 
 Orca에서 돌리는 에이전트(Claude Code 등) 세션 중 **승인을 기다리거나 끝난 것**을 한눈에 보여 주는 Orca 플러그인입니다.
 
-![룩앤미담 패널](assets/screenshot-ko.png)
+## 어디서 여나요?
+
+<p align="center"><img src="assets/where-ko.png" alt="Orca 오른쪽 사이드바의 종 아이콘이 패널을 열고, 상태 표시줄 항목은 가장 오래 기다린 승인으로 이동합니다" width="900" /></p>
 
 ## Orca에도 에이전트 상태가 나오는데 왜 필요한가요?
 
@@ -19,6 +41,13 @@ Orca는 탭, 워크트리 카드, Agents 피드에 에이전트 상태를 보여
 - **본 것은 비켜 줍니다.** 완료는 열어 보면 `확인함`으로 내려가고, 7일 뒤 빠지거나 `×`로 바로 지웁니다.
 - **백그라운드 셸은 '작업 중'이 아닙니다.** 일은 끝났는데 개발 서버만 띄워 둔 세션은 계속 바빠 보이지 않고 회색 `백그라운드 셸`로 바뀝니다.
 - 그리고 글자를 읽기 전에 담이 표정으로 상태를 압니다.
+
+## 동작 모습
+
+<p align="center">
+  <img src="assets/screenshot-dark.png" alt="어두운 테마의 패널" width="440" />
+  <img src="assets/screenshot-settings-ko.png" alt="설정: 내 캐릭터와 분류 순서" width="440" />
+</p>
 
 ## 기능
 
@@ -62,6 +91,15 @@ Orca 설정 → 플러그인 → Looknme Dam
 | `Keep finished sessions (days)` | 7 | 완료·확인함을 목록에 남겨 두는 날 수. 0 이하면 터미널을 닫을 때까지 보관 |
 | `Notify when approval is needed` | 켜짐 | 승인 대기 알림 |
 | `Notify when done` | 꺼짐 | 완료 알림 (세션이 많으면 잦음) |
+
+## 모든 처리는 내 컴퓨터 안에서
+
+- 네트워크 요청, 외부 글꼴·스크립트, 사용 통계가 없습니다.
+- 터미널 글자는 승인 대기 칩의 마지막 몇 줄과 오래 일하는 터미널의 맨 아래 줄을 볼 때만 읽습니다. 화면에 보여 줄 뿐 저장하거나 보내지 않습니다.
+- 저장하는 것은 확인함·지운 세션, 언어, 내 캐릭터 그림, 순서뿐이며 이 컴퓨터의 플러그인 전용 저장소에 둡니다.
+- 제보 버튼은 내용을 채운 GitHub 이슈 화면을 브라우저로 열기만 합니다. 직접 제출하기 전에는 아무것도 나가지 않습니다.
+
+<a id="install"></a>
 
 ## 설치
 

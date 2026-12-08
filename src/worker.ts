@@ -56,13 +56,20 @@ const PANEL_STALE_MS = 7_000
 /** 사이드바를 연 뒤 패널이 다시 신호를 보내기를 기다리는 시간 */
 const PANEL_WAIT_MS = 2_000
 
-type Workspace = { id: string; name: string; status?: { state: string; terminalCount: number } }
+type Workspace = { id: string; name: string; project?: string | null; status?: { state: string; terminalCount: number } }
+
+/** 칩에 보일 프로젝트 이름. Orca 가 준 것만 쓴다 (프로젝트 묶음 폴더처럼 주지 않으면 보이지 않는다) */
+export function projectOf(w: Pick<Workspace, 'project'>): string {
+  return w.project?.trim() ?? ''
+}
 
 let deactivateHook: (() => void) | null = null
 
 export default function activate(orca: OrcaWorkerApi): void {
   const rows = new Map<string, Row>()
   const names = new Map<string, string>()
+  /** 워크스페이스 id → 프로젝트(레포) 이름 */
+  const projects = new Map<string, string>()
   /** 이벤트의 pane 키 → 목록 키 (이벤트에 터미널 id 가 빠져 와도 같은 줄로 모으려고) */
   const paneAlias = new Map<string, string>()
   /** 에이전트 세션 id → 목록 키 */
@@ -404,7 +411,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     if (stopped) return
     names.clear()
-    for (const w of workspaces) names.set(w.id, w.name)
+    projects.clear()
+    for (const w of workspaces) {
+      names.set(w.id, w.name)
+      const project = projectOf(w)
+      if (project) projects.set(w.id, project)
+    }
 
     // 워크스페이스별 조회는 host API 1.10 부터. 그 전에는 지금 보는 워크스페이스만.
     // Orca 채팅 창만 있는 워크스페이스는 상태가 inactive·터미널 0개로 와서 빈 워크스페이스와 구별되지 않는다.
@@ -445,9 +457,12 @@ export default function activate(orca: OrcaWorkerApi): void {
         const chat = !a.terminalId // 터미널이 없는 에이전트 = Orca 채팅 창
         if (a.sessionId && !sessionTitles.has(a.sessionId) && (chat || !goodTitle(a.title, a.agent ?? null))) missingTitle.add(workspaceId ?? '')
         // 상태와 상관없는 정보(이름·제목·에이전트 종류): 이벤트는 이것을 모르므로 조회 결과로 채운다
+        // 옛 Orca(host API 1.10 전)는 워크스페이스를 지정하지 않고 읽으므로, 이벤트로 알게 된 워크스페이스 id 로 이름을 찾는다
+        const wsId = workspaceId ?? prev?.workspaceId ?? null
         const meta = {
           // 이름·제목을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 (displayTitle)
-          workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
+          workspaceName: (wsId && names.get(wsId)) || prev?.workspaceName || '',
+          project: (wsId && projects.get(wsId)) || prev?.project || '',
           title:
             a.task?.title ||
             // 세션 기록 제목은 채팅 창 에이전트에만 (터미널 줄은 터미널 제목이 더 정확하다)
@@ -471,7 +486,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         apply({
           key,
           terminalId: a.terminalId ?? null, // 빠져 오면 undefined 가 되어 Orca 가 응답을 거절한다
-          workspaceId: workspaceId ?? null,
+          workspaceId: wsId,
           ...meta,
           state: a.state,
           since: a.stateStartedAt,
@@ -482,7 +497,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     for (const [key, row] of [...rows]) {
       if (seen.has(key) || touchedGen.get(key) === myGen || failed.has(row.workspaceId)) continue
-      if (failed.has(null) && row.workspaceId === null) continue
+      if (failed.has(null) && (row.workspaceId === null || minor() < 10)) continue // 옛 Orca 는 한 번에 읽으므로 실패하면 모두 둔다
       forget(key)
     }
     syncStats.failed = failed.size
@@ -569,7 +584,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       key,
       terminalId: e.terminalId ?? prev?.terminalId ?? null,
       workspaceId: prev?.workspaceId ?? workspaceId ?? null,
-      workspaceName: prev?.workspaceName || (workspaceId && names.get(workspaceId)) || '',
+      // 이름은 마지막으로 읽은 워크스페이스 목록이 우선 (이름을 바꾸면 이벤트에서도 바로 따라간다)
+      workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
+      project: (workspaceId && projects.get(workspaceId)) || prev?.project || '',
       // 터미널 제목은 자주 바뀐다(스피너 등). 이미 아는 제목(작업 제목)이 있으면 그대로 둔다
       title: prev?.title || goodTitle(e.title, prev?.agent ?? null) || '',
       agent: prev?.agent ?? null,

@@ -1,12 +1,34 @@
-# Looknme Dam · 룩앤미담（Orca 插件）
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+    <img src="assets/logo-light.svg" alt="Looknme Dam for Orca" width="380" />
+  </picture>
+</p>
+<h3 align="center">一眼看出所有 Orca 工作区里，哪些智能体在等你，哪些刚刚完成。</h3>
 
-[English](README.md) · [한국어](README.ko.md) · **中文**
+<p align="center"><img src="assets/screenshot-light.png" alt="Looknme Dam 面板：汇集各工作区待批准、已完成、进行中的会话" width="900" /></p>
+
+<p align="center">
+  <a href="#install"><strong>安装</strong></a> &nbsp;·&nbsp;
+  <a href="README.md"><strong>English</strong></a> &nbsp;·&nbsp;
+  <a href="README.ko.md"><strong>한국어</strong></a> &nbsp;·&nbsp;
+  <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
+  <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
+  <img src="https://img.shields.io/badge/version-0.11.0-0891b2?style=flat-square" alt="Version 0.11.0" />
+  <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="无网络请求" />
+</p>
 
 "Look and me, Dam" —— 看看 Dam 吧。名字和角色都来自一个叫 Dam 的小男孩。
 
 一个 Orca 插件：一眼看出所有 Orca 工作区里，哪些智能体会话（Claude Code 等）**正在等待你批准，或刚刚完成**。
 
-![Looknme Dam 面板](assets/screenshot-light.png)
+## 在哪里打开？
+
+<p align="center"><img src="assets/where.png" alt="Orca 右侧边栏的铃铛图标打开面板；状态栏项跳到等待最久的批准" width="900" /></p>
 
 ## Orca 已经显示智能体状态，为什么还需要它？
 
@@ -19,6 +41,13 @@ Orca 会在标签页、工作树卡片和 Agents 动态中显示智能体状态�
 - **看过的不再碍事。** 已完成打开后移到 `已查看`，7 天后移除，也可以用 `×` 立即删除。
 - **后台 shell 不算"进行中"。** 工作已完成、只留着开发服务器的会话会变成灰色的 `后台 shell`，不会一直显得很忙。
 - 还有，不用读字，看 Dam 的表情就知道状态。
+
+## 实际效果
+
+<p align="center">
+  <img src="assets/screenshot-dark.png" alt="深色主题下的面板" width="440" />
+  <img src="assets/screenshot-settings.png" alt="设置：自己的角色图片和分组顺序" width="440" />
+</p>
 
 ## 功能
 
@@ -62,6 +91,15 @@ Orca 设置 → 插件 → Looknme Dam
 | `Keep finished sessions (days)` | 7 | 已完成和已查看会话保留的天数。0 或更小则保留到终端关闭 |
 | `Notify when approval is needed` | 开 | 等待批准时通知 |
 | `Notify when done` | 关 | 完成时通知（会话多时可能频繁） |
+
+## 一切都在本地
+
+- 没有网络请求，没有外部字体或脚本，没有统计。
+- 只在显示待批准卡片的最后几行、以及长时间运行终端的最底部几行时读取终端文字。只显示，不保存也不发送。
+- 保存的只有：已查看和已移除的会话、语言、你的角色图片和顺序，都放在本机的插件专用存储中。
+- 反馈按钮只会在浏览器中打开已填好内容的 GitHub issue 页面。你自己提交之前，什么都不会发出去。
+
+<a id="install"></a>
 
 ## 安装
 

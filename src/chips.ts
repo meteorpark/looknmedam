@@ -27,6 +27,24 @@ export function tabsHtml(counts: Counts, current: Category, lang: Lang, order: r
   }).join('')
 }
 
+/** 프로젝트 이름을 끝 몇 글자와 나머지로 나눈다. 좁으면 앞쪽(나머지)만 … 로 줄여, 구별되는 끝부분이 남는다 */
+export const PROJECT_TAIL = 10
+export function splitProject(name: string): [head: string, tail: string] {
+  return name.length > PROJECT_TAIL + 4 ? [name.slice(0, -PROJECT_TAIL), name.slice(-PROJECT_TAIL)] : [name, '']
+}
+
+/** 칩 둘째 줄: 프로젝트 › 워크스페이스 · 채팅 · 시간. 좁으면 프로젝트(가운데)부터, 다음 워크스페이스(끝)를 줄인다 */
+export function subHtml(row: Row, now: number, lang: Lang): string {
+  const m = t(lang)
+  const workspace = row.workspaceName || m.currentWorkspace
+  const project = row.project?.trim() ?? ''
+  const [head, tail] = splitProject(project)
+  const pj = project && project !== workspace
+    ? `<span class="ph${tail ? '' : ' short'}">${esc(head)}</span>${tail ? `<span class="pt">${esc(tail)}</span>` : ''}<span class="sep">›</span>`
+    : ''
+  return `<span class="sub">${pj}<span class="ws">${esc(workspace)}</span><span class="rest">&nbsp;· ${row.chat ? `${esc(m.chat)} · ` : ''}${ago(row.since, now, lang)}</span></span>`
+}
+
 export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
   const m = t(lang)
   const cat = categoryOf(row)
@@ -38,7 +56,8 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
   const label = bg ? m.background(row.background as number) : m.state[cat]
   const look = bg ? 'bg' : cat
   const picture = bg ? art.idle : art[cat]
-  const tip = esc(`${title}\n${workspace} · ${label} · ${ago(row.since, now, lang)}\n${row.chat ? m.openWorkspace : m.openTerminal}`)
+  const place = row.project && row.project !== workspace ? `${row.project} › ${workspace}` : workspace
+  const tip = esc(`${title}\n${place} · ${label} · ${ago(row.since, now, lang)}\n${row.chat ? m.openWorkspace : m.openTerminal}`)
   // 완료: ✓(확인함으로) · 완료·확인함: ×(목록에서 지우기)
   const actions =
     (cat === 'done' ? `<button class="ok" data-dismiss="${key}" type="button" title="${esc(m.markSeen)}">✓</button>` : '') +
@@ -49,12 +68,12 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
   return (
     `<div class="chip st-${look}" data-open="${key}" role="button" tabindex="0" title="${tip}">` +
     `<span class="art${picture.startsWith('<img') ? ' badge' : ''}">${picture}</span>` +
-    `<span class="body"><span class="line"><span class="name">${esc(cut(title, 40))}</span>` +
-    `<span class="st">${esc(label)}</span></span>` +
-    `<span class="sub">${esc(workspace)} · ${row.chat ? `${esc(m.chat)} · ` : ''}${ago(row.since, now, lang)}</span>` +
+    `<span class="body"><span class="line"><span class="name">${esc(cut(title, 40))}</span></span>` +
+    subHtml(row, now, lang) +
     preview +
     `</span>` +
-    actions +
+    // 상태 글자와 ✓·× 를 한 묶음으로: 같은 높이에 나란히 (승인 대기처럼 미리보기가 있으면 첫 줄에 맞춤)
+    `<span class="side"><span class="st">${esc(label)}</span>${actions}</span>` +
     `</div>`
   )
 }

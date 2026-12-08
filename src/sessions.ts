@@ -23,6 +23,8 @@ export type Row = {
   terminalId: string | null
   workspaceId: string | null
   workspaceName: string
+  /** 워크스페이스가 속한 프로젝트(레포) 이름. 모르면 빈 값 */
+  project?: string
   title: string
   agent: string | null
   state: AgentState

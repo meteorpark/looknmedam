@@ -1,7 +1,7 @@
 // 패널 칩 HTML·상태 표시줄 문구·화면 글자 (순수 함수)
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
-import { ago, chipHtml, esc, listHtml, tabsHtml } from './chips'
+import { ago, chipHtml, esc, listHtml, splitProject, tabsHtml } from './chips'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, type Row } from './sessions'
 
@@ -11,12 +11,38 @@ const row = (key: string, state: Row['state'], title: string, since = 0, dismiss
 const NOW = 10 * 60_000
 const BLOB = DAM
 const chip = (r: Row, lang: Lang = 'ko') => chipHtml(r, NOW, BLOB, lang)
+/** 칩 둘째 줄을 화면에 보이는 글자로 */
+const subText = (html: string) => {
+  const start = html.indexOf('<span class="sub">')
+  let depth = 0
+  let end = start
+  for (const m of html.slice(start).matchAll(/<(\/?)span\b[^>]*>/g)) {
+    depth += m[1] ? -1 : 1
+    if (!depth) { end = start + (m.index ?? 0) + m[0].length; break }
+  }
+  return html.slice(start, end).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ')
+}
+
+test('칩 둘째 줄: 프로젝트 › 워크스페이스. 이름이 같거나 프로젝트를 모르면 워크스페이스만', () => {
+  const r = row('t1', 'done', '정리')
+  assert.equal(subText(chip({ ...r, project: 'gbike-gcoo', workspaceName: '운영' })), 'gbike-gcoo›운영 · 10분 전')
+  assert.equal(subText(chip({ ...r, project: '03_Obsidian', workspaceName: '03_Obsidian' })), '03_Obsidian · 10분 전')
+  assert.equal(subText(chip({ ...r, project: '' })), '홈페이지 · 10분 전')
+  // 긴 프로젝트 이름은 끝 10글자를 따로 두어, 좁아지면 앞쪽만 … 로 줄어든다
+  const long = chip({ ...r, project: 'gbike-lambda-payment-webhook-router', workspaceName: 'main' })
+  assert.match(long, /<span class="ph">gbike-lambda-payment-webh<\/span><span class="pt">ook-router<\/span>/)
+  assert.deepEqual(splitProject('gbike-gcoo'), ['gbike-gcoo', ''])
+  // 칩에 마우스를 올리면 전체 이름
+  assert.match(long, /title="정리\ngbike-lambda-payment-webhook-router › main · /)
+  // 프로젝트 이름의 HTML 특수문자
+  assert.match(chip({ ...r, project: '<b>x</b>' }), /&#60;b&#62;x/)
+})
 
 test('칩: 상태별 클래스·글자·버튼 (완료는 ✓와 ×, 확인함은 ×만, 나머지는 없음)', () => {
   const waiting = chip(row('t1', 'blocked', 'API 수정'))
   assert.match(waiting, /class="chip st-waiting"/)
   assert.match(waiting, /승인 필요/)
-  assert.match(waiting, /홈페이지 · 10분 전/)
+  assert.equal(subText(waiting), '홈페이지 · 10분 전')
   assert.ok(!waiting.includes('data-dismiss') && !waiting.includes('data-hide'))
   assert.match(waiting, /<svg/)
   const done = chip(row('t2', 'done', '리뷰'))
@@ -110,7 +136,7 @@ test('캐릭터: 담이 하나, 상태마다 다른 그림', () => {
 })
 
 test('채팅 칩·승인 미리보기', () => {
-  assert.match(chip({ ...row('s:1', 'working', '정리'), terminalId: null, chat: true }), /홈페이지 · 채팅 · 10분 전/)
+  assert.equal(subText(chip({ ...row('s:1', 'working', '정리'), terminalId: null, chat: true })), '홈페이지 · 채팅 · 10분 전')
   const waiting = chip({ ...row('t1', 'waiting', 'x'), preview: ['Do you want to proceed?', '<b>1. Yes</b>'] })
   assert.match(waiting, /class="pv"/)
   assert.ok(waiting.includes('&#60;b&#62;1. Yes'))

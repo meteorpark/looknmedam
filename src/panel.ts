@@ -18,7 +18,7 @@ const STYLE = `
 /* 밝은 테마 (기본): 흰 바탕 위 연한 회색 칩 */
 :root {
   --chip:#F1F3F5; --chip-hover:#E9ECEF; --chip-fg:#212529; --muted:#868E96; --chip-border:#E9ECEF; --shadow:0 1px 2px rgba(0,0,0,.06);
-  --bar:#F1F3F5; --bar-fg:#495057; --tab-on:#FFFFFF; --tab-on-fg:#212529; --tab-on-shadow:0 1px 2px rgba(0,0,0,.12); --tab-hover:rgba(0,0,0,.05);
+  --bar:#F1F3F5; --bar-fg:#495057; --tab-on:#FFFFFF; --tab-on-fg:#212529; --tab-on-shadow:0 1px 2px rgba(0,0,0,.12); --tab-hover:rgba(0,0,0,.05); --pj-bg:rgba(0,0,0,.07); --pj-fg:#495057;
   --wait:#F76707; --wait-fg:#D9480F; --wait-glow:rgba(247,103,7,.28);
   --done:#40C057; --done-fg:#2B8A3E; --work-fg:#4263EB; --idle:#ADB5BD;
   --ok-bg:rgba(0,0,0,.05); --pv-bg:rgba(247,103,7,.08); --pv-fg:#495057;
@@ -26,7 +26,7 @@ const STYLE = `
 /* 어두운 테마: 예전 앱처럼 짙은 칩 */
 html.dark {
   --chip:#2B2D35; --chip-hover:#34363F; --chip-fg:#F1F3F5; --muted:#ADB5BD; --chip-border:#3A3C45; --shadow:0 2px 8px rgba(0,0,0,.25);
-  --bar:#2B2D35; --bar-fg:#DEE2E6; --tab-on:#F1F3F5; --tab-on-fg:#1D1F27; --tab-on-shadow:none; --tab-hover:rgba(255,255,255,.08);
+  --bar:#2B2D35; --bar-fg:#DEE2E6; --tab-on:#F1F3F5; --tab-on-fg:#1D1F27; --tab-on-shadow:none; --tab-hover:rgba(255,255,255,.08); --pj-bg:rgba(255,255,255,.10); --pj-fg:#DEE2E6;
   --wait:#E8590C; --wait-fg:#FFA94D; --wait-glow:rgba(232,89,12,.35);
   --done:#2F9E44; --done-fg:#8CE99A; --work-fg:#91A7FF; --idle:#868E96;
   --ok-bg:rgba(255,255,255,.08); --pv-bg:rgba(255,169,77,.1); --pv-fg:#CED4DA;
@@ -41,7 +41,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .tab i { width:7px; height:7px; border-radius:50%; background:var(--muted); } .tab b { font-weight:700; }
 .t-waiting i { background:var(--wait); } .t-done i { background:var(--done); } .t-working i { background:var(--work-fg); } .t-idle i { background:var(--idle); }
 #list { display:flex; flex-direction:column; gap:6px; }
-.chip { display:flex; align-items:center; gap:8px; padding:4px 10px 4px 5px; border-radius:18px; background:var(--chip); color:var(--chip-fg);
+.chip { position:relative; display:flex; align-items:center; gap:8px; padding:4px 10px 4px 5px; border-radius:18px; background:var(--chip); color:var(--chip-fg);
   border:1.5px solid var(--chip-border); box-shadow:var(--shadow); cursor:pointer; outline:none; }
 .chip:hover { background:var(--chip-hover); } .chip { transition:transform .08s, opacity .12s; } .chip:active { transform:scale(.98); }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
@@ -85,8 +85,23 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .body { flex:1; min-width:0; display:flex; flex-direction:column; }
 .line { display:flex; align-items:baseline; gap:8px; min-width:0; }
 .name { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-.st { flex:none; margin-left:auto; font-size:12px; color:var(--muted); }
-.sub { font-size:10.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.st { flex:none; font-size:12px; line-height:22px; color:var(--muted); }
+/* 오른쪽 묶음: 상태 글자 + ✓ + ×. 칩 높이의 가운데에 한 줄로 */
+.side { flex:none; align-self:center; display:flex; align-items:center; gap:6px; height:22px; margin-left:4px; }
+.st-waiting .side { align-self:flex-start; margin-top:3px; }
+.sub { display:flex; min-width:0; overflow:hidden; font-size:10.5px; color:var(--muted); white-space:nowrap; }
+/* 좁아지면 긴 프로젝트 이름의 앞쪽(끝 10글자 .pt 는 남김) → 워크스페이스·짧은 프로젝트 이름(끝) 순서로 줄인다.
+   채팅·시간은 줄이지 않는다 */
+.sub .ph { min-width:1.2em; flex:0 1000 auto; overflow:hidden; text-overflow:ellipsis; }
+.sub .ph.short { min-width:1.5em; flex:0 1 auto; }
+/* 프로젝트 이름은 둥근 배경 (앞쪽 .ph 와 끝 글자 .pt 가 이어져 한 덩어리로 보이게) */
+.sub .ph, .sub .pt { background:var(--pj-bg); color:var(--pj-fg); line-height:15px; }
+.sub .ph { padding-left:5px; border-radius:7px 0 0 7px; }
+.sub .pt { padding-right:5px; border-radius:0 7px 7px 0; }
+.sub .ph.short { padding-right:5px; border-radius:7px; }
+.sub .pt, .sub .rest, .sub .sep { flex:none; }
+.sub .sep { margin:0 3px; opacity:.7; }
+.sub .ws { min-width:1.5em; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
 .pv { display:flex; flex-direction:column; margin:4px 0 2px; padding:4px 6px; border-radius:6px; background:var(--pv-bg); color:var(--pv-fg);
   font:10.5px/1.35 var(--orca-font-mono, ui-monospace, Menlo, monospace); }
 .pv span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -98,14 +113,15 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .ok { all:unset; flex:none; width:22px; height:22px; border-radius:50%; text-align:center; line-height:22px; color:var(--done-fg);
   background:var(--ok-bg); cursor:pointer; font-size:12px; } .ok:hover { background:var(--done); color:#fff; }
 .ok:focus-visible, .rm:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
-.rm { all:unset; flex:none; width:20px; height:20px; border-radius:50%; text-align:center; line-height:19px; color:var(--muted);
-  cursor:pointer; font-size:14px; opacity:0; } .chip:hover .rm, .rm:focus-visible { opacity:1; }
+/* × 는 자리를 차지하지 않게 칩 오른쪽 위 모서리에 띄운다 (✓·상태 글자가 오른쪽 끝에 붙도록) */
+.rm { all:unset; position:absolute; top:-6px; right:-4px; width:18px; height:18px; border-radius:50%; text-align:center; line-height:17px;
+  color:var(--muted); background:var(--chip); box-shadow:0 0 0 1px var(--ok-bg); cursor:pointer; font-size:12px; opacity:0; } .chip:hover .rm, .rm:focus-visible { opacity:1; }
 .rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
 /* 아래 바: 위쪽 탭 바와 같은 둥근 회색 바 */
 #foot { display:flex; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; border-radius:14px; background:var(--bar); }
-#foot button { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 10px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
+#foot button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 10px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
 #foot button:hover { background:var(--tab-hover); }
 #foot button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 #err { display:none; color:var(--orca-destructive, #e03131); padding:8px 2px; }
@@ -139,6 +155,13 @@ document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></
 <div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.reportIssue)}" title="${esc(m.reportIssue)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
 const $ = (id: string) => document.getElementById(id) as HTMLElement
+// 내용이 그대로면 DOM(Document Object Model)을 다시 만들지 않는다. 다시 만들면 그림·애니메이션이 깜빡인다
+const drawn = new WeakMap<Element, string>()
+function setHtml(el: Element, html: string): void {
+  if (drawn.get(el) === html) return
+  drawn.set(el, html)
+  el.innerHTML = html
+}
 
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
@@ -155,8 +178,8 @@ function render(): void {
             ? `[data-down="${CSS.escape(active.dataset.down)}"]`
             : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
-  $('tabs').innerHTML = tabsHtml(counts, filter, lang, order)
-  if (loaded) $('list').innerHTML = listHtml(sortRows(rows, order), counts, filter, Date.now(), art, lang)
+  setHtml($('tabs'), tabsHtml(counts, filter, lang, order))
+  if (loaded) setHtml($('list'), listHtml(sortRows(rows, order), counts, filter, Date.now(), art, lang))
   $('dismissAll').style.display = counts.done ? '' : 'none'
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
 }

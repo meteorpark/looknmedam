@@ -1,12 +1,34 @@
-# Looknme Dam · 룩앤미담 (Orca plugin)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+    <img src="assets/logo-light.svg" alt="Looknme Dam for Orca" width="380" />
+  </picture>
+</p>
+<h3 align="center">See which agents are waiting for you, or just finished, across every Orca workspace.</h3>
 
-**English** · [한국어](README.ko.md) · [中文](README.zh-CN.md)
+<p align="center"><img src="assets/screenshot-light.png" alt="Looknme Dam panel: sessions waiting for approval, done and working, across workspaces" width="900" /></p>
+
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> &nbsp;·&nbsp;
+  <a href="README.md"><strong>English</strong></a> &nbsp;·&nbsp;
+  <a href="README.ko.md"><strong>한국어</strong></a> &nbsp;·&nbsp;
+  <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
+  <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
+  <img src="https://img.shields.io/badge/version-0.11.0-0891b2?style=flat-square" alt="Version 0.11.0" />
+  <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
+</p>
 
 "Look and me, Dam" — *look at Dam*. The name and the character come from Dam, a little boy.
 
 An Orca plugin that shows, at a glance, which agent sessions (Claude Code and others) **are waiting for your approval or just finished** — across every Orca workspace.
 
-![Looknme Dam panel](assets/screenshot-light.png)
+## Where to find it
+
+<p align="center"><img src="assets/where.png" alt="Bell icon in the Orca right sidebar opens the panel; the status bar item jumps to the oldest approval" width="900" /></p>
 
 ## Why, when Orca already shows agent status?
 
@@ -19,6 +41,13 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **Done stays out of the way.** Done moves to `Seen` once you look, leaves after 7 days, or goes now with `×`.
 - **Background shells aren't "working".** A finished agent that left a dev server running turns grey (`Background shell`) instead of looking busy forever.
 - And Dam's face tells you the state before you read a word.
+
+## See it in action
+
+<p align="center">
+  <img src="assets/screenshot-dark.png" alt="The panel in the dark theme" width="440" />
+  <img src="assets/screenshot-settings.png" alt="Settings: your own character and the order of the groups" width="440" />
+</p>
 
 ## Features
 
@@ -62,6 +91,15 @@ Orca Settings → Plugins → Looknme Dam
 | `Keep finished sessions (days)` | 7 | How long done and seen sessions stay. 0 or less keeps them until the terminal closes |
 | `Notify when approval is needed` | on | Notification when an agent waits for approval |
 | `Notify when done` | off | Notification when an agent finishes (can be frequent) |
+
+## Everything stays local
+
+- No network requests, no external fonts or scripts, no analytics.
+- Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
+- Saved, in the plugin's own storage on this computer: seen and removed sessions, the language, your character pictures and your order.
+- The report button only opens a prefilled GitHub issue page in your browser. Nothing leaves your computer until you submit it yourself.
+
+<a id="install"></a>
 
 ## Install
 
