@@ -33,6 +33,8 @@ type Messages = {
   emptyBody: string
   markAllSeen: string
   refresh: string
+  /** 패널 아래 벌레 버튼: GitHub 에 문제 제보 */
+  reportIssue: string
   loading: string
   loadError: (msg: string) => string
   statusWaiting: (title: string, more: number) => string
@@ -87,6 +89,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyBody: 'Start an agent such as Claude Code in Orca and it shows up here.',
     markAllSeen: '✓ Mark all done as seen',
     refresh: '↻ Refresh',
+    reportIssue: 'Report a problem (GitHub)',
     loading: 'Loading…',
     loadError: (m) => `Could not read sessions: ${m}`,
     statusWaiting: (t, more) => `Approval: ${t}${more ? ` +${more}` : ''}`,
@@ -136,6 +139,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyBody: 'Orca 에서 Claude Code 같은 에이전트를 실행하면 여기에 보여요.',
     markAllSeen: '✓ 완료 모두 확인',
     refresh: '↻ 새로 고침',
+    reportIssue: '문제 제보 (GitHub)',
     loading: '불러오는 중…',
     loadError: (m) => `세션을 읽지 못했어요: ${m}`,
     statusWaiting: (t, more) => `승인 대기: ${t}${more ? ` 외 ${more}` : ''}`,
@@ -185,6 +189,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyBody: '在 Orca 中运行 Claude Code 等智能体后，它们会显示在这里。',
     markAllSeen: '✓ 将已完成全部标为已查看',
     refresh: '↻ 刷新',
+    reportIssue: '反馈问题 (GitHub)',
     loading: '加载中…',
     loadError: (m) => `无法读取会话：${m}`,
     statusWaiting: (t, more) => `待批准：${t}${more ? ` 等 ${more + 1} 个` : ''}`,
@@ -234,6 +239,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyBody: 'Orca で Claude Code などのエージェントを起動するとここに表示されます。',
     markAllSeen: '✓ 完了をすべて確認済みにする',
     refresh: '↻ 更新',
+    reportIssue: '問題を報告 (GitHub)',
     loading: '読み込み中…',
     loadError: (m) => `セッションを読み込めません: ${m}`,
     statusWaiting: (t, more) => `承認待ち: ${t}${more ? ` ほか${more}件` : ''}`,

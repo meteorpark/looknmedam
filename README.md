@@ -37,6 +37,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ✓, •, z) still shows the state. PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
 - **Order**: in the same **⚙ Settings**, move Approval, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back.
 - **Notifications**: a desktop notification when an agent starts waiting for approval. Done notifications are off by default.
+- **Report a problem**: the bug button next to ⚙ at the bottom of the panel opens a new GitHub issue with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
 - Covers every workspace, not just the one you are looking at.
 - **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
 

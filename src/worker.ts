@@ -226,6 +226,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   let titlesAt = 0
   let titlesLoading = false
   let idleSweepAt = 0
+
+  // ── 문제 제보용 진단 정보 (개수·버전만) ──────────────────────────────────
+  const recentErrors: string[] = []
+  /** 로그에 남기고, 제보에 붙이도록 최근 5줄을 기억한다 */
+  const logError = (msg: string) => {
+    orca.log(msg)
+    recentErrors.push(`${new Date().toTimeString().slice(0, 8)} ${msg}`)
+    if (recentErrors.length > 5) recentErrors.shift()
+  }
+  let syncStats = { total: 0, read: 0, idle: 0, failed: 0 }
+  let lastSyncAt: number | null = null
   /** 제목이 비었거나, 에이전트 이름·기본 제목("Claude Code" 등) 그대로면 쓸모없는 제목으로 본다
    *  (표시 이름은 패널이 언어에 맞게 붙인다). Claude Code 는 대화 주제를 정하기 전, 또는 주제 요약을 하지 않는
    *  환경(부가 모델 호출을 끈 경우 등)에서 탭 제목을 "✳ Claude Code" 로 둔다 → 앞 기호를 떼고 비교한다 */
@@ -256,7 +267,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         for (const { sessions } of lists) for (const s of sessions) if (s.title?.trim()) next.set(s.sessionId, historyTitle(s.title))
         sessionTitles = next
       } catch (e) {
-        orca.log(`세션 제목을 읽지 못함: ${(e as Error).message}`)
+        logError(`세션 제목을 읽지 못함: ${(e as Error).message}`)
         return
       } finally {
         titlesLoading = false
@@ -309,7 +320,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           try {
             lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: 60 })).lines
           } catch (e) {
-            orca.log(`터미널을 읽지 못함: ${(e as Error).message}`)
+            logError(`터미널을 읽지 못함: ${(e as Error).message}`)
             if ((e as { code?: string }).code === 'rate_limited') {
               // 한도에 걸리면 멈추고 기다렸다가 다시 (이번 줄은 읽은 것으로 치지 않는다)
               if (!previewRetry) previewRetry = setTimeout(() => { previewRetry = null; void refreshPreviews() }, retryAfter(e))
@@ -388,7 +399,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         : await orca.host.call('workspace.list')
       workspaces = res.workspaces
     } catch (e) {
-      orca.log(`workspace.list 실패: ${(e as Error).message}`)
+      logError(`workspace.list 실패: ${(e as Error).message}`)
       return
     }
     if (stopped) return
@@ -407,6 +418,12 @@ export default function activate(orca: OrcaWorkerApi): void {
           .filter((w) => sweepIdle || !w.status || w.status.state !== 'inactive' || w.status.terminalCount > 0 || known.has(w.id))
           .map((w) => w.id)
       : [undefined]
+    syncStats = {
+      total: workspaces.length,
+      read: targets.length,
+      idle: workspaces.filter((w) => w.status?.state === 'inactive' && !w.status.terminalCount).length,
+      failed: 0
+    }
 
     const seen = new Set<string>()
     const failed = new Set<string | null>()
@@ -468,6 +485,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (failed.has(null) && row.workspaceId === null) continue
       forget(key)
     }
+    syncStats.failed = failed.size
+    lastSyncAt = Date.now()
     if (missingTitle.size) loadSessionTitles(new Set([...missingTitle].filter(Boolean)))
     void refreshPreviews()
     void checkBackground() // 다시 읽기(20초)마다 불리지만, 한 터미널은 1분에 한 번만 읽는다
@@ -595,7 +614,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         opened = true
       }
     } catch (e) {
-      orca.log(`열기 실패: ${(e as Error).message}`)
+      logError(`열기 실패: ${(e as Error).message}`)
     }
     if (opened && dismiss(row.key)) {
       saveDismissed()
@@ -693,6 +712,29 @@ export default function activate(orca: OrcaWorkerApi): void {
       void orca.storage.set(LOCALE, locale).catch(() => {})
     }
     return { ok: true as const }
+  })
+  orca.panels.handle('report.diagnostics', async () => {
+    const settings = await orca.settings.get().catch(() => ({}) as Record<string, unknown>)
+    const all = [...rows.values()]
+    return {
+      api: `${orca.api.major}.${orca.api.minor}`,
+      workspaces: { total: syncStats.total, read: syncStats.read, idle: syncStats.idle },
+      agents: {
+        terminal: all.filter((r) => r.terminalId).length,
+        chat: all.filter((r) => r.chat).length,
+        // 터미널도 세션 id 도 없이 온 줄 (Orca 가 id 를 주지 않은 채팅 등)
+        noId: all.filter((r) => !r.terminalId && !r.key.startsWith('s:')).length
+      },
+      untitled: all.filter((r) => !r.title.trim()).length,
+      lastSyncSec: lastSyncAt === null ? null : Math.round((Date.now() - lastSyncAt) / 1000),
+      failed: syncStats.failed,
+      settings: {
+        keepDays: Math.round(keepMs / DAY_MS),
+        notifyWaiting: settings.notifyWaiting !== false,
+        notifyDone: settings.notifyDone === true
+      },
+      errors: [...recentErrors]
+    }
   })
   orca.panels.handle('sessions.dismissDone', async () => {
     let any = false

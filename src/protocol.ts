@@ -1,4 +1,5 @@
 // 패널 <-> 워커 약속. src/panel.ts 와 src/worker.ts 가 함께 읽는다.
+import type { Diagnostics } from './report'
 import type { Counts, Row } from './sessions'
 
 /** 패널에 보내는 목록. rev 는 워커가 만들 때마다 1씩 오른다 (늦게 온 옛 목록을 버리는 데 씀) */
@@ -22,6 +23,8 @@ declare module 'orca' {
     'sessions.dismissDone': { output: { ok: true } }
     /** 처음부터 다시 읽는다 */
     'sessions.refresh': { output: Snapshot }
+    /** 문제 제보에 붙일 진단 정보 (개수·버전만) */
+    'report.diagnostics': { output: Diagnostics }
   }
   interface PluginPanelEvents {
     /** 세션이 바뀔 때마다 열린 패널 모두에 보낸다 */

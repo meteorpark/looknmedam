@@ -1,0 +1,59 @@
+// 문제 제보 주소·본문 (순수 함수)
+// @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
+import { readFileSync } from 'node:fs'
+import { assert, test } from 'orca/testing'
+import { ISSUE_NEW_URL, issueBody, issueUrl, MAX_URL, osOf, PLUGIN_VERSION, WORDS, type Diagnostics } from './report'
+
+const D: Diagnostics = {
+  api: '1.10',
+  workspaces: { total: 71, read: 6, idle: 65 },
+  agents: { terminal: 6, chat: 8, noId: 2 },
+  untitled: 2,
+  lastSyncSec: 12,
+  failed: 0,
+  settings: { keepDays: 7, notifyWaiting: true, notifyDone: false },
+  errors: ['14:02:11 세션 제목을 읽지 못함: timeout']
+}
+
+test('플러그인 버전은 orca-plugin.json 과 같다', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+  assert.equal(PLUGIN_VERSION, manifest.version)
+})
+
+test('OS 이름', () => {
+  assert.equal(osOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Orca/1.4.297 Chrome/140'), 'Windows')
+  assert.equal(osOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Orca/1.4.291'), 'macOS')
+  assert.equal(osOf('Mozilla/5.0 (X11; Linux x86_64)'), 'Linux')
+  assert.equal(osOf(''), 'unknown')
+})
+
+test('본문: 양식 칸과 진단 표를 언어에 맞게 채운다', () => {
+  const body = issueBody(D, { os: 'Windows', lang: 'ko' })
+  assert.ok(body.includes('### 무슨 일이 있었나요?'))
+  assert.ok(body.includes(`| 플러그인 | Looknme Dam ${PLUGIN_VERSION} |`))
+  assert.ok(body.includes('| OS | Windows |'))
+  assert.ok(body.includes('전체 71 · 이번에 읽음 6 · 쉬는 곳 65'))
+  assert.ok(body.includes('터미널 6 · 채팅 8 · id 없음 2'))
+  assert.ok(body.includes('14:02:11 세션 제목을 읽지 못함: timeout'))
+  for (const lang of ['en', 'zh', 'ja'] as const) assert.ok(issueBody(D, { os: 'macOS', lang }).includes(`### ${WORDS[lang].what}`))
+  // 오류가 없으면 (없음)
+  assert.ok(issueBody({ ...D, errors: [] }, { os: 'macOS', lang: 'ko' }).includes('(없음)'))
+})
+
+test('주소: 새 이슈 화면에 제목·본문을 담고, 길면 오래된 오류부터 뺀다', () => {
+  const url = new URL(issueUrl(D, { os: 'Windows', lang: 'ko' }))
+  assert.equal(`${url.origin}${url.pathname}`, ISSUE_NEW_URL)
+  assert.equal(url.searchParams.get('title'), '[제보] ')
+  assert.ok(url.searchParams.get('body')?.includes('id 없음 2'))
+  const long = { ...D, errors: Array.from({ length: 5 }, (_, i) => `오류${i} ` + 'x'.repeat(2000)) }
+  const cut = issueUrl(long, { os: 'Windows', lang: 'ko' })
+  assert.ok(cut.length <= MAX_URL)
+  const body = new URL(cut).searchParams.get('body') ?? ''
+  assert.ok(body.includes('오류4')) // 가장 최근 오류는 남는다
+  assert.ok(!body.includes('오류0'))
+})
+
+test('표 칸에 줄바꿈·| 가 들어와도 표가 깨지지 않는다', () => {
+  const body = issueBody({ ...D, api: '1.10\n| x' }, { os: 'macOS', lang: 'en' })
+  assert.ok(body.includes('| Orca host API | 1.10 / x |'))
+})
