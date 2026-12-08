@@ -40,6 +40,8 @@ const SYNC_DEBOUNCE_MS = 1_000
 const PUBLISH_MS = 1_000
 /** 채팅 세션 제목을 다시 읽는 최소 간격 */
 const TITLES_MS = 60_000
+/** 쉬는(inactive·터미널 0개) 워크스페이스까지 모두 읽는 간격. 채팅 창만 있는 워크스페이스가 이렇게 보인다 */
+const IDLE_SWEEP_MS = 120_000
 /** 에이전트가 대화 이름을 정하기 전에 띄우는 기본 탭 제목 (소문자, 앞 기호 뗀 값) */
 const GENERIC_TITLES = new Set(['claude', 'claude code'])
 /** 승인 대기로 바뀐 뒤 화면이 그려질 때까지 기다렸다 읽는 시간, 읽기 사이 간격, 한 승인 대기당 최대 읽기 횟수 */
@@ -223,6 +225,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   let sessionTitles = new Map<string, string>()
   let titlesAt = 0
   let titlesLoading = false
+  let idleSweepAt = 0
   /** 제목이 비었거나, 에이전트 이름·기본 제목("Claude Code" 등) 그대로면 쓸모없는 제목으로 본다
    *  (표시 이름은 패널이 언어에 맞게 붙인다). Claude Code 는 대화 주제를 정하기 전, 또는 주제 요약을 하지 않는
    *  환경(부가 모델 호출을 끈 경우 등)에서 탭 제목을 "✳ Claude Code" 로 둔다 → 앞 기호를 떼고 비교한다 */
@@ -230,21 +233,27 @@ export default function activate(orca: OrcaWorkerApi): void {
     const t = title?.trim()
     if (!t) return ''
     const bare = t.replace(/^[^\p{L}\p{N}]+/u, '').trim().toLowerCase()
-    if (!bare || bare === agentName?.trim().toLowerCase() || GENERIC_TITLES.has(bare)) return ''
+    if (!bare || bare === agentName?.trim().toLowerCase() || GENERIC_TITLES.has(bare) || /^terminal(\s+\d+)?$/.test(bare)) return ''
     return t
   }
   /** 세션 기록 제목은 첫 메시지 앞부분일 수 있다 → 첫 줄만, 짧게 */
   const historyTitle = (title: string) => cut(title.split('\n')[0].trim(), 60)
-  /** sync 를 붙잡지 않도록 따로 돌고, 끝나면 패널을 갱신한다 */
-  const loadSessionTitles = () => {
+  /** sync 를 붙잡지 않도록 따로 돌고, 끝나면 패널을 갱신한다.
+   *  전체 기록은 최근 200개뿐이라 며칠 지난 세션은 빠진다 → 제목이 빈 줄이 있는 워크스페이스는 따로 읽는다 */
+  const loadSessionTitles = (workspaceIds: ReadonlySet<string>) => {
     if (titlesLoading || stopped || Date.now() - titlesAt < TITLES_MS || minor() < 9) return
     titlesLoading = true
     titlesAt = Date.now()
     void (async () => {
       try {
-        const { sessions } = await orca.host.call('agent.listSessions', { limit: 200 })
+        const lists = await Promise.all([
+          orca.host.call('agent.listSessions', { limit: 200 }),
+          ...[...workspaceIds].map((workspaceId) =>
+            orca.host.call('agent.listSessions', { workspaceId, limit: 50 }).catch(() => ({ sessions: [] }))
+          )
+        ])
         const next = new Map<string, string>() // 지금 기록에 있는 것만 둔다 (계속 쌓이지 않게)
-        for (const s of sessions) if (s.title?.trim()) next.set(s.sessionId, historyTitle(s.title))
+        for (const { sessions } of lists) for (const s of sessions) if (s.title?.trim()) next.set(s.sessionId, historyTitle(s.title))
         sessionTitles = next
       } catch (e) {
         orca.log(`세션 제목을 읽지 못함: ${(e as Error).message}`)
@@ -386,16 +395,22 @@ export default function activate(orca: OrcaWorkerApi): void {
     names.clear()
     for (const w of workspaces) names.set(w.id, w.name)
 
-    // 워크스페이스별 조회는 host API 1.10 부터. 그 전에는 지금 보는 워크스페이스만
+    // 워크스페이스별 조회는 host API 1.10 부터. 그 전에는 지금 보는 워크스페이스만.
+    // Orca 채팅 창만 있는 워크스페이스는 상태가 inactive·터미널 0개로 와서 빈 워크스페이스와 구별되지 않는다.
+    // 그래서 쉬는 워크스페이스도 2분마다(처음 한 번 포함) 모두 읽고, 그 사이에는
+    // 일하는 워크스페이스와 이미 줄이 있는(이벤트로 생긴 것 포함) 워크스페이스만 읽는다
+    const known = new Set([...rows.values()].map((r) => r.workspaceId))
+    const sweepIdle = Date.now() - idleSweepAt >= IDLE_SWEEP_MS
+    if (sweepIdle) idleSweepAt = Date.now()
     const targets: (string | undefined)[] = minor() >= 10
       ? workspaces
-          .filter((w) => !w.status || (w.status.terminalCount > 0 && w.status.state !== 'inactive'))
+          .filter((w) => sweepIdle || !w.status || w.status.state !== 'inactive' || w.status.terminalCount > 0 || known.has(w.id))
           .map((w) => w.id)
       : [undefined]
 
     const seen = new Set<string>()
     const failed = new Set<string | null>()
-    let missingTitle = false
+    const missingTitle = new Set<string>() // 제목을 세션 기록에서 찾아야 하는 워크스페이스
     for (const workspaceId of targets) {
       let agents
       try {
@@ -411,7 +426,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         if (a.sessionId) sessionAlias.set(a.sessionId, key)
         const prev = rows.get(key)
         const chat = !a.terminalId // 터미널이 없는 에이전트 = Orca 채팅 창
-        if (a.sessionId && !sessionTitles.has(a.sessionId) && (chat || !goodTitle(a.title, a.agent ?? null))) missingTitle = true
+        if (a.sessionId && !sessionTitles.has(a.sessionId) && (chat || !goodTitle(a.title, a.agent ?? null))) missingTitle.add(workspaceId ?? '')
         // 상태와 상관없는 정보(이름·제목·에이전트 종류): 이벤트는 이것을 모르므로 조회 결과로 채운다
         const meta = {
           // 이름·제목을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 (displayTitle)
@@ -427,8 +442,7 @@ export default function activate(orca: OrcaWorkerApi): void {
             goodTitle(prev?.title, a.agent ?? null) ||
             '',
           agent: a.agent ?? null
-        }
-        // 이번 sync 가 도는 사이 이벤트가 바꾼 줄, 또는 이벤트가 이미 더 새 상태를 알려 준 줄은
+        }        // 이번 sync 가 도는 사이 이벤트가 바꾼 줄, 또는 이벤트가 이미 더 새 상태를 알려 준 줄은
         // 상태는 그대로 두고 이름·제목만 맞춘다 (계속 일하는 세션은 매번 이벤트가 와서, 안 그러면 제목을 영영 못 받는다)
         if (
           prev &&
@@ -454,7 +468,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (failed.has(null) && row.workspaceId === null) continue
       forget(key)
     }
-    if (missingTitle) loadSessionTitles()
+    if (missingTitle.size) loadSessionTitles(new Set([...missingTitle].filter(Boolean)))
     void refreshPreviews()
     void checkBackground() // 다시 읽기(20초)마다 불리지만, 한 터미널은 1분에 한 번만 읽는다
     // 저장해 둔 확인 표시는 모두 읽어 낸 때에만 거른다 (일부만 읽힌 상태로 거르면 지워지면 안 될 것까지 지워진다)

@@ -46,8 +46,11 @@ test('시작하면 모든 워크스페이스 세션을 모으고 상태 표시�
   assert.equal(snap.rows[0].key, 't1') // 승인이 맨 위
   assert.equal(snap.rows[0].workspaceName, 'my-app')
   assert.deepEqual(snap.counts, { all: 2, waiting: 1, done: 0, working: 1, idle: 0 })
-  // 터미널 없는 워크스페이스는 조회하지 않는다
-  assert.ok(paramsOf(h, 'agents.list').every((p) => p?.workspaceId !== 'w2'))
+  // 쉬는 워크스페이스(터미널 0개)는 처음 한 번 훑고, 2분 안의 다시 읽기에서는 건너뛴다
+  const idleReads = () => paramsOf(h, 'agents.list').filter((p) => p?.workspaceId === 'w2').length
+  assert.equal(idleReads(), 1)
+  await worker.request('sessions.refresh')
+  assert.equal(idleReads(), 1)
   await wait()
   const bar = paramsOf(h, 'statusBar.update').at(-1)
   assert.equal(bar.text, '승인 대기: API 수정') // 승인 대기가 있으면 그 세션 이름
@@ -389,6 +392,39 @@ test('워크스페이스 변경 이벤트가 몰려도 다시 읽기는 한 번,
   await worker.deactivate()
 })
 
+test('채팅 창만 있는 워크스페이스(터미널 0개)의 에이전트도 목록에 남는다', async () => {
+  const ws = {
+    workspaces: [
+      // 채팅 창만 쓰는 워크스페이스: 터미널은 0개지만 쉬는 중은 아니다
+      { id: 'wc', kind: 'worktree', name: 'n2', path: '/c', branch: 'main', hostId: 'local', status: { state: 'done', unread: false, terminalCount: 0, lastActivityAt: 1 } },
+      // 실제 Orca 는 채팅 창만 있는 워크스페이스를 inactive·터미널 0개로 보낸다 (빈 워크스페이스와 같다)
+      { id: 'wi', kind: 'folder', name: 'quiet', path: '/q', branch: null, hostId: 'local', status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null } },
+      { id: 'we', kind: 'folder', name: 'empty', path: '/e', branch: null, hostId: 'local', status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null } }
+    ],
+    truncated: false
+  }
+  const chatIn = (id: string) => ({ terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: Date.now(), sessionId: `sess-${id}` })
+  const h = mockHost({
+    results: {
+      'workspace.list': ws,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'wc' ? [chatIn('c')] : p?.workspaceId === 'wi' ? [chatIn('i')] : [] }),
+      'agent.listSessions': { sessions: [], truncated: false }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  const reads = (id: string) => paramsOf(h, 'agents.list').filter((p) => p?.workspaceId === id).length
+  // 처음 다시 읽기는 쉬는 워크스페이스까지 모두 훑는다
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => r.key).sort(), ['s:sess-c', 's:sess-i'])
+  // 2분 안의 다시 읽기: 줄이 있는 쉬는 워크스페이스(wi)는 계속 읽어 줄을 지키고, 빈 곳(we)은 건너뛴다
+  const [wiBefore, weBefore] = [reads('wi'), reads('we')]
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => r.key).sort(), ['s:sess-c', 's:sess-i'])
+  assert.equal(reads('wi'), wiBefore + 1)
+  assert.equal(reads('we'), weBefore)
+  await worker.deactivate()
+})
+
 test('탭 제목이 "Claude Code" 기본값인 터미널은 세션 기록 제목으로, 기록도 없으면 비워 둔다', async () => {
   const h = mockHost({
     results: {
@@ -398,17 +434,22 @@ test('탭 제목이 "Claude Code" 기본값인 터미널은 세션 기록 제목
           ? [
               { ...agent('t1', 'working', '✳ Claude Code', 1), sessionId: 'sess-1' },
               { ...agent('t2', 'blocked', 'Claude Code', 2), sessionId: 'sess-2' },
-              { ...agent('t3', 'working', '⠋ 결제 리팩터링', 3), sessionId: 'sess-3' }
+              { ...agent('t3', 'working', '⠋ 결제 리팩터링', 3), sessionId: 'sess-3' },
+              // Orca 탭 기본 이름. 이 세션은 전체 최근 기록(200개)에서 밀려나 워크스페이스별 기록에만 있다
+              { ...agent('t4', 'working', 'Terminal 3', 4), sessionId: 'sess-4' }
             ]
           : []
       }),
-      'agent.listSessions': {
+      'agent.listSessions': (p: { workspaceId?: string }) => ({
         sessions: [
           { sessionId: 'sess-1', agent: 'claude', title: '결제 버그 수정\n둘째 줄', workspaceId: 'w1', hostId: 'local', branch: null, createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running: true },
-          { sessionId: 'sess-3', agent: 'claude', title: '기록 제목 (탭 제목이 좋으면 안 씀)', workspaceId: 'w1', hostId: 'local', branch: null, createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running: true }
+          { sessionId: 'sess-3', agent: 'claude', title: '기록 제목 (탭 제목이 좋으면 안 씀)', workspaceId: 'w1', hostId: 'local', branch: null, createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running: true },
+          ...(p?.workspaceId === 'w1'
+            ? [{ sessionId: 'sess-4', agent: 'claude', title: '오래된 세션', workspaceId: 'w1', hostId: 'local', branch: null, createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running: true }]
+            : [])
         ],
         truncated: false
-      }
+      })
     }
   })
   const worker = await mountWorker(main, { host: h })
@@ -419,6 +460,7 @@ test('탭 제목이 "Claude Code" 기본값인 터미널은 세션 기록 제목
   assert.equal(title('t1'), '결제 버그 수정')
   assert.equal(title('t2'), '') // 패널이 에이전트 이름으로 채운다 (displayTitle)
   assert.equal(title('t3'), '⠋ 결제 리팩터링')
+  assert.equal(title('t4'), '오래된 세션')
   await worker.deactivate()
 })
 
