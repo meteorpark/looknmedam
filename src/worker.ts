@@ -590,8 +590,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       // 터미널 제목은 자주 바뀐다(스피너 등). 이미 아는 제목(작업 제목)이 있으면 그대로 둔다
       title: prev?.title || goodTitle(e.title, prev?.agent ?? null) || '',
       agent: prev?.agent ?? null,
-      state: (e.mainAgent?.state ?? e.state) as AgentState,
-      since: e.mainAgent?.stateStartedAt ?? e.receivedAt,
+      // Orca 는 서브에이전트·백그라운드 작업까지 합친 상태(state)와 메인 에이전트만의 상태(mainAgent)를 따로 준다.
+      // 메인 에이전트가 턴을 끝내도 서브에이전트가 돌고 있으면 state 는 working 이고 Orca 화면도 그렇게 보인다.
+      // agents.list 도 합친 상태를 주므로 이벤트도 그것을 따른다 (mainAgent 를 따르면 일하는 중인데 완료로 보인다)
+      state: e.state as AgentState,
+      // mainAgent.stateStartedAt 은 메인 에이전트만의 시계라 합친 상태보다 앞설 수 있다 (시각이 거꾸로 가면
+      // 늦게 읽힌 목록이 더 새 상태를 덮어쓴다) → 이 상태를 받은 시각을 쓴다
+      since: e.receivedAt,
       dismissed: false
     })
     saveDismissed()

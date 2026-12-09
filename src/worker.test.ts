@@ -420,6 +420,72 @@ test('터미널 id 없이 온 이벤트도 같은 세션 줄로 모이고, 알�
   await worker.deactivate()
 })
 
+test('메인 에이전트의 턴이 끝나도 서브에이전트가 돌고 있으면 작업 중으로 둔다 (issue #2)', async () => {
+  // Orca 는 메인 에이전트가 멈춰도 백그라운드 서브에이전트가 남아 있으면 줄의 상태(state)를 working 으로 두고,
+  // 메인 에이전트만의 상태는 mainAgent 에 따로 싣는다. Orca 화면은 합친 상태를 보여 주므로 목록도 그것을 따른다
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', '코드 리뷰')] : [] })
+    },
+    settings: { notifyWaiting: true, notifyDone: true },
+    storage: KO
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  const pane = { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p1', terminalId: 't1' }
+  const lead = { state: 'done', outcome: 'success', stateStartedAt: T0 + 60_000 } as const
+  // 메인 에이전트는 끝났고(mainAgent.done) 서브에이전트는 아직 돈다(state working)
+  await worker.emit('agent.status.changed', { ...pane, state: 'working', receivedAt: T0 + 60_000, mainAgent: lead })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, r.since]), [['t1', 'working', T0]]) // 상태가 그대로니 시작 시각도 그대로
+  // 다시 읽어도 (agents.list 는 합친 상태 working 을 준다) 완료로 돌아가지 않는다
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state]), [['t1', 'working']])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0) // 아직 끝나지 않았으니 완료 알림도 없다
+  // 서브에이전트까지 끝나면 그때 완료
+  await worker.emit('agent.status.changed', { ...pane, state: 'done', receivedAt: T0 + 300_000, mainAgent: lead })
+  snap = await worker.request('sessions.get')
+  // 완료 시각은 줄이 완료로 바뀐 때 (메인 에이전트가 먼저 끝난 시각이 아니다)
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, r.since]), [['t1', 'done', T0 + 300_000]])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 1)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('서브에이전트가 승인을 기다리면 승인 필요로 보이고, 허용한 뒤에는 늦게 읽힌 목록이 되돌리지 못한다', async () => {
+  let agents = [agent('t1', 'working', '코드 리뷰')]
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? agents : [] }),
+      'terminal.read': { lines: [], truncated: false }
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: KO
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  const pane = { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p1', terminalId: 't1' }
+  const lead = { state: 'working', stateStartedAt: T0 } as const // 메인 에이전트는 처음부터 계속 일하는 중
+  await worker.emit('agent.status.changed', { ...pane, state: 'blocked', receivedAt: T0 + 50_000, mainAgent: lead })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, r.since]), [['t1', 'blocked', T0 + 50_000]])
+  // 허용: 다시 작업 중. 시작 시각은 메인 에이전트의 옛 시각(T0)으로 되돌아가지 않는다
+  await worker.emit('agent.status.changed', { ...pane, state: 'working', receivedAt: T0 + 70_000, mainAgent: lead })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, r.since]), [['t1', 'working', T0 + 70_000]])
+  // 목록이 아직 예전 승인 대기를 준다 → 이벤트가 알려 준 더 새 상태를 지킨다
+  agents = [agent('t1', 'blocked', '코드 리뷰', T0 + 50_000)]
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state]), [['t1', 'working']])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 1) // 승인 필요 알림 한 번
+  await worker.deactivate()
+})
+
 test('워크스페이스 변경 이벤트가 몰려도 다시 읽기는 한 번, 저장은 바뀔 때만', async () => {
   const h = host([agent('t1', 'working', 'a')])
   const worker = await mountWorker(main, { host: h })
