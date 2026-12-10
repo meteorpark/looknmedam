@@ -7,7 +7,7 @@ import { esc, listHtml, tabsHtml } from './chips'
 import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, type CustomArt, type Size, type Slot } from './custom'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf } from './report'
-import { countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
+import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
 
 /** Orca UI 언어 (en·ko·zh·ja, 그 밖은 영어) */
 const lang = langOf(orca.locale)
@@ -20,7 +20,7 @@ const STYLE = `
   --chip:#F1F3F5; --chip-hover:#E9ECEF; --chip-fg:#212529; --muted:#868E96; --chip-border:#E9ECEF; --shadow:0 1px 2px rgba(0,0,0,.06);
   --bar:#F1F3F5; --bar-fg:#495057; --tab-on:#FFFFFF; --tab-on-fg:#212529; --tab-on-shadow:0 1px 2px rgba(0,0,0,.12); --tab-hover:rgba(0,0,0,.05); --pj-bg:rgba(0,0,0,.07); --pj-fg:#495057;
   --wait:#F76707; --wait-fg:#D9480F; --wait-glow:rgba(247,103,7,.28);
-  --done:#40C057; --done-fg:#2B8A3E; --work-fg:#4263EB; --idle:#ADB5BD;
+  --done:#40C057; --done-fg:#2B8A3E; --work-fg:#4263EB; --idle:#ADB5BD; --stop:#F03E3E; --stop-fg:#C92A2A;
   --ok-bg:rgba(0,0,0,.05); --pv-bg:rgba(247,103,7,.08); --pv-fg:#495057;
 }
 /* 어두운 테마: 예전 앱처럼 짙은 칩 */
@@ -28,7 +28,7 @@ html.dark {
   --chip:#2B2D35; --chip-hover:#34363F; --chip-fg:#F1F3F5; --muted:#ADB5BD; --chip-border:#3A3C45; --shadow:0 2px 8px rgba(0,0,0,.25);
   --bar:#2B2D35; --bar-fg:#DEE2E6; --tab-on:#F1F3F5; --tab-on-fg:#1D1F27; --tab-on-shadow:none; --tab-hover:rgba(255,255,255,.08); --pj-bg:rgba(255,255,255,.10); --pj-fg:#DEE2E6;
   --wait:#E8590C; --wait-fg:#FFA94D; --wait-glow:rgba(232,89,12,.35);
-  --done:#2F9E44; --done-fg:#8CE99A; --work-fg:#91A7FF; --idle:#868E96;
+  --done:#2F9E44; --done-fg:#8CE99A; --work-fg:#91A7FF; --idle:#868E96; --stop:#E03131; --stop-fg:#FFA8A8;
   --ok-bg:rgba(255,255,255,.08); --pv-bg:rgba(255,169,77,.1); --pv-fg:#CED4DA;
 }
 html, body { margin:0; background:var(--orca-background); color:var(--orca-foreground);
@@ -39,7 +39,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .tab:hover { background:var(--tab-hover); } .tab.on { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); } .tab.zero { opacity:.45; }
 .tab:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 .tab i { width:7px; height:7px; border-radius:50%; background:var(--muted); } .tab b { font-weight:700; }
-.t-waiting i { background:var(--wait); } .t-done i { background:var(--done); } .t-working i { background:var(--work-fg); } .t-idle i { background:var(--idle); }
+.t-waiting i { background:var(--wait); } .t-stopped i { background:var(--stop); } .t-done i { background:var(--done); } .t-working i { background:var(--work-fg); } .t-idle i { background:var(--idle); }
 #list { display:flex; flex-direction:column; gap:6px; }
 .chip { position:relative; display:flex; align-items:center; gap:8px; padding:4px 10px 4px 5px; border-radius:18px; background:var(--chip); color:var(--chip-fg);
   border:1.5px solid var(--chip-border); box-shadow:var(--shadow); cursor:pointer; outline:none; }
@@ -53,6 +53,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .art.badge::after { position:absolute; right:-3px; bottom:-3px; width:var(--badge, 12px); height:var(--badge, 12px); border-radius:50%; color:#fff; text-align:center;
   font:700 var(--badge-font, 8px)/var(--badge, 12px) -apple-system, sans-serif; box-shadow:0 0 0 1.5px var(--chip); content:''; }
 .st-waiting .art.badge::after { content:'!'; background:var(--wait); }
+.st-stopped .art.badge::after { content:'■'; background:var(--stop); }
 .st-done .art.badge::after { content:'✓'; background:var(--done); }
 .st-working .art.badge::after { content:'•'; background:var(--work-fg); }
 .st-idle .art.badge::after, .st-bg .art.badge::after { content:'z'; background:var(--idle); }
@@ -112,6 +113,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .pv span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .st-waiting { border-color:var(--wait); animation:pulse 1.4s ease-in-out infinite; } .st-waiting .st { color:var(--wait-fg); font-weight:700; }
 .st-done { border-color:var(--done); } .st-done .st { color:var(--done-fg); }
+.st-stopped { border-color:var(--stop); } .st-stopped .st { color:var(--stop-fg); font-weight:700; }
 .st-working .st { color:var(--work-fg); }
 .st-bg .st { color:var(--muted); }
 .st-idle { opacity:.7; }
@@ -125,7 +127,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
 /* 아래 바: 위쪽 탭 바와 같은 둥근 회색 바 */
-#foot { display:flex; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; border-radius:14px; background:var(--bar); }
+#foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; border-radius:14px; background:var(--bar); }
 #foot button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 10px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
 #foot button:hover { background:var(--tab-hover); }
 #foot button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
@@ -137,7 +139,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 const FILTER_KEY = 'looknmedam.filter'
 /** 워커에 '패널 살아 있음'을 알리는 간격 (워커의 PANEL_STALE_MS 보다 충분히 짧게) */
 const ALIVE_MS = 3_000
-const EMPTY: Counts = { all: 0, waiting: 0, done: 0, working: 0, idle: 0 }
+const EMPTY: Counts = { all: 0, waiting: 0, stopped: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
 /** 사용자가 올린 그림 (없으면 담이) */
@@ -162,7 +164,7 @@ let rev = -1
 let filter: Category = 'all'
 try {
   const saved = localStorage.getItem(FILTER_KEY)
-  if (saved && ['all', 'waiting', 'done', 'working', 'idle'].includes(saved)) filter = saved as Category
+  if (saved && (CATEGORIES as string[]).includes(saved)) filter = saved as Category
 } catch {}
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
@@ -198,6 +200,7 @@ function render(): void {
   setHtml($('tabs'), tabsHtml(counts, filter, lang, order))
   if (loaded) setHtml($('list'), listHtml(sortRows(rows, order), counts, filter, Date.now(), art, lang))
   $('dismissAll').style.display = counts.done ? '' : 'none'
+  $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
 }
 

@@ -21,6 +21,7 @@ const rows = (lang) => {
   const r = (key, state, title, ws, ago, extra = {}) => ({ key, terminalId: key, workspaceId: ws, workspaceName: ws, title, agent: 'claude', state, since: now - ago, dismissed: false, ...extra })
   return [
     r('a', 'blocked', ko ? '로그인 API 수정' : 'Fix the login API', ko ? '홈페이지' : 'website', 2 * MIN, { preview: ['Bash command', 'npm run migrate', 'Do you want to proceed?'] }),
+    r('f', 'done', ko ? '데이터 이전 스크립트' : 'Data migration script', ko ? '홈페이지' : 'website', 8 * MIN, { stopped: true }),
     r('b', 'done', ko ? '결제 화면 테스트 추가' : 'Add checkout tests', ko ? '홈페이지' : 'website', 5 * MIN),
     r('c', 'working', ko ? '로컬 미리보기 서버' : 'Local preview server', ko ? '문서' : 'docs', 40 * MIN, { background: 1 }),
     r('d', 'working', ko ? '푸시 알림 리팩터링' : 'Refactor push notifications', ko ? '모바일 앱' : 'mobile-app', 12 * MIN),
@@ -63,11 +64,11 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';')
 const frame = (s, url) => `<!doctype html><html><head><meta charset="utf-8"><style>
 body { margin:0; width:800px; height:500px; overflow:hidden; font-family:-apple-system, "Apple SD Gothic Neo", sans-serif;
   background:${s.theme === 'dark' ? '#1a1b20' : '#f6f3ee'}; color:${s.theme === 'dark' ? '#f1f3f5' : '#212529'}; }
-.text { position:absolute; left:50px; top:96px; width:300px; }
+.text { position:absolute; left:${s.settings ? 40 : 50}px; top:96px; width:${s.settings ? 296 : 300}px; }
 h1 { margin:0 0 22px; font-size:31px; line-height:1.15; letter-spacing:-.5px; }
 ul { margin:0; padding-left:18px; color:${s.theme === 'dark' ? '#adb5bd' : '#5c636a'}; font-size:15.5px; line-height:1.45; }
 li { margin-bottom:10px; }
-.card { position:absolute; left:380px; top:${s.settings ? 20 : 40}px; width:370px; height:${s.settings ? 460 : 420}px; border-radius:20px; overflow:hidden;
+.card { position:absolute; left:${s.settings ? 352 : 380}px; top:${s.settings ? 12 : 40}px; width:${s.settings ? 428 : 370}px; height:${s.settings ? 476 : 420}px; border-radius:20px; overflow:hidden;
   border:1px solid ${s.theme === 'dark' ? '#33353d' : '#e3e0da'}; background:${s.theme === 'dark' ? '#1f2128' : '#fff'}; box-shadow:0 10px 30px rgba(0,0,0,.06); }
 iframe { border:0; width:100%; height:100%; }
 </style></head><body><div class="text"><h1>${esc(s.title)}</h1><ul>${s.bullets.map((b) => '<li>' + esc(b) + '</li>').join('')}</ul></div>
@@ -134,19 +135,19 @@ const PICTURE = `(async () => { const c = document.createElement('canvas'); c.wi
 
 for (const s of SHOTS) {
   const snapRows = rows(s.lang)
-  const counts = { all: 5, waiting: 1, done: 1, working: 2, idle: 1 }
+  const counts = { all: 6, waiting: 1, stopped: 1, done: 1, working: 2, idle: 1 }
   const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts }))
-  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + (s.settings ? '&zoom=0.8' : '')
+  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=' + (s.settings ? 0.78 : 0.9) // 설정 칸은 여섯 칸이 한 줄에, 목록은 탭 여섯 개가 한 줄에 들어가게
   writeFileSync(join(work, 'frame.html'), frame(s, url))
   await send('Page.navigate', { url: base + '/frame.html?' + Date.now() })
   await sleep(300)
   const inFrame = (code) => run('const w = document.querySelector("iframe").contentWindow; const document_ = w.document; return await (async (document, window) => {' + code + '})(document_, w)')
-  for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip').length === 5")); i++) await sleep(50)
+  for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip').length === 6")); i++) await sleep(50)
   await inFrame("document.activeElement?.blur()")
   if (s.settings) {
     await inFrame("document.getElementById('setBtn').click()")
     await inFrame('await ' + PICTURE)
-    for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip .art.badge img').length === 5")); i++) await sleep(50)
+    for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip .art.badge img').length === 6")); i++) await sleep(50)
     await inFrame("document.activeElement?.blur()")
   }
   await sleep(200)

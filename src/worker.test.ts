@@ -52,7 +52,7 @@ test('시작하면 모든 워크스페이스 세션을 모으고 상태 표시�
   assert.equal(snap.rows.length, 2)
   assert.equal(snap.rows[0].key, 't1') // 승인이 맨 위
   assert.equal(snap.rows[0].workspaceName, 'my-app')
-  assert.deepEqual(snap.counts, { all: 2, waiting: 1, done: 0, working: 1, idle: 0 })
+  assert.deepEqual(snap.counts, { all: 2, waiting: 1, stopped: 0, done: 0, working: 1, idle: 0 })
   // 쉬는 워크스페이스(터미널 0개)는 처음 한 번 훑고, 2분 안의 다시 읽기에서는 건너뛴다
   const idleReads = () => paramsOf(h, 'agents.list').filter((p) => p?.workspaceId === 'w2').length
   assert.equal(idleReads(), 1)
@@ -1035,7 +1035,7 @@ const restarted = async (now: ReturnType<typeof agent> | ReturnType<typeof agent
   await worker.deactivate()
   return {
     snap,
-    stored: h.data().storage as { hidden?: Record<string, number>; dismissed?: Record<string, number> },
+    stored: h.data().storage as { hidden?: Record<string, number>; dismissed?: Record<string, number>; stopped?: Record<string, number> },
     /** 저장소에 쓴 key 들 (쓴 순서대로) */
     wrote: paramsOf(h, 'storage.set').map((p) => p.key as string)
   }
@@ -1394,5 +1394,289 @@ test('언어: 재시작 직후 패널이 알려 준 언어가 저장된 옛 언�
   await wait()
   assert.equal(paramsOf(h, 'statusBar.update').at(-1).text, 'Approval: Deploy')
   assert.equal(h.data().storage.locale, 'en-US')
+  await worker.deactivate()
+})
+
+// ── 멈춤: 실패·중단으로 끝난 턴 (issue #3) ───────────────────────────────
+// Orca 는 토큰 소진 같은 실패로 턴이 끝나도 상태는 done 으로 두고, 어떻게 끝났는지는 이벤트의 mainAgent.outcome 에 싣는다
+type Outcome = 'success' | 'failure' | 'cancellation' | 'superseded' | 'interruption' | 'unconfirmed'
+const ended = (outcome: Outcome, at: number) => ({ state: 'done' as const, outcome, stateStartedAt: at })
+const pane = (n: number) => ({ workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p' + n, terminalId: 't' + n })
+/** 저장소에 적어 둔 멈춤 표시 (줄 키 → 시각) */
+const stoppedIn = (h: MockHost) => h.data().storage.stopped as Record<string, number> | undefined
+
+test('실패로 끝난 턴(토큰 소진 등)은 완료가 아니라 멈춤으로 보이고, 승인 알림 설정을 따라 알린다 (issue #3)', async () => {
+  const h = host([agent('t1', 'working', '긴 작업')]) // 승인 알림 켜짐, 완료 알림 꺼짐
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 60_000, mainAgent: ended('failure', T0 + 60_000) })
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, r.stopped]), [['t1', 'done', true]])
+  assert.deepEqual(snap.counts, { all: 1, waiting: 0, stopped: 1, done: 0, working: 0, idle: 0 })
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app']) // 완료 알림은 꺼져 있어도 멈춤은 알린다
+  const bar = paramsOf(h, 'statusBar.update').at(-1)
+  assert.deepEqual([bar.text, bar.tone, bar.icon], ['멈춤 1', 'danger', 'error'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('멈춤은 실패·중단일 때만: 사람이 멈춘 것·성공·판정이 없는 옛 Orca 의 완료는 완료다', async () => {
+  const outcomes: Outcome[] = ['failure', 'interruption', 'cancellation', 'superseded', 'unconfirmed', 'success']
+  const h = host([...outcomes.map((o, i) => agent('t' + i, 'working', o)), agent('t9', 'working', 'old-host')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  for (const [i, outcome] of outcomes.entries()) {
+    await worker.emit('agent.status.changed', { ...pane(i), state: 'done', receivedAt: T0 + 1000 + i, mainAgent: ended(outcome, T0 + 1000 + i) })
+  }
+  await worker.emit('agent.status.changed', { ...pane(9), state: 'done', receivedAt: T0 + 2000 })
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.filter((r) => r.stopped).map((r) => r.title), ['failure', 'interruption'])
+  assert.deepEqual([snap.counts.stopped, snap.counts.done], [2, 5])
+  assert.deepEqual(Object.keys(stoppedIn(h) ?? {}).sort(), ['t0', 't1'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('메인 에이전트가 실패해도 서브에이전트가 도는 동안은 작업 중이고, 다 끝나면 멈춤이 된다', async () => {
+  const h = host([agent('t1', 'working', '코드 리뷰')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  const lead = ended('failure', T0 + 60_000)
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 60_000, mainAgent: lead })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['working', false]])
+  assert.equal(stoppedIn(h)?.t1, undefined)
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 300_000, mainAgent: lead })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['done', true]])
+  // 같은 완료에 머무는 동안 판정이 실리지 않은 이벤트가 또 와도 멈춤은 그대로다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 301_000, mainAgent: { state: 'done', stateStartedAt: T0 + 60_000 } })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 302_000 })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['done', true]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  await worker.deactivate()
+})
+
+test('멈춤은 목록을 다시 읽어도 남고(agents.list 에는 판정이 없다), 다시 일하면 풀린다', async () => {
+  const heard = Date.now()
+  const agents = [agent('t1', 'working', '긴 작업', heard - 60_000)]
+  const h = host(agents)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: heard, mainAgent: ended('failure', heard) })
+  // 목록이 적은 완료 시각이 이벤트를 받은 시각보다 늦어도(원격 세션은 그쪽 시계로 적는다) 같은 완료다.
+  // 차이는 넉넉히 둔다: 실행이 느려도 이 컴퓨터의 시계가 그 시각을 넘지 않게
+  agents[0] = agent('t1', 'done', '긴 작업', heard + 60_000)
+  let snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['done', true]])
+  assert.deepEqual(stoppedIn(h), { t1: heard + 60_000 }) // 적어 둔 시각도 그 완료 시각으로 올린다 (다시 시작했을 때 같은 완료로 알아보게)
+  // 다시 일하면 풀리고, 이번에 잘 끝나면 완료다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: heard + 65_000, mainAgent: { state: 'working', stateStartedAt: heard + 65_000 } })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['working', false]])
+  assert.deepEqual(stoppedIn(h), {})
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: heard + 69_000, mainAgent: ended('success', heard + 69_000) })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual([snap.counts.stopped, snap.counts.done], [0, 1])
+  await worker.deactivate()
+})
+
+test('멈춤 표시는 저장해 두었다가, 다시 시작했을 때 그 완료가 그대로면 되살린다', async () => {
+  const { snap, stored, wrote } = await restarted(agent('t1', 'done', '토큰 소진', T0 - 60_000), { stopped: { t1: T0 } })
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.stopped]), [['t1', true]])
+  assert.deepEqual([snap.counts.stopped, snap.counts.done], [1, 0])
+  assert.deepEqual(stored.stopped, { t1: T0 })
+  assert.deepEqual(wrote, []) // 바뀐 것이 없으면 다시 쓰지 않는다
+})
+
+test('멈춘 세션이 워커가 꺼져 있던 사이 다시 일했으면(새로 끝났거나 일하는 중이거나 닫혔으면), 다시 시작한 뒤 멈춤 표시를 버린다', async () => {
+  const finished = await restarted(agent('t1', 'done', '새로 끝남', T0), { stopped: { t1: T0 - 60_000 } })
+  assert.deepEqual([finished.snap.counts.stopped, finished.snap.counts.done], [0, 1]) // 꺼져 있던 사이의 끝은 어떻게 끝났는지 알 수 없어 완료로 둔다
+  assert.deepEqual(finished.stored.stopped, {})
+  const working = await restarted(agent('t1', 'working', '다시 일함', T0), { stopped: { t1: T0 - 60_000 } })
+  assert.deepEqual([working.snap.counts.stopped, working.snap.counts.working], [0, 1])
+  assert.deepEqual(working.stored.stopped, {})
+  const closed = await restarted([], { stopped: { t1: T0 - 60_000 } })
+  assert.deepEqual(closed.stored.stopped, {})
+})
+
+test('확인하거나 × 로 지운 멈춤 세션은, 다시 시작한 뒤에도 확인함·지운 채로 남는다', async () => {
+  const saved = { stopped: { t1: T0, t2: T0 }, dismissed: { t1: T0 }, hidden: { t2: T0 } }
+  const { snap } = await restarted([agent('t1', 'done', '확인한 멈춤', T0 - 60_000), agent('t2', 'done', '지운 멈춤', T0 - 60_000)], saved)
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.dismissed, r.stopped]), [['t1', true, true]])
+  assert.deepEqual([snap.counts.stopped, snap.counts.idle], [0, 1])
+})
+
+test('다시 시작한 뒤 판정 없는 이벤트가 목록보다 먼저 와도, 멈춘 뒤에 새로 끝난 세션은 완료로 보인다', async () => {
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': async (p: { workspaceId?: string }) => {
+        await gate
+        return { agents: p?.workspaceId === 'w1' ? [agent('t1', 'done', '새로 끝남', T0)] : [] }
+      }
+    },
+    storage: { ...KO, stopped: { t1: T0 - 60_000 } }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await new Promise((r) => setTimeout(r, 20)) // 저장소는 다 읽었고 목록을 기다리는 중
+  const early = worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: Date.now() })
+  open()
+  await early
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual([snap.counts.stopped, snap.counts.done], [0, 1])
+  assert.deepEqual(stoppedIn(h), {})
+  await worker.deactivate()
+})
+
+test('멈춤 칩도 열거나 ✓ 를 누르면 확인함으로 가고 × 로 지운다. 완료 전체 읽음 처리는 멈춤을 건드리지 않는다', async () => {
+  const h = host([1, 2, 3, 4].map((n) => agent('t' + n, 'working', '작업 ' + n)))
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  for (const n of [1, 2, 3]) await worker.emit('agent.status.changed', { ...pane(n), state: 'done', receivedAt: T0 + 1000 + n, mainAgent: ended('failure', T0 + 1000 + n) })
+  await worker.emit('agent.status.changed', { ...pane(4), state: 'done', receivedAt: T0 + 1004, mainAgent: ended('success', T0 + 1004) })
+  const counts = async () => {
+    const c = (await worker.request('sessions.get')).counts
+    return [c.stopped, c.done, c.idle]
+  }
+  assert.deepEqual(await counts(), [3, 1, 0])
+  await worker.request('sessions.dismissDone') // 완료만 읽음 처리한다
+  assert.deepEqual(await counts(), [3, 0, 1])
+  await worker.request('session.open', { key: 't1' }) // 열어 보면 확인함
+  await worker.request('session.dismiss', { key: 't2' }) // ✓
+  assert.deepEqual(await counts(), [1, 0, 3])
+  await worker.request('session.hide', { key: 't3' }) // ×
+  assert.deepEqual(await counts(), [0, 0, 3])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('승인 알림을 꺼 두면 멈춤도 알리지 않는다 (완료 알림이 켜져 있어도 멈춤을 완료로 알리지 않는다)', async () => {
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', '긴 작업')] : [] })
+    },
+    settings: { notifyWaiting: false, notifyDone: true },
+    storage: KO
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 60_000, mainAgent: ended('interruption', T0 + 60_000) })
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  assert.equal((await worker.request('sessions.get')).counts.stopped, 1)
+  await worker.deactivate()
+})
+
+test('다시 시작한 뒤 실패 판정이 실린 이벤트가 목록보다 먼저 오면, 예전 멈춤 표시가 남아 있어도 이번 완료를 멈춤으로 둔다', async () => {
+  const heard = Date.now()
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': async (p: { workspaceId?: string }) => {
+        await gate
+        return { agents: p?.workspaceId === 'w1' ? [agent('t1', 'done', '또 멈춤', heard - 1_000)] : [] }
+      }
+    },
+    storage: { ...KO, stopped: { t1: T0 - 3_600_000 } } // 지난 실행에서 멈췄던 때의 표시 (그 뒤로 다시 일했다)
+  })
+  const worker = await mountWorker(main, { host: h })
+  await new Promise((r) => setTimeout(r, 20)) // 저장소는 다 읽었고 목록을 기다리는 중
+  const early = worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: heard, mainAgent: ended('failure', heard - 1_000) })
+  open()
+  await early
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual([snap.counts.stopped, snap.counts.done], [1, 0])
+  assert.ok((stoppedIn(h)?.t1 ?? 0) >= heard) // 이번 멈춤을 안 시각으로 다시 적는다
+  await worker.deactivate()
+})
+
+test('완료로 먼저 알려진 뒤 같은 완료에 실패 판정이 뒤따라 오면, 멈춤으로 바꾸고 그때 알린다 (한 번만)', async () => {
+  const h = host([agent('t1', 'working', '긴 작업')]) // 승인 알림 켜짐, 완료 알림 꺼짐
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 60_000 }) // 판정 없이 먼저 온 완료
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  const failed = { ...pane(1), state: 'done' as const, receivedAt: T0 + 60_100, mainAgent: ended('failure', T0 + 60_000) }
+  await worker.emit('agent.status.changed', failed)
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, r.stopped]), [['done', true]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  await worker.emit('agent.status.changed', { ...failed, receivedAt: T0 + 60_200 }) // 같은 판정이 다시 와도 또 알리지 않는다
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 1)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('이미 확인했거나 × 로 지운 완료에 뒤늦게 실패 판정이 오면, 알리지 않는다', async () => {
+  const h = host([agent('t1', 'done', '확인한 작업', T0 - 60_000), agent('t2', 'done', '지운 작업', T0 - 60_000), agent('t3', 'done', '그대로 둔 작업', T0 - 60_000)])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.request('session.dismiss', { key: 't1' })
+  await worker.request('session.hide', { key: 't2' })
+  for (const n of [1, 2, 3]) await worker.emit('agent.status.changed', { ...pane(n), state: 'done', receivedAt: T0 + n, mainAgent: ended('failure', T0 - 60_000) })
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => String(p.body).includes('그대로 둔 작업')), [true])
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual([snap.counts.stopped, snap.counts.idle], [1, 1])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('확인한 멈춤 세션이 다시 일했다가 또 멈추면, 다시 멈춤으로 올라오고 또 알린다', async () => {
+  const h = host([agent('t1', 'working', '긴 작업')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 1000, mainAgent: ended('failure', T0 + 1000) })
+  await worker.request('session.dismiss', { key: 't1' })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual([snap.counts.stopped, snap.counts.idle], [0, 1])
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 2000, mainAgent: { state: 'working', stateStartedAt: T0 + 2000 } })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 3000, mainAgent: ended('failure', T0 + 3000) })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, r.stopped, r.dismissed]), [['done', true, false]])
+  assert.deepEqual([snap.counts.stopped, snap.counts.idle], [1, 0])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 2)
+  assert.deepEqual(Object.keys(h.data().storage.dismissed as Record<string, number>), [])
+  assert.deepEqual(Object.keys(stoppedIn(h) ?? {}), ['t1'])
+  await worker.deactivate()
+})
+
+test('다시 시작했을 때 한 워크스페이스를 못 읽어도 그 세션의 멈춤 표시는 지우지 않고, 읽히면 되살린다', async () => {
+  let failW3 = true
+  const h = mockHost({
+    results: {
+      'workspace.list': WS2,
+      'agents.list': (p: { workspaceId?: string }) => {
+        if (p?.workspaceId === 'w3') {
+          if (failW3) throw hostError('rate_limited', '요청이 너무 많습니다', 500)
+          return { agents: [agent('t3', 'done', '토큰 소진', T0 - 60_000)] }
+        }
+        return { agents: [agent('t1', 'working', 'a')] }
+      }
+    },
+    storage: { ...KO, stopped: { t3: T0 } }
+  })
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual((await worker.request('sessions.get')).rows.map((r) => r.key), ['t1'])
+  assert.deepEqual(stoppedIn(h), { t3: T0 }) // 못 읽은 동안은 저장해 둔 표시를 거르지 않는다
+  failW3 = false
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.filter((r) => r.stopped).map((r) => r.key), ['t3'])
+  assert.deepEqual(stoppedIn(h), { t3: T0 })
   await worker.deactivate()
 })

@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.12.1-0891b2?style=flat-square" alt="Version 0.12.1" />
+  <img src="https://img.shields.io/badge/version-0.13.0-0891b2?style=flat-square" alt="Version 0.13.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -34,10 +34,11 @@ An Orca plugin that shows, at a glance, which agent sessions (Claude Code and ot
 
 Orca shows agent state on tabs, on worktree cards and in its Agents feed. That tells you **what every agent is doing**. Looknme Dam answers one narrower question, fast: **who needs me right now, and what do they want?**
 
-- **Approvals first, in one list.** Every workspace in one sidebar panel, sorted approval → done → working, longest wait on top. No scanning worktree cards one by one, no experimental dashboard to turn on.
+- **Approvals first, in one list.** Every workspace in one sidebar panel, sorted approval → stopped → done → working, longest wait on top. No scanning worktree cards one by one, no experimental dashboard to turn on.
 - **One key to get there.** `Cmd+Option+L`, or a click on the status bar, jumps to the terminal that has waited longest. The status bar names that session, so you know before you switch.
 - **See the question before you jump.** An approval chip shows the terminal's last lines — the command and the question — so you know if it is a quick "yes".
 - **A ping when it needs you.** A desktop notification the moment an agent starts waiting for approval, not only when it finishes.
+- **Stopped is not Done.** A session that ended on a failure, such as running out of tokens, shows as a red `Stopped` instead of hiding among `Done`.
 - **Done stays out of the way.** Done moves to `Seen` once you look, leaves after 7 days, or goes now with `×`.
 - **Background shells aren't "working".** A finished agent that left a dev server running turns grey (`Background shell`) instead of looking busy forever.
 - And Dam's face tells you the state before you read a word.
@@ -51,23 +52,24 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 
 ## Features
 
-- **Status bar**: shows counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.
+- **Status bar**: shows counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). With nothing waiting but a stopped session, it reads `Stopped 1 · Done 1` and turns red. Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.
 - **Shortcut `Cmd+Option+L`** (command palette: `Looknme Dam: Go to the session waiting for approval`): jump straight to the terminal that has waited longest for approval.
-- **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Done · Working · Seen` tabs.
-  - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border.
-  - Order: approval → done → working → seen; within a group, the one waiting longest comes first.
-  - Click a chip to jump to its terminal. Opening a done chip, or pressing `✓`, moves it to `Seen`. `Mark all done as seen` does it for all of them.
-  - Hover a done or seen chip to show `×`, which removes it from the list. It comes back if that session starts working again.
+- **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Stopped · Done · Working · Seen` tabs.
+  - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border, stopped chips a red one.
+  - Order: approval → stopped → done → working → seen; within a group, the one waiting longest comes first.
+  - Click a chip to jump to its terminal. Opening a done or stopped chip, or pressing `✓`, moves it to `Seen`. `Mark all done as seen` does it for every done chip (stopped ones stay).
+  - Hover a done, stopped or seen chip to show `×`, which removes it from the list. It comes back if that session starts working again.
+  - `Stopped` is what Orca marks with a red dot: the main agent's turn ended on a failure (out of tokens or usage limit, an authentication error, …) or was cut off. A session you stopped yourself with `Esc` shows as `Done`, and while subagents are still running it stays `Working` until they finish. Orca does not tell plugins why a session stopped, so the reason is not shown. A session that stopped while the plugin was off, or on an older Orca that does not report how a turn ended, shows as `Done`.
   - When the agent has answered but a background shell (a dev server, say) is still running, Claude Code keeps reporting "working". For terminals working longer than a minute, the plugin reads the bottom lines once a minute; if there is a shell marker like `1 shell` and no busy marker ("esc to interrupt"), the chip turns grey and reads `Background shell`. This is a guess from screen text: if Claude Code changes its wording, the chip simply stays "working".
   - After you approve, Orca keeps reporting "needs approval" until the approved command finishes, which can take a while. While a terminal waits for approval, the plugin re-reads its bottom lines every 3 seconds (every 10 seconds once it has lasted over 2 minutes); once the approval prompt it saw is gone and a busy marker ("esc to interrupt") shows, the chip turns to `Working`. If the prompt comes back or the busy marker disappears, so does the approval chip (a prompt that comes back within 10 seconds of your approval does not notify again). This too is a guess from screen text: when it cannot tell, the chip stays on approval until Orca updates it.
   - Titles follow the session title Orca gives plugins (the Claude Code conversation name) and update within 20 seconds. A tab you renamed by hand is not visible to plugins, so it is not followed. While the tab still shows the default `Claude Code` (for example when Claude Code does not summarize the topic), the title from Orca's session history (the conversation name or the start of the first message) is used instead.
   - Agents running in Orca's chat pane are marked `chat`. They have no terminal, so clicking opens their workspace.
   - Colors follow your Orca theme (light or dark).
-- **Dam**: raises a hand when approval is needed, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
-- **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
+- **Dam**: raises a hand when approval is needed, squeezes his eyes shut when stopped, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, red ■, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
+- **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
 - **Character size**: in the same **⚙ Settings**, choose Normal, Large or Extra large for the character on each chip. Normal is the size it has always been; the chips grow a little with the larger sizes.
-- **Order**: in the same **⚙ Settings**, move Approval, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back.
-- **Notifications**: a desktop notification when an agent starts waiting for approval. Done notifications are off by default.
+- **Order**: in the same **⚙ Settings**, move Approval, Stopped, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back. An order you set in an earlier version is kept, with Stopped placed right after Approval.
+- **Notifications**: a desktop notification when an agent starts waiting for approval or stops on a failure. Done notifications are off by default.
 - **Report a problem**: the bug button next to ⚙ at the bottom of the panel opens a new GitHub issue with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
 - Covers every workspace, not just the one you are looking at.
 - **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
@@ -77,12 +79,14 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 ```
 Working ──(needs a human to allow something)──▶ Needs approval ──(allowed)──▶ Working
 Working ──(finished the instructions and stopped)──▶ Done ──(opened / ✓)──▶ Seen
-Done / Seen ──(new instructions)──▶ Working
+Working ──(ended on a failure or was cut off, e.g. out of tokens)──▶ Stopped ──(opened / ✓)──▶ Seen
+Done / Stopped / Seen ──(new instructions)──▶ Working
 ```
 
 - **Done** means "the agent finished what it was asked and is waiting for the next instruction", not that the whole project is finished.
-- **Seen** is a done session you have already looked at.
-- Sessions leave the list when: done and seen ones are **7 days old** or removed with `×`; any session's **terminal or chat tab is closed** (within 20 seconds). Approval and working sessions never expire.
+- **Stopped** means the turn ended on a failure or was cut off before the agent finished (Orca's red dot).
+- **Seen** is a done or stopped session you have already looked at.
+- Sessions leave the list when: done, stopped and seen ones are **7 days old** or removed with `×`; any session's **terminal or chat tab is closed** (within 20 seconds). Approval and working sessions never expire.
 
 ## Settings
 
@@ -90,15 +94,15 @@ Orca Settings → Plugins → Looknme Dam
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `Keep finished sessions (days)` | 7 | How long done and seen sessions stay. 0 or less keeps them until the terminal closes |
-| `Notify when approval is needed` | on | Notification when an agent waits for approval |
+| `Keep finished sessions (days)` | 7 | How long done, stopped and seen sessions stay. 0 or less keeps them until the terminal closes |
+| `Notify when approval is needed` | on | Notification when an agent waits for approval or stops on a failure |
 | `Notify when done` | off | Notification when an agent finishes (can be frequent) |
 
 ## Everything stays local
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen and removed sessions, the language, your character pictures, the character size and your order.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, the language, your character pictures, the character size and your order.
 - The report button only opens a prefilled GitHub issue page in your browser. Nothing leaves your computer until you submit it yourself.
 
 <a id="install"></a>
@@ -116,8 +120,8 @@ Orca Settings → Plugins → Looknme Dam
 | `workspace:write` | Jump to a terminal (or workspace) when you click a chip; open the sidebar |
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
-| `notifications:show` | Approval and done notifications |
-| `storage:own` | Remember seen/removed sessions, the language, your own character pictures, the character size and your order (plugin-private storage) |
+| `notifications:show` | Approval, stopped and done notifications |
+| `storage:own` | Remember seen/removed/stopped sessions, the language, your own character pictures, the character size and your order (plugin-private storage) |
 | `settings:own` | Keep-days and notification settings |
 
 It does not ask to type into terminals, run agents or read your files.

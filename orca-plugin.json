@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.12.1",
-  "description": "See which agent sessions across all Orca workspaces need your approval or just finished, as character chips in the sidebar (Dam, or your own picture) and a status bar summary. Click or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
+  "version": "0.13.0",
+  "description": "See which agent sessions across all Orca workspaces need your approval, stopped on a failure or just finished, as character chips in the sidebar (Dam, or your own picture) and a status bar summary. Click or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",
   "repository": "https://github.com/meteorpark/looknmedam",
@@ -11,7 +11,7 @@
   "icon": "assets/icon.png",
   "cover": { "path": "assets/cover.png", "alt": "Looknme Dam: the Dam character in four states — needs approval, done, working and seen" },
   "screenshots": [
-    { "path": "assets/screenshot-light.png", "alt": "Sidebar panel with agent sessions grouped as approval, done, working, background shell and seen", "caption": "One glance, every agent", "theme": "light" },
+    { "path": "assets/screenshot-light.png", "alt": "Sidebar panel with agent sessions grouped as approval, stopped, done, working, background shell and seen", "caption": "One glance, every agent", "theme": "light" },
     { "path": "assets/where.png", "alt": "Where to find it: the bell icon in Orca's right sidebar opens the panel, and the status bar item jumps to the oldest approval", "caption": "Bell in the sidebar, count in the status bar", "theme": "light" },
     { "path": "assets/screenshot-dark.png", "alt": "The same panel in a dark Orca theme", "caption": "Follows your Orca theme", "theme": "dark" },
     { "path": "assets/screenshot-settings.png", "alt": "Settings: your own picture for every state or per state, the character size, and the order of the tabs", "caption": "Your picture, your order", "theme": "light" },
@@ -68,14 +68,14 @@
       {
         "key": "keepDays",
         "title": "Keep finished sessions (days)",
-        "description": "Done and seen sessions leave the list after this many days. You can also remove one with ×. 0 or less keeps them until the terminal closes.",
+        "description": "Done, stopped and seen sessions leave the list after this many days. You can also remove one with ×. 0 or less keeps them until the terminal closes.",
         "type": "integer",
         "default": 7
       },
       {
         "key": "notifyWaiting",
         "title": "Notify when approval is needed",
-        "description": "Show a desktop notification when an agent starts waiting for your approval.",
+        "description": "Show a desktop notification when an agent starts waiting for your approval, or stops on a failure (shown as Stopped).",
         "type": "boolean",
         "default": true
       },

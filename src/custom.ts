@@ -7,8 +7,8 @@ import { esc } from './chips'
 import { t, type Lang } from './i18n'
 import { isDefaultOrder, type Kind } from './sessions'
 
-/** 'all' 은 네 상태에 함께 쓰는 그림, 나머지는 그 상태에서만 쓰는 그림 */
-export const SLOTS = ['all', 'waiting', 'done', 'working', 'idle'] as const
+/** 'all' 은 다섯 상태에 함께 쓰는 그림, 나머지는 그 상태에서만 쓰는 그림 */
+export const SLOTS = ['all', 'waiting', 'stopped', 'done', 'working', 'idle'] as const
 export type Slot = (typeof SLOTS)[number]
 export type CustomArt = Partial<Record<Slot, string>>
 export const keyOf = (s: Slot): string => `character.${s}`
@@ -44,7 +44,7 @@ export function artOf(custom: CustomArt | null): Art {
     const src = custom[s] ?? custom.all
     return src ? img(src) : DAM[s]
   }
-  return { name: 'custom', waiting: pick('waiting'), done: pick('done'), working: pick('working'), idle: pick('idle') }
+  return { name: 'custom', waiting: pick('waiting'), stopped: pick('stopped'), done: pick('done'), working: pick('working'), idle: pick('idle') }
 }
 
 /** 그림 크기를 정사각형 가운데로 자르는 원본 좌표 (canvas drawImage 용) */

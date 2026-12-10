@@ -4,6 +4,7 @@ import { DAM } from './characters'
 import { ago, chipHtml, esc, listHtml, splitProject, tabsHtml } from './chips'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, waitScreen, type Row } from './sessions'
+import * as sessions from './sessions'
 
 const row = (key: string, state: Row['state'], title: string, since = 0, dismissed = false): Row => ({
   key, terminalId: key, workspaceId: 'w1', workspaceName: '홈페이지', title, agent: 'claude', state, since, dismissed
@@ -129,8 +130,9 @@ test('제목을 모르는 세션은 언어에 맞는 이름, 보관 기간이 �
 
 test('캐릭터: 담이 하나, 상태마다 다른 그림', () => {
   assert.equal(DAM.name, '담이')
-  const pics = [DAM.waiting, DAM.done, DAM.working, DAM.idle]
-  assert.equal(new Set(pics).size, 4)
+  const pics = [DAM.waiting, DAM.stopped, DAM.done, DAM.working, DAM.idle]
+  assert.equal(new Set(pics).size, 5)
+  assert.ok(pics.every((p) => typeof p === 'string' && p.startsWith('<svg')))
   assert.ok(chipHtml(row('t1', 'working', 'a'), NOW, DAM, 'ko').includes(DAM.working))
   assert.ok(chipHtml(row('t2', 'blocked', 'a'), NOW, DAM, 'ko').includes(DAM.waiting))
 })
@@ -207,4 +209,93 @@ test('터미널 미리보기 줄: 색·제어·방향 바꾸기 문자를 지우
   assert.deepEqual(previewLines(['\x1b]0;title\x07ok']), ['ok'])
   assert.deepEqual(previewLines(['abc‮fed']), ['abcfed'])
   assert.equal([...previewLines(['x'.repeat(500)])[0]].length, 200)
+})
+
+// ── 멈춤: 실패·중단으로 끝난 세션 (issue #3) ─────────────────────────────
+const halted = (key: string, title = '토큰 소진'): Row => ({ ...row(key, 'done', title), stopped: true })
+
+test('멈춤: 실패·중단으로 끝난 완료는 따로 세고, 확인하면 확인함으로 간다', () => {
+  assert.equal(sessions.categoryOf(halted('t1')), 'stopped')
+  assert.equal(sessions.categoryOf({ ...halted('t1'), dismissed: true }), 'idle')
+  // 멈춤은 완료 상태에서만 뜻이 있다 (다시 일하는 줄에 남아 있어도 작업 중)
+  assert.equal(sessions.categoryOf({ ...row('t2', 'working', 'x'), stopped: true }), 'working')
+  const rows = [halted('t1'), row('t2', 'done', '끝'), row('t3', 'working', '빌드')]
+  assert.deepEqual(countByCategory(rows), { all: 3, waiting: 0, stopped: 1, done: 1, working: 1, idle: 0 })
+})
+
+test('멈춤 판정: 메인 에이전트가 실패·중단으로 끝났을 때만 (Orca 가 빨간 점을 찍는 기준)', () => {
+  const lead = (outcome?: string, state = 'done') => ({ state, ...(outcome ? { outcome } : {}) })
+  assert.equal(sessions.stopVerdict(lead('failure')), true)
+  assert.equal(sessions.stopVerdict(lead('interruption')), true)
+  // 사람이 멈춘 것(cancellation)·새 지시로 바뀐 것(superseded)·확인 못 한 끝(unconfirmed)·성공은 멈춤이 아니다
+  for (const outcome of ['success', 'cancellation', 'superseded', 'unconfirmed']) assert.equal(sessions.stopVerdict(lead(outcome)), false, outcome)
+  // 판정이 실리지 않은 이벤트: 옛 Orca(mainAgent 없음), 결과 없는 완료, 아직 끝나지 않은 메인 에이전트
+  assert.equal(sessions.stopVerdict(undefined), undefined)
+  assert.equal(sessions.stopVerdict(lead()), undefined)
+  assert.equal(sessions.stopVerdict(lead('failure', 'working')), undefined)
+})
+
+test('멈춤 칩: 멈춤 글자·그림에 완료처럼 ✓ 와 ×, 확인하면 확인함 칩', () => {
+  const html = chip(halted('t1'))
+  assert.match(html, /class="chip st-stopped"/)
+  assert.match(html, /<span class="st">멈춤<\/span>/)
+  assert.ok(html.includes('data-dismiss="t1"') && html.includes('data-hide="t1"'))
+  assert.ok(DAM.stopped && html.includes(DAM.stopped))
+  assert.match(chip(halted('t1'), 'en'), /<span class="st">Stopped<\/span>/)
+  const seen = chip({ ...halted('t2'), dismissed: true })
+  assert.match(seen, /class="chip st-idle"/)
+  assert.ok(!seen.includes('data-dismiss') && seen.includes('data-hide="t2"'))
+})
+
+test('멈춤 탭: 기본 순서에서 승인 바로 뒤에 오고, 누르면 멈춤만 보인다', () => {
+  const rows = [halted('t1'), row('t2', 'done', '끝')]
+  const c = countByCategory(rows)
+  const tabs = tabsHtml(c, 'stopped', 'ko')
+  assert.deepEqual([...tabs.matchAll(/data-filter="(\w+)"/g)].map((x) => x[1]), ['all', 'waiting', 'stopped', 'done', 'working', 'idle'])
+  assert.match(tabs, /class="tab t-stopped on"[^>]*><i><\/i>멈춤 <b>1<\/b>/)
+  const only = listHtml(rows, c, 'stopped', NOW, BLOB, 'ko')
+  assert.ok(only.includes('data-open="t1"') && !only.includes('data-open="t2"'))
+})
+
+test('상태 표시줄: 멈춤은 승인 다음에 세고 빨간색, 승인 대기가 있으면 승인이 먼저', () => {
+  const rows = [halted('t1'), row('t2', 'done', '끝'), row('t3', 'working', '빌드')]
+  const c = countByCategory(rows)
+  assert.equal(statusLine(rows, c, 'ko'), '멈춤 1 · 완료 1 · 작업 1')
+  assert.equal(statusLine(rows, c, 'en'), 'Stopped 1 · Done 1 · Working 1')
+  assert.equal(sessions.statusTone(c), 'danger')
+  assert.match(t('ko').tooltip(c), /승인 0 · 멈춤 1 · 완료 1/)
+  const waiting = [...rows, row('t4', 'blocked', '허용할까요')]
+  assert.equal(sessions.statusTone(countByCategory(waiting)), 'warning')
+  assert.equal(statusLine(waiting, countByCategory(waiting), 'ko'), '승인 대기: 허용할까요')
+  assert.equal(sessions.statusTone(countByCategory([row('t2', 'done', '끝')])), 'success')
+})
+
+test('알림 종류: 멈춤으로 끝나면 완료 대신 멈춤. 처음 보는 줄과 이미 끝나 있던 줄은 알리지 않는다', () => {
+  assert.equal(sessions.notifyKind('working', 'done', true), 'stopped')
+  assert.equal(sessions.notifyKind('blocked', 'done', true), 'stopped')
+  assert.equal(sessions.notifyKind('working', 'done'), 'done')
+  assert.equal(sessions.notifyKind(undefined, 'done', true), null)
+  assert.equal(sessions.notifyKind('done', 'done', true, true), null) // 이미 멈춤이던 줄을 다시 읽은 것
+  assert.equal(sessions.notifyKind('working', 'waiting', true), 'waiting')
+})
+
+test('완료 전체 읽음 처리: 버튼 글자는 하는 일을, 설명은 몇 개를 어디로 옮기는지 알려 준다', () => {
+  assert.equal(t('ko').markAllSeen, '✓ 완료 전체 읽음 처리')
+  assert.equal(t('ko').markAllSeenTip(3), '완료 3개를 모두 확인함으로 옮겨요')
+  assert.equal(t('en').markAllSeenTip(3), 'Move all 3 done sessions to Seen')
+  assert.equal(t('en').markAllSeenTip(1), 'Move the done session to Seen')
+  for (const lang of ['zh', 'ja'] as Lang[]) assert.ok(t(lang).markAllSeenTip(2).includes('2'), lang)
+  // 칩의 ✓ 도 같은 말을 쓴다
+  assert.match(chip(row('t2', 'done', '리뷰')), /title="읽음 처리 \(확인함으로 옮기기\)"/)
+})
+
+test('멈춤 판정: 모르는 끝난 모양(새 Orca 가 늘린 값)은 멈춤 아님으로 단정하지 않고 판정 없음으로 둔다', () => {
+  assert.equal(sessions.stopVerdict({ state: 'done', outcome: 'timeout' }), undefined)
+})
+
+test('알림 종류: 완료로 먼저 알려진 줄에 멈춤 판정이 뒤늦게 붙으면 그때 멈춤으로 알린다', () => {
+  assert.equal(sessions.notifyKind('done', 'done', true, false), 'stopped')
+  assert.equal(sessions.notifyKind('done', 'done', false, true), null) // 멈춤이 풀린 것은 알리지 않는다
+  assert.equal(sessions.notifyKind('done', 'done', false, false), null)
+  assert.equal(sessions.notifyKind(undefined, 'done', true, false), null) // 처음 보는 줄(시작 때)은 알리지 않는다
 })

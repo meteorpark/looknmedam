@@ -1,7 +1,7 @@
 // 화면 글자 (영어·한국어·중국어 간체·일본어). Orca 의 UI 언어(orca.locale)를 따른다.
 // 모르는 언어는 영어로 보여 준다.
 export type Lang = 'en' | 'ko' | 'zh' | 'ja'
-export type Kind = 'waiting' | 'done' | 'working' | 'idle'
+export type Kind = 'waiting' | 'stopped' | 'done' | 'working' | 'idle'
 export type Filter = 'all' | Kind
 
 /** BCP-47 언어 태그 → 지원 언어 (ko-KR → ko, zh-Hans-CN → zh, 그 밖은 en) */
@@ -32,13 +32,15 @@ type Messages = {
   emptyTitle: string
   emptyBody: string
   markAllSeen: string
+  /** '완료 전체 읽음 처리' 버튼 설명: 몇 개를 어디로 옮기는지 */
+  markAllSeenTip: (n: number) => string
   refresh: string
   /** 패널 아래 벌레 버튼: GitHub 에 문제 제보 */
   reportIssue: string
   loading: string
   loadError: (msg: string) => string
   statusWaiting: (title: string, more: number) => string
-  statusCounts: (parts: { waiting: number; done: number; working: number; background: number }) => string
+  statusCounts: (parts: { waiting: number; stopped: number; done: number; working: number; background: number }) => string
   /** 답은 끝났는데 백그라운드 셸이 돌고 있어 에이전트가 '작업 중'으로 남은 세션 */
   background: (shells: number) => string
   statusSeenOnly: (n: number) => string
@@ -46,6 +48,8 @@ type Messages = {
   tooltip: (c: Record<Filter, number>) => string
   notifyWaiting: string
   notifyDone: string
+  /** 실패·중단으로 끝난 세션 알림 (승인 알림 설정을 따른다) */
+  notifyStopped: string
   movedTo: (title: string) => string
   moveFailed: (title: string) => string
   noneWaiting: string
@@ -73,8 +77,8 @@ const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
 
 export const MESSAGES: Record<Lang, Messages> = {
   en: {
-    tab: { all: 'All', waiting: 'Approval', done: 'Done', working: 'Working', idle: 'Seen' },
-    state: { waiting: 'Needs approval', done: 'Done', working: 'Working', idle: 'Seen' },
+    tab: { all: 'All', waiting: 'Approval', stopped: 'Stopped', done: 'Done', working: 'Working', idle: 'Seen' },
+    state: { waiting: 'Needs approval', stopped: 'Stopped', done: 'Done', working: 'Working', idle: 'Seen' },
     justNow: 'just now',
     minutesAgo: (n) => `${n}m ago`,
     hoursAgo: (n) => `${n}h ago`,
@@ -91,18 +95,20 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyTitle: 'No agent sessions',
     emptyBody: 'Start an agent such as Claude Code in Orca and it shows up here.',
     markAllSeen: '✓ Mark all done as seen',
+    markAllSeenTip: (n) => (n === 1 ? 'Move the done session to Seen' : `Move all ${n} done sessions to Seen`),
     refresh: '↻ Refresh',
     reportIssue: 'Report a problem (GitHub)',
     loading: 'Loading…',
     loadError: (m) => `Could not read sessions: ${m}`,
     statusWaiting: (t, more) => `Approval: ${t}${more ? ` +${more}` : ''}`,
-    statusCounts: (p) => join([p.waiting > 0 && `Approval ${p.waiting}`, p.done > 0 && `Done ${p.done}`, p.working > 0 && `Working ${p.working}`, p.background > 0 && `Background ${p.background}`]),
+    statusCounts: (p) => join([p.waiting > 0 && `Approval ${p.waiting}`, p.stopped > 0 && `Stopped ${p.stopped}`, p.done > 0 && `Done ${p.done}`, p.working > 0 && `Working ${p.working}`, p.background > 0 && `Background ${p.background}`]),
     background: (n) => `Background shell${n > 1 ? `s ${n}` : ''}`,
     statusSeenOnly: (n) => `Seen ${n}`,
     statusNone: 'No sessions',
-    tooltip: (c) => `Looknme Dam — ${c.all} sessions · approval ${c.waiting} · done ${c.done} · working ${c.working} · seen ${c.idle}`,
+    tooltip: (c) => `Looknme Dam — ${c.all} sessions · approval ${c.waiting} · stopped ${c.stopped} · done ${c.done} · working ${c.working} · seen ${c.idle}`,
     notifyWaiting: 'Needs approval',
     notifyDone: 'Done',
+    notifyStopped: 'Stopped',
     movedTo: (t) => `Went to: ${t}`,
     moveFailed: (t) => `Could not go to: ${t}`,
     noneWaiting: 'No session is waiting for approval',
@@ -126,8 +132,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     size: { normal: 'Normal', large: 'Large', xlarge: 'Extra large' }
   },
   ko: {
-    tab: { all: '전체', waiting: '승인', done: '완료', working: '작업', idle: '확인함' },
-    state: { waiting: '승인 필요', done: '완료', working: '작업 중', idle: '확인함' },
+    tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
+    state: { waiting: '승인 필요', stopped: '멈춤', done: '완료', working: '작업 중', idle: '확인함' },
     justNow: '방금',
     minutesAgo: (n) => `${n}분 전`,
     hoursAgo: (n) => `${n}시간 전`,
@@ -138,24 +144,26 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: '현재 워크스페이스',
     openTerminal: '누르면 이 터미널로 이동',
     openWorkspace: '누르면 이 워크스페이스를 엶',
-    markSeen: '확인함으로 옮기기',
+    markSeen: '읽음 처리 (확인함으로 옮기기)',
     remove: '목록에서 빼기',
     emptyFilter: '해당 세션 없음',
     emptyTitle: '열린 에이전트 세션 없음',
     emptyBody: 'Orca 에서 Claude Code 같은 에이전트를 실행하면 여기에 보여요.',
-    markAllSeen: '✓ 완료 모두 확인',
+    markAllSeen: '✓ 완료 전체 읽음 처리',
+    markAllSeenTip: (n) => `완료 ${n}개를 모두 확인함으로 옮겨요`,
     refresh: '↻ 새로 고침',
     reportIssue: '문제 제보 (GitHub)',
     loading: '불러오는 중…',
     loadError: (m) => `세션을 읽지 못했어요: ${m}`,
     statusWaiting: (t, more) => `승인 대기: ${t}${more ? ` 외 ${more}` : ''}`,
-    statusCounts: (p) => join([p.waiting > 0 && `승인 ${p.waiting}`, p.done > 0 && `완료 ${p.done}`, p.working > 0 && `작업 ${p.working}`, p.background > 0 && `백그라운드 ${p.background}`]),
+    statusCounts: (p) => join([p.waiting > 0 && `승인 ${p.waiting}`, p.stopped > 0 && `멈춤 ${p.stopped}`, p.done > 0 && `완료 ${p.done}`, p.working > 0 && `작업 ${p.working}`, p.background > 0 && `백그라운드 ${p.background}`]),
     background: (n) => `백그라운드 셸 ${n}개`,
     statusSeenOnly: (n) => `확인함 ${n}`,
     statusNone: '세션 없음',
-    tooltip: (c) => `룩앤미담 — 세션 ${c.all} · 승인 ${c.waiting} · 완료 ${c.done} · 작업 ${c.working} · 확인함 ${c.idle}`,
+    tooltip: (c) => `룩앤미담 — 세션 ${c.all} · 승인 ${c.waiting} · 멈춤 ${c.stopped} · 완료 ${c.done} · 작업 ${c.working} · 확인함 ${c.idle}`,
     notifyWaiting: '승인 필요',
     notifyDone: '완료',
+    notifyStopped: '멈춤',
     movedTo: (t) => `승인 대기로 이동: ${t}`,
     moveFailed: (t) => `이동하지 못했어요: ${t}`,
     noneWaiting: '승인을 기다리는 세션이 없어요',
@@ -179,8 +187,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     size: { normal: '보통', large: '크게', xlarge: '아주 크게' }
   },
   zh: {
-    tab: { all: '全部', waiting: '待批准', done: '已完成', working: '进行中', idle: '已查看' },
-    state: { waiting: '需要批准', done: '已完成', working: '进行中', idle: '已查看' },
+    tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
+    state: { waiting: '需要批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
     justNow: '刚刚',
     minutesAgo: (n) => `${n} 分钟前`,
     hoursAgo: (n) => `${n} 小时前`,
@@ -197,18 +205,20 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyTitle: '没有打开的智能体会话',
     emptyBody: '在 Orca 中运行 Claude Code 等智能体后，它们会显示在这里。',
     markAllSeen: '✓ 将已完成全部标为已查看',
+    markAllSeenTip: (n) => `将 ${n} 个已完成会话全部移到“已查看”`,
     refresh: '↻ 刷新',
     reportIssue: '反馈问题 (GitHub)',
     loading: '加载中…',
     loadError: (m) => `无法读取会话：${m}`,
     statusWaiting: (t, more) => `待批准：${t}${more ? ` 等 ${more + 1} 个` : ''}`,
-    statusCounts: (p) => join([p.waiting > 0 && `待批准 ${p.waiting}`, p.done > 0 && `已完成 ${p.done}`, p.working > 0 && `进行中 ${p.working}`, p.background > 0 && `后台 ${p.background}`]),
+    statusCounts: (p) => join([p.waiting > 0 && `待批准 ${p.waiting}`, p.stopped > 0 && `已停止 ${p.stopped}`, p.done > 0 && `已完成 ${p.done}`, p.working > 0 && `进行中 ${p.working}`, p.background > 0 && `后台 ${p.background}`]),
     background: (n) => `后台 shell ${n} 个`,
     statusSeenOnly: (n) => `已查看 ${n}`,
     statusNone: '没有会话',
-    tooltip: (c) => `Looknme Dam — 会话 ${c.all} · 待批准 ${c.waiting} · 已完成 ${c.done} · 进行中 ${c.working} · 已查看 ${c.idle}`,
+    tooltip: (c) => `Looknme Dam — 会话 ${c.all} · 待批准 ${c.waiting} · 已停止 ${c.stopped} · 已完成 ${c.done} · 进行中 ${c.working} · 已查看 ${c.idle}`,
     notifyWaiting: '需要批准',
     notifyDone: '已完成',
+    notifyStopped: '已停止',
     movedTo: (t) => `已跳转：${t}`,
     moveFailed: (t) => `无法跳转：${t}`,
     noneWaiting: '没有等待批准的会话',
@@ -232,8 +242,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     size: { normal: '标准', large: '大', xlarge: '特大' }
   },
   ja: {
-    tab: { all: 'すべて', waiting: '承認', done: '完了', working: '作業中', idle: '確認済み' },
-    state: { waiting: '承認が必要', done: '完了', working: '作業中', idle: '確認済み' },
+    tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
+    state: { waiting: '承認が必要', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
     justNow: 'たった今',
     minutesAgo: (n) => `${n}分前`,
     hoursAgo: (n) => `${n}時間前`,
@@ -250,18 +260,20 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyTitle: 'エージェントのセッションはありません',
     emptyBody: 'Orca で Claude Code などのエージェントを起動するとここに表示されます。',
     markAllSeen: '✓ 完了をすべて確認済みにする',
+    markAllSeenTip: (n) => `完了 ${n}件をすべて「確認済み」へ移します`,
     refresh: '↻ 更新',
     reportIssue: '問題を報告 (GitHub)',
     loading: '読み込み中…',
     loadError: (m) => `セッションを読み込めません: ${m}`,
     statusWaiting: (t, more) => `承認待ち: ${t}${more ? ` ほか${more}件` : ''}`,
-    statusCounts: (p) => join([p.waiting > 0 && `承認待ち ${p.waiting}`, p.done > 0 && `完了 ${p.done}`, p.working > 0 && `作業中 ${p.working}`, p.background > 0 && `バックグラウンド ${p.background}`]),
+    statusCounts: (p) => join([p.waiting > 0 && `承認待ち ${p.waiting}`, p.stopped > 0 && `停止 ${p.stopped}`, p.done > 0 && `完了 ${p.done}`, p.working > 0 && `作業中 ${p.working}`, p.background > 0 && `バックグラウンド ${p.background}`]),
     background: (n) => `バックグラウンド シェル ${n}件`,
     statusSeenOnly: (n) => `確認済み ${n}`,
     statusNone: 'セッションなし',
-    tooltip: (c) => `Looknme Dam — セッション ${c.all} · 承認 ${c.waiting} · 完了 ${c.done} · 作業中 ${c.working} · 確認済み ${c.idle}`,
+    tooltip: (c) => `Looknme Dam — セッション ${c.all} · 承認 ${c.waiting} · 停止 ${c.stopped} · 完了 ${c.done} · 作業中 ${c.working} · 確認済み ${c.idle}`,
     notifyWaiting: '承認が必要',
     notifyDone: '完了',
+    notifyStopped: '停止',
     movedTo: (t) => `移動しました: ${t}`,
     moveFailed: (t) => `移動できません: ${t}`,
     noneWaiting: '承認待ちのセッションはありません',

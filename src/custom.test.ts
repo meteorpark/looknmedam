@@ -32,10 +32,13 @@ test('저장 값 읽기: 모르는 칸·잘못된 그림은 버리고, 남는 �
 test('캐릭터 고르기: 상태 그림 → 공통 그림 → 담이', () => {
   assert.equal(artOf(null), DAM)
   const onlyAll = artOf({ all: PNG })
-  for (const s of ['waiting', 'done', 'working', 'idle'] as const) assert.ok(onlyAll[s].includes(`<img src="${PNG}"`))
+  for (const s of ['waiting', 'stopped', 'done', 'working', 'idle'] as const) assert.ok(onlyAll[s].includes(`<img src="${PNG}"`))
   const mixed = artOf({ done: JPG })
   assert.ok(mixed.done.includes(JPG))
   assert.equal(mixed.waiting, DAM.waiting)
+  // 멈춤 칸: 넣은 그림 → 공통 그림 → 담이의 멈춤 그림
+  assert.ok(DAM.stopped && mixed.stopped === DAM.stopped)
+  assert.ok(artOf({ stopped: JPG }).stopped.includes(JPG))
   const both = artOf({ all: PNG, done: JPG })
   assert.ok(both.done.includes(JPG) && both.working.includes(PNG))
 })
@@ -48,17 +51,20 @@ test('칩: 내 그림이면 <img> 와 상태 표시(badge), 담이 그림이면 
   const mixed = artOf({ done: JPG })
   assert.match(chipHtml(row('done'), 0, mixed, 'ko'), /class="art badge"><img/)
   assert.match(chipHtml(row('blocked'), 0, mixed, 'ko'), /class="art"><svg/)
+  // 멈춤 칩도 내 그림이면 상태 표시(badge)를 단다
+  assert.match(chipHtml({ ...row('done'), stopped: true }, 0, artOf({ all: PNG }), 'ko'), /class="chip st-stopped"[^>]*><span class="art badge"><img src="data:image\/png/)
 })
 
 test('저장 키: 칸마다 따로', () => {
   assert.equal(keyOf('all'), 'character.all')
-  assert.ok(isCharacterKey('character.idle'))
+  assert.ok(isCharacterKey('character.idle') && isCharacterKey('character.stopped'))
   assert.ok(!isCharacterKey('character') && !isCharacterKey('dismissed'))
 })
 
-test('설정 칸: 다섯 칸, 넣은 칸만 빼기 버튼, 그림이 있으면 담이로 되돌리기', () => {
+test('설정 칸: 여섯 칸(모든 상태 + 다섯 상태), 넣은 칸만 빼기 버튼, 그림이 있으면 담이로 되돌리기', () => {
   const empty = settingsHtml(null, DEFAULT_ORDER, 'normal', 'ko')
-  assert.equal((empty.match(/data-pick=/g) ?? []).length, 5)
+  assert.equal((empty.match(/data-pick=/g) ?? []).length, 6)
+  assert.match(empty, /data-pick="stopped"/)
   assert.ok(!empty.includes('data-clear') && !empty.includes('resetDam'))
   assert.match(empty, /모든 상태/)
   const some = settingsHtml({ waiting: PNG }, DEFAULT_ORDER, 'normal', 'en')
@@ -105,11 +111,11 @@ test('순서: 저장 값 검사, 옮기기, 끝에서는 그대로', () => {
   assert.deepEqual(parseOrder(null), [...DEFAULT_ORDER])
   assert.deepEqual(parseOrder(['done', 'waiting']), [...DEFAULT_ORDER])
   assert.deepEqual(parseOrder(['done', 'done', 'working', 'idle']), [...DEFAULT_ORDER])
-  assert.deepEqual(parseOrder(['idle', 'working', 'done', 'waiting']), ['idle', 'working', 'done', 'waiting'])
-  assert.deepEqual(moveKind(DEFAULT_ORDER, 'done', -1), ['done', 'waiting', 'working', 'idle'])
+  assert.deepEqual(parseOrder(['idle', 'working', 'stopped', 'done', 'waiting']), ['idle', 'working', 'stopped', 'done', 'waiting'])
+  assert.deepEqual(moveKind(DEFAULT_ORDER, 'done', -1), ['waiting', 'done', 'stopped', 'working', 'idle'])
   assert.deepEqual(moveKind(DEFAULT_ORDER, 'waiting', -1), [...DEFAULT_ORDER])
   assert.deepEqual(moveKind(DEFAULT_ORDER, 'idle', 1), [...DEFAULT_ORDER])
-  assert.ok(isDefaultOrder(DEFAULT_ORDER) && !isDefaultOrder(['done', 'waiting', 'working', 'idle']))
+  assert.ok(isDefaultOrder(DEFAULT_ORDER) && !isDefaultOrder(['done', 'waiting', 'stopped', 'working', 'idle']))
 })
 
 test('순서: 탭과 전체 목록이 정한 순서를 따른다', () => {
@@ -117,9 +123,9 @@ test('순서: 탭과 전체 목록이 정한 순서를 따른다', () => {
   const rows = [row('done'), row('blocked'), row('working')].map((r, i) => ({ ...r, key: 'k' + i }))
   assert.deepEqual(sortRows(rows, order).map((r) => r.state), ['working', 'blocked', 'done'])
   assert.deepEqual(sortRows(rows).map((r) => r.state), ['blocked', 'done', 'working'])
-  const c = { all: 3, waiting: 1, done: 1, working: 1, idle: 0 }
+  const c = { all: 3, waiting: 1, stopped: 0, done: 1, working: 1, idle: 0 }
   const tabs = [...tabsHtml(c, 'all', 'ko', order).matchAll(/data-filter="(\w+)"/g)].map((x) => x[1])
-  assert.deepEqual(tabs, ['all', 'working', 'waiting', 'idle', 'done'])
+  assert.deepEqual(tabs, ['all', 'working', 'waiting', 'stopped', 'idle', 'done']) // 예전에 저장한 네 분류 순서에는 멈춤을 승인 뒤에 끼운다
 })
 
 test('설정 칸 순서 부분: 맨 위 ↑·맨 아래 ↓ 는 못 누르고, 기본이 아니면 되돌리기', () => {
@@ -127,7 +133,8 @@ test('설정 칸 순서 부분: 맨 위 ↑·맨 아래 ↓ 는 못 누르고, �
   assert.match(html, /data-up="waiting" aria-label="승인 위로" disabled/)
   assert.match(html, /data-down="idle" aria-label="확인함 아래로" disabled/)
   assert.ok(!html.includes('resetOrder'))
-  assert.match(orderSectionHtml(['done', 'waiting', 'working', 'idle'], 'en'), /id="resetOrder">Default order/)
+  assert.match(html, /<li class="t-stopped"><i><\/i><span>멈춤<\/span>/)
+  assert.match(orderSectionHtml(['done', 'waiting', 'stopped', 'working', 'idle'], 'en'), /id="resetOrder">Default order/)
   const all = settingsHtml(null, DEFAULT_ORDER, 'normal', 'ja')
   assert.match(all, /id="setT">設定/)
   assert.match(all, /id="charT"/)
@@ -143,3 +150,15 @@ test('내 캐릭터 안내: 네 언어 모두 어떤 그림이 좋은지(정사�
   }
 })
 
+
+test('순서: 예전에 저장한 네 분류 순서는 그대로 두고, 멈춤을 승인 바로 뒤에 끼운다', () => {
+  assert.deepEqual([...DEFAULT_ORDER], ['waiting', 'stopped', 'done', 'working', 'idle'])
+  assert.deepEqual(parseOrder(['idle', 'working', 'done', 'waiting']), ['idle', 'working', 'done', 'waiting', 'stopped'])
+  assert.deepEqual(parseOrder(['working', 'waiting', 'idle', 'done']), ['working', 'waiting', 'stopped', 'idle', 'done'])
+  // 다섯 분류로 저장한 순서는 그대로
+  assert.deepEqual(parseOrder(['stopped', 'idle', 'working', 'done', 'waiting']), ['stopped', 'idle', 'working', 'done', 'waiting'])
+  // 겹치거나 모르는 분류가 있거나, 예전 네 분류가 아닌 네 개면 기본 순서
+  assert.deepEqual(parseOrder(['waiting', 'waiting', 'done', 'working', 'idle']), [...DEFAULT_ORDER])
+  assert.deepEqual(parseOrder(['waiting', 'stopped', 'done', 'working', 'x']), [...DEFAULT_ORDER])
+  assert.deepEqual(parseOrder(['stopped', 'done', 'working', 'idle']), [...DEFAULT_ORDER])
+})

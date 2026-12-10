@@ -3,17 +3,18 @@
 // 한 세션의 흐름 (Claude Code 기준):
 //   작업 중 ──(사람이 허용해야 하는 일)──▶ 승인 필요 ──(허용)──▶ 작업 중
 //   작업 중 ──(받은 지시를 다 처리하고 멈춤)──▶ 완료 ──(사람이 열어 봄 / ✓)──▶ 확인함
-//   완료·확인함 ──(새 지시)──▶ 작업 중
-//   완료·확인함 은 보관 기간(기본 7일)이 지나거나 × 로 지우면 목록에서 빠진다. 터미널을 닫으면 바로 빠진다.
+//   작업 중 ──(실패·중단으로 끝남: 토큰 소진 등)──▶ 멈춤 ──(사람이 열어 봄 / ✓)──▶ 확인함
+//   완료·멈춤·확인함 ──(새 지시)──▶ 작업 중
+//   완료·멈춤·확인함 은 보관 기간(기본 7일)이 지나거나 × 로 지우면 목록에서 빠진다. 터미널을 닫으면 바로 빠진다.
 import { t, type Lang } from './i18n'
 
 /** Orca 가 알려 주는 에이전트 상태. blocked·waiting 은 둘 다 "사람이 봐야 함" */
 export type AgentState = 'working' | 'blocked' | 'waiting' | 'done'
 
-/** 패널 분류: 전체 / 승인 / 완료 / 작업 / 확인함(확인한 완료). 화면 글자는 i18n.ts */
-export type Category = 'all' | 'waiting' | 'done' | 'working' | 'idle'
+/** 패널 분류: 전체 / 승인 / 멈춤(실패·중단으로 끝난 완료) / 완료 / 작업 / 확인함(확인한 완료·멈춤). 화면 글자는 i18n.ts */
+export type Category = 'all' | 'waiting' | 'stopped' | 'done' | 'working' | 'idle'
 
-export const CATEGORIES: Category[] = ['all', 'waiting', 'done', 'working', 'idle']
+export const CATEGORIES: Category[] = ['all', 'waiting', 'stopped', 'done', 'working', 'idle']
 
 export type Counts = Record<Category, number>
 
@@ -32,6 +33,8 @@ export type Row = {
   since: number
   /** 완료를 확인해서 대기로 옮겼는지 */
   dismissed: boolean
+  /** 완료인데 실패·중단으로 끝난 턴 (토큰 소진 등). Orca 가 빨간 점으로 보여 주는 것 → 패널의 '멈춤' */
+  stopped?: boolean
   /** 터미널이 아닌 Orca 채팅 창에서 도는 에이전트 (누르면 워크스페이스만 열 수 있음) */
   chat?: boolean
   /** 승인 대기일 때 터미널 마지막 몇 줄 (무엇을 묻는지) */
@@ -66,23 +69,51 @@ export function backgroundShells(lines: readonly string[]): number | null {
 export function categoryOf(row: Row): Exclude<Category, 'all'> {
   if (row.state === 'blocked' || row.state === 'waiting') return 'waiting'
   if (row.state === 'working') return 'working'
-  return row.dismissed ? 'idle' : 'done'
+  if (row.dismissed) return 'idle'
+  return row.stopped ? 'stopped' : 'done'
 }
 
+/**
+ * 이벤트에 실린 메인 에이전트의 끝난 모양으로 멈춤인지 가린다. Orca 가 빨간 점을 찍는 기준과 같다: 실패(failure)·중단(interruption).
+ * 사람이 멈춘 것(cancellation)·새 지시로 바뀐 것(superseded)·확인하지 못한 끝(unconfirmed)·성공은 멈춤이 아니다.
+ * undefined = 이 이벤트는 판정을 알려 주지 않았다 (mainAgent 를 주지 않는 옛 Orca, 결과가 안 실린 완료, 아직 끝나지 않은 메인 에이전트,
+ * 그리고 이 플러그인이 모르는 끝난 모양: 새 Orca 가 종류를 늘려도 앞서 받은 판정을 지우지 않게 Orca 처럼 판정 없음으로 둔다)
+ */
+export function stopVerdict(mainAgent: { state: string; outcome?: string } | undefined): boolean | undefined {
+  if (!mainAgent || mainAgent.state !== 'done' || mainAgent.outcome === undefined) return undefined
+  if (mainAgent.outcome === 'failure' || mainAgent.outcome === 'interruption') return true
+  return NOT_STOPPED.includes(mainAgent.outcome) ? false : undefined
+}
+
+/** 멈춤이 아닌 것으로 아는 끝난 모양 */
+const NOT_STOPPED: readonly string[] = ['success', 'cancellation', 'superseded', 'unconfirmed']
+
 export function countByCategory(rows: readonly Row[]): Counts {
-  const c: Counts = { all: rows.length, waiting: 0, done: 0, working: 0, idle: 0 }
+  const c: Counts = { all: rows.length, waiting: 0, stopped: 0, done: 0, working: 0, idle: 0 }
   for (const r of rows) c[categoryOf(r)] += 1
   return c
 }
 
 export type Kind = Exclude<Category, 'all'>
-/** 기본 순서: 승인 → 완료 → 작업 → 확인함. 사용자가 패널에서 바꿀 수 있다 (저장소 'order') */
-export const DEFAULT_ORDER: readonly Kind[] = ['waiting', 'done', 'working', 'idle']
+/** 기본 순서: 승인 → 멈춤 → 완료 → 작업 → 확인함. 사용자가 패널에서 바꿀 수 있다 (저장소 'order') */
+export const DEFAULT_ORDER: readonly Kind[] = ['waiting', 'stopped', 'done', 'working', 'idle']
 export const ORDER_KEY = 'order'
+/** 멈춤이 없던 때(0.12 까지)의 분류. 그때 저장한 순서를 알아보는 데 쓴다 */
+const LEGACY_KINDS: readonly Kind[] = ['waiting', 'done', 'working', 'idle']
 
-/** 저장된 순서 검사: 네 분류가 한 번씩 다 있어야 쓰고, 아니면 기본 순서 */
+/** 그 분류들이 한 번씩 다 들어 있는 순서인가 */
+const isOrderOf = (v: readonly unknown[], kinds: readonly Kind[]): boolean => v.length === kinds.length && kinds.every((k) => v.includes(k))
+
+/** 저장된 순서 검사: 다섯 분류가 한 번씩 다 있어야 쓰고, 아니면 기본 순서.
+ *  멈춤이 생기기 전에 저장한 네 분류 순서는 그대로 두고, 멈춤을 승인 바로 뒤에 끼운다 */
 export function parseOrder(v: unknown): Kind[] {
-  if (Array.isArray(v) && v.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((k) => v.includes(k))) return [...v] as Kind[]
+  if (!Array.isArray(v)) return [...DEFAULT_ORDER]
+  if (isOrderOf(v, DEFAULT_ORDER)) return [...v] as Kind[]
+  if (isOrderOf(v, LEGACY_KINDS)) {
+    const order = [...v] as Kind[]
+    order.splice(order.indexOf('waiting') + 1, 0, 'stopped')
+    return order
+  }
   return [...DEFAULT_ORDER]
 }
 
@@ -115,7 +146,7 @@ export function displayTitle(row: Row, lang: Lang): string {
   return row.chat ? m.agentChat(row.agent || m.agent) : row.agent || m.agent
 }
 
-/** 완료·확인함 세션이 보관 기간을 넘겼는지 (넘기면 목록에서 뺀다) */
+/** 완료·멈춤·확인함 세션이 보관 기간을 넘겼는지 (넘기면 목록에서 뺀다) */
 export function expired(row: Row, now: number, keepMs: number): boolean {
   return row.state === 'done' && keepMs > 0 && now - row.since > keepMs
 }
@@ -205,27 +236,41 @@ export function statusLine(rows: readonly Row[], c: Counts, lang: Lang): string 
   return statusText(c, lang, rows.filter(isBackground).length)
 }
 
-/** 상태 표시줄 문구: 승인 2 · 완료 1 · 작업 3 · 백그라운드 1 (0 인 분류는 뺀다).
+/** 상태 표시줄 문구: 승인 2 · 멈춤 1 · 완료 1 · 작업 3 · 백그라운드 1 (0 인 분류는 뺀다).
  *  백그라운드 셸만 도는 세션은 '작업'에서 빼서 따로 센다 */
 export function statusText(c: Counts, lang: Lang, background = 0): string {
   const m = t(lang)
-  const counts = m.statusCounts({ waiting: c.waiting, done: c.done, working: c.working - background, background })
+  const counts = m.statusCounts({ waiting: c.waiting, stopped: c.stopped, done: c.done, working: c.working - background, background })
   return counts || (c.all ? m.statusSeenOnly(c.idle) : m.statusNone)
 }
 
-export function statusTone(c: Counts): 'warning' | 'success' | 'neutral' {
+/** 상태 표시줄 색: 승인 대기(주황) → 멈춤(빨강) → 완료(초록) 순으로 먼저 있는 것 */
+export function statusTone(c: Counts): 'warning' | 'danger' | 'success' | 'neutral' {
   if (c.waiting) return 'warning'
+  if (c.stopped) return 'danger'
   if (c.done) return 'success'
   return 'neutral'
 }
 
-/** 상태가 바뀌어서 알림을 띄울지: 사람이 봐야 하는 상태로 새로 들어왔을 때만 */
+/** 상태 표시줄 아이콘: 승인 대기는 경고, 멈춤은 오류, 그 밖에는 에이전트 */
+export function statusIcon(c: Counts): 'warning' | 'error' | 'agent' {
+  if (c.waiting) return 'warning'
+  return c.stopped ? 'error' : 'agent'
+}
+
+/** 상태가 바뀌어서 알림을 띄울지: 사람이 봐야 하는 상태로 새로 들어왔을 때만.
+ *  stopped = 이번 완료가 실패·중단으로 끝났는지 (그러면 완료 대신 멈춤으로 알린다)
+ *  wasStopped = 바로 앞에도 멈춤이었는지 (완료로 먼저 알려진 줄에 실패 판정이 뒤늦게 붙으면 그때 한 번 알린다) */
 export function notifyKind(
   prev: AgentState | undefined,
-  next: AgentState
-): 'waiting' | 'done' | null {
+  next: AgentState,
+  stopped = false,
+  wasStopped = false
+): 'waiting' | 'stopped' | 'done' | null {
   const needsYou = (s: AgentState | undefined) => s === 'blocked' || s === 'waiting'
   if (needsYou(next) && !needsYou(prev)) return 'waiting'
-  if (next === 'done' && prev !== undefined && prev !== 'done') return 'done'
+  if (next === 'done' && prev !== undefined && prev !== 'done') return stopped ? 'stopped' : 'done'
+  // 완료로 먼저 알려진 줄에 실패 판정이 뒤늦게 붙은 때 (판정 없는 완료 이벤트 뒤에 판정이 실린 이벤트가 따라오는 경우)
+  if (next === 'done' && prev === 'done' && stopped && !wasStopped) return 'stopped'
   return null
 }

@@ -58,10 +58,11 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
   const picture = bg ? art.idle : art[cat]
   const place = row.project && row.project !== workspace ? `${row.project} › ${workspace}` : workspace
   const tip = esc(`${title}\n${place} · ${label} · ${ago(row.since, now, lang)}\n${row.chat ? m.openWorkspace : m.openTerminal}`)
-  // 완료: ✓(확인함으로) · 완료·확인함: ×(목록에서 지우기)
+  // 완료·멈춤: ✓(확인함으로) · 완료·멈춤·확인함: ×(목록에서 지우기)
+  const finished = cat === 'done' || cat === 'stopped'
   const actions =
-    (cat === 'done' ? `<button class="ok" data-dismiss="${key}" type="button" title="${esc(m.markSeen)}">✓</button>` : '') +
-    (cat === 'done' || cat === 'idle' ? `<button class="rm" data-hide="${key}" type="button" title="${esc(m.remove)}">×</button>` : '')
+    (finished ? `<button class="ok" data-dismiss="${key}" type="button" title="${esc(m.markSeen)}">✓</button>` : '') +
+    (finished || cat === 'idle' ? `<button class="rm" data-hide="${key}" type="button" title="${esc(m.remove)}">×</button>` : '')
   const preview = cat === 'waiting' && row.preview?.length
     ? `<span class="pv">${row.preview.map((l) => `<span>${esc(cut(l, 80))}</span>`).join('')}</span>`
     : ''
