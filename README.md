@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.11.1-0891b2?style=flat-square" alt="Version 0.11.1" />
+  <img src="https://img.shields.io/badge/version-0.12.0-0891b2?style=flat-square" alt="Version 0.12.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -46,7 +46,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 
 <p align="center">
   <img src="assets/screenshot-dark.png" alt="The panel in the dark theme" width="440" />
-  <img src="assets/screenshot-settings.png" alt="Settings: your own character and the order of the groups" width="440" />
+  <img src="assets/screenshot-settings.png" alt="Settings: your own character, its size and the order of the groups" width="440" />
 </p>
 
 ## Features
@@ -59,11 +59,13 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - Click a chip to jump to its terminal. Opening a done chip, or pressing `✓`, moves it to `Seen`. `Mark all done as seen` does it for all of them.
   - Hover a done or seen chip to show `×`, which removes it from the list. It comes back if that session starts working again.
   - When the agent has answered but a background shell (a dev server, say) is still running, Claude Code keeps reporting "working". For terminals working longer than a minute, the plugin reads the bottom lines once a minute; if there is a shell marker like `1 shell` and no busy marker ("esc to interrupt"), the chip turns grey and reads `Background shell`. This is a guess from screen text: if Claude Code changes its wording, the chip simply stays "working".
+  - After you approve, Orca keeps reporting "needs approval" until the approved command finishes, which can take a while. While a terminal waits for approval, the plugin re-reads its bottom lines every 3 seconds (every 10 seconds once it has lasted over 2 minutes); once the approval prompt it saw is gone and a busy marker ("esc to interrupt") shows, the chip turns to `Working`. If the prompt comes back or the busy marker disappears, so does the approval chip (a prompt that comes back within 10 seconds of your approval does not notify again). This too is a guess from screen text: when it cannot tell, the chip stays on approval until Orca updates it.
   - Titles follow the session title Orca gives plugins (the Claude Code conversation name) and update within 20 seconds. A tab you renamed by hand is not visible to plugins, so it is not followed. While the tab still shows the default `Claude Code` (for example when Claude Code does not summarize the topic), the title from Orca's session history (the conversation name or the start of the first message) is used instead.
   - Agents running in Orca's chat pane are marked `chat`. They have no terminal, so clicking opens their workspace.
   - Colors follow your Orca theme (light or dark).
 - **Dam**: raises a hand when approval is needed, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
-- **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ✓, •, z) still shows the state. PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
+- **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
+- **Character size**: in the same **⚙ Settings**, choose Normal, Large or Extra large for the character on each chip. Normal is the size it has always been; the chips grow a little with the larger sizes.
 - **Order**: in the same **⚙ Settings**, move Approval, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back.
 - **Notifications**: a desktop notification when an agent starts waiting for approval. Done notifications are off by default.
 - **Report a problem**: the bug button next to ⚙ at the bottom of the panel opens a new GitHub issue with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
@@ -96,7 +98,7 @@ Orca Settings → Plugins → Looknme Dam
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen and removed sessions, the language, your character pictures and your order.
+- Saved, in the plugin's own storage on this computer: seen and removed sessions, the language, your character pictures, the character size and your order.
 - The report button only opens a prefilled GitHub issue page in your browser. Nothing leaves your computer until you submit it yourself.
 
 <a id="install"></a>
@@ -112,10 +114,10 @@ Orca Settings → Plugins → Looknme Dam
 | `agent:read` | Receive agent status changes |
 | `workspace:read` | Read workspace names and the agents in them |
 | `workspace:write` | Jump to a terminal (or workspace) when you click a chip; open the sidebar |
-| `terminal:read` | Read the last few lines of a terminal waiting for approval, and the bottom lines of long-running ones (shown only, never stored) |
+| `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval and done notifications |
-| `storage:own` | Remember seen/removed sessions, the language, your own character pictures and your order (plugin-private storage) |
+| `storage:own` | Remember seen/removed sessions, the language, your own character pictures, the character size and your order (plugin-private storage) |
 | `settings:own` | Keep-days and notification settings |
 
 It does not ask to type into terminals, run agents or read your files.

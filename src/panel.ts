@@ -4,7 +4,7 @@
 import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { esc, listHtml, tabsHtml } from './chips'
-import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, settingsHtml, SLOTS, type CustomArt, type Slot } from './custom'
+import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, type CustomArt, type Size, type Slot } from './custom'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf } from './report'
 import { countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -45,12 +45,13 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
   border:1.5px solid var(--chip-border); box-shadow:var(--shadow); cursor:pointer; outline:none; }
 .chip:hover { background:var(--chip-hover); } .chip { transition:transform .08s, opacity .12s; } .chip:active { transform:scale(.98); }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
-.art { flex:none; width:28px; height:28px; align-self:flex-start; margin-top:2px; } .art svg { width:100%; height:100%; display:block; }
+/* 캐릭터 크기는 ⚙ 에서 고른다 (--art, 내 그림의 상태 표시는 --badge·--badge-font). 기본은 28px */
+.art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:2px; } .art svg { width:100%; height:100%; display:block; }
 /* 내 캐릭터: 동그랗게 자른 그림 + 오른쪽 아래 상태 표시 (그림만으로는 상태를 모르니) */
 .art img, .pic img { width:100%; height:100%; display:block; border-radius:50%; object-fit:cover; }
 .art.badge { position:relative; }
-.art.badge::after { position:absolute; right:-3px; bottom:-3px; width:12px; height:12px; border-radius:50%; color:#fff; text-align:center;
-  font:700 8px/12px -apple-system, sans-serif; box-shadow:0 0 0 1.5px var(--chip); content:''; }
+.art.badge::after { position:absolute; right:-3px; bottom:-3px; width:var(--badge, 12px); height:var(--badge, 12px); border-radius:50%; color:#fff; text-align:center;
+  font:700 var(--badge-font, 8px)/var(--badge, 12px) -apple-system, sans-serif; box-shadow:0 0 0 1.5px var(--chip); content:''; }
 .st-waiting .art.badge::after { content:'!'; background:var(--wait); }
 .st-done .art.badge::after { content:'✓'; background:var(--done); }
 .st-working .art.badge::after { content:'•'; background:var(--work-fg); }
@@ -77,6 +78,10 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .ord li span { flex:1; font-size:12px; }
 .ord li i { width:7px; height:7px; border-radius:50%; }
 .ord button { font-size:13px !important; width:22px; padding:1px 0 !important; }
+/* 캐릭터 크기: 나란히 붙은 버튼 셋, 고른 것만 밝게 */
+.sizes { display:flex; gap:2px; margin-top:6px; padding:2px; border-radius:9px; background:var(--tab-hover); }
+#set .sizes button { flex:1; padding:4px 6px; border-radius:7px; font-size:11px; color:var(--chip-fg); }
+#set .sizes button[aria-pressed="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); font-weight:600; }
 #foot #setBtn, #foot #reportBtn { padding:0 8px; } #foot #setBtn svg, #foot #reportBtn svg { display:block; }
 #foot #reportBtn { margin-right:auto; }
 #foot #setBtn[aria-expanded="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); }
@@ -141,6 +146,16 @@ let art: Art = DAM
 let setOpen = false
 /** 분류 순서 (사용자가 ⚙ 에서 바꿈) */
 let order: Kind[] = [...DEFAULT_ORDER]
+/** 칩의 캐릭터 크기 (사용자가 ⚙ 에서 고름). 저장소를 읽기 전에도 지난번 크기로 그리도록 localStorage 에도 둔다 */
+const SIZE_LOCAL_KEY = 'looknmedam.size'
+let size: Size = 'normal'
+try {
+  size = parseSize(localStorage.getItem(SIZE_LOCAL_KEY))
+} catch {}
+const applySize = () => {
+  for (const [name, value] of Object.entries(sizeVars(size))) document.documentElement.style.setProperty(name, value)
+}
+applySize()
 let counts: Counts = EMPTY
 let loaded = false
 let rev = -1
@@ -176,7 +191,9 @@ function render(): void {
           ? `[data-up="${CSS.escape(active.dataset.up)}"]`
           : active?.dataset.down !== undefined
             ? `[data-down="${CSS.escape(active.dataset.down)}"]`
-            : active?.id ? `#${CSS.escape(active.id)}` : null
+            : active?.dataset.size !== undefined
+              ? `[data-size="${CSS.escape(active.dataset.size)}"]`
+              : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
   setHtml($('tabs'), tabsHtml(counts, filter, lang, order))
   if (loaded) setHtml($('list'), listHtml(sortRows(rows, order), counts, filter, Date.now(), art, lang))
@@ -248,7 +265,7 @@ function renderChar(): void {
   box.classList.toggle('open', setOpen)
   $('setBtn').setAttribute('aria-expanded', String(setOpen))
   if (!setOpen) return
-  const html = settingsHtml(custom, order, lang)
+  const html = settingsHtml(custom, order, size, lang)
   if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
   box.innerHTML = html
   charShown = html
@@ -272,6 +289,32 @@ async function saveOrder(next: Kind[]): Promise<void> {
   order = next
   render()
   await orca.storage.set(ORDER_KEY, next).catch(() => {})
+}
+
+// ── 캐릭터 크기 ──────────────────────────────────────────────
+function useSize(v: unknown): void {
+  size = parseSize(v)
+  applySize()
+  try {
+    localStorage.setItem(SIZE_LOCAL_KEY, size)
+  } catch {}
+  render()
+}
+
+async function loadSize(): Promise<void> {
+  let saved: unknown
+  try {
+    saved = await orca.storage.get(SIZE_KEY)
+  } catch {
+    return // 저장소를 못 읽으면 지금 크기를 그대로 둔다 (보통으로 되돌리지 않는다)
+  }
+  useSize(saved)
+}
+
+/** 크기를 바꾸고 저장한다. 화면은 먼저 바꾼다 */
+async function saveSize(next: Size): Promise<void> {
+  useSize(next)
+  await orca.storage.set(SIZE_KEY, next).catch(() => {})
 }
 
 function useCustom(v: unknown): void {
@@ -312,7 +355,7 @@ async function resetDam(): Promise<void> {
   await loadCustom()
 }
 
-const SIZE = 128
+const SIZE = PICTURE_PX
 /** 올린 그림을 128px 정사각형 PNG(크면 JPEG) data URL 로 줄인다. SVG 도 여기서 그림으로 바뀐다 */
 function shrink(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -417,6 +460,11 @@ function charClick(t: HTMLElement): boolean {
     document.querySelector<HTMLElement>('#set [data-up]:not([disabled]), #set [data-down]')?.focus()
     return true
   }
+  const sized = t.closest<HTMLElement>('[data-size]')
+  if (sized) {
+    void saveSize(parseSize(sized.dataset.size))
+    return true
+  }
   if (t.id === 'setClose') {
     closeChar(true)
     return true
@@ -503,9 +551,11 @@ void load('sessions.get')
 void loadCustom()
 // 다른 패널·창에서 바꾼 캐릭터도 따라간다
 void loadOrder()
+void loadSize()
 orca.storage.onDidChange(({ key }) => {
   if (isCharacterKey(key)) void loadCustom()
   if (key === ORDER_KEY) void loadOrder()
+  if (key === SIZE_KEY) void loadSize()
 })
 // "몇 분 전" 글자만 30초마다 다시 그린다
 setInterval(() => { if (loaded) render() }, 30_000)

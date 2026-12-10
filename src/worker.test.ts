@@ -1,7 +1,7 @@
 // src/worker.ts 의 activate(orca) 를 가짜 Orca 위에서 돌린다.
 import { assert, hostError, mockHost, mountWorker, test, type MockHost } from 'orca/testing'
 import * as main from './worker'
-import { projectOf } from './worker'
+import { PREVIEW_LINES, projectOf, TIMING, WAIT_LINES } from './worker'
 
 test('프로젝트 이름: Orca 가 준 project 만 쓰고, 없으면 비워 둔다', () => {
   assert.equal(projectOf({ project: ' gbike-core-api-server ' }), 'gbike-core-api-server')
@@ -486,6 +486,339 @@ test('서브에이전트가 승인을 기다리면 승인 필요로 보이고, �
   await worker.deactivate()
 })
 
+// ── issue #4: 허용을 눌렀는데 승인 필요로 남는다 ──
+// Orca 는 승인 창에서 허용을 눌러도, 허용한 도구가 끝날 때까지 상태를 waiting 으로 둔다.
+// 아래 화면은 실제 Claude Code 에서 딴 줄이다 (승인 창 / 허용 뒤 도구 실행 중 / 쉬는 중)
+const ASK_SCREEN = [
+  ' Bash command', ' git push origin main', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No',
+  ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'
+]
+const RUN_SCREEN = ['⏺ Pushing · 11s', '  ⎿  $ git push origin main (3s)', '✢ Ideating… (8s · ↓ 409 tokens)', '────', '❯', '────', '  ⏸ manual mode on · esc to interrupt']
+const IDLE_SCREEN = ['⏺ 끝났습니다', '────', '❯', '────', '  ⏸ manual mode on']
+const PANE = { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p1', terminalId: 't1' }
+const PANE2 = { ...PANE, paneKey: 'p2', terminalId: 't2' }
+type ReadParams = { terminalId: string; maxLines?: number }
+
+const REAL_TIMING = { ...TIMING }
+const live: Mounted[] = []
+/** 워커를 띄우고, 테스트가 끝나면(실패해도) 멈추도록 적어 둔다 */
+async function mount(h: MockHost) {
+  const worker = await mountWorker(main, { host: h })
+  live.push(worker)
+  return worker
+}
+/** 실제 간격(3초마다 읽기 등)을 줄여 놓고 돌리는 테스트. 끝나면(실패해도) 워커를 멈추고 간격을 되돌린다 */
+function quick(name: string, fn: () => Promise<void>, over: Partial<typeof TIMING> = {}) {
+  test(name, async () => {
+    Object.assign(TIMING, { waitCheck: 150, waitSlowAfter: 60_000, waitSlow: 150, renotifyAfter: 0 }, over)
+    try {
+      await fn()
+    } finally {
+      for (const worker of live.splice(0)) {
+        try {
+          await worker.deactivate()
+        } catch {
+          // 이미 멈춘 워커
+        }
+      }
+      Object.assign(TIMING, REAL_TIMING)
+    }
+  })
+}
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** 조건이 맞을 때까지(최대 5초) 기다린다 */
+const until = async (ok: () => boolean, ms = 5000) => {
+  const end = Date.now() + ms
+  while (!ok() && Date.now() < end) await pause(20)
+}
+
+/** 화면을 바꿔 가며 보는 가짜 Orca: t1·t2 는 처음에 작업 중. read 를 주면 화면 읽기를 그 함수가 대신한다 */
+function waitHost(read?: (p: ReadParams, screen: string[]) => unknown) {
+  const s = {
+    screen: ASK_SCREEN,
+    agents: [agent('t1', 'working', '배포'), agent('t2', 'working', '빌드')],
+    /** 화면을 읽은 시각: 승인 대기 화면 다시 보기 / 미리보기 */
+    reads: { wait: [] as number[], preview: [] as number[] }
+  }
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? s.agents : [] }),
+      'terminal.read': (p: ReadParams) => {
+        ;(p.maxLines === WAIT_LINES ? s.reads.wait : s.reads.preview).push(Date.now())
+        return read ? read(p, s.screen) : { lines: s.screen, truncated: false }
+      }
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: KO
+  })
+  return { h, s }
+}
+type Mounted = Awaited<ReturnType<typeof mountWorker>>
+const waitReads = (h: MockHost) => paramsOf(h, 'terminal.read').filter((p) => p.maxLines === WAIT_LINES).length
+const alerts = (h: MockHost) => paramsOf(h, 'notifications.show').length
+/** 그 줄이 그 상태가 될 때까지(최대 8초) 기다렸다가 그 줄을 돌려준다 */
+async function untilState(worker: Mounted, state: string, key = 't1') {
+  const end = Date.now() + 8000
+  for (;;) {
+    const row = (await worker.request('sessions.get')).rows.find((r) => r.key === key)
+    if (row?.state === state || Date.now() > end) return row
+    await pause(50)
+  }
+}
+/** t1 이 승인 대기가 되고, 워커가 그 승인 창을 본 상태까지 만든다. 승인 대기가 된 시각을 돌려준다 */
+async function askOn(worker: Mounted, s: ReturnType<typeof waitHost>['s'], state: 'waiting' | 'blocked' = 'waiting') {
+  await worker.request('sessions.get')
+  const asked = Date.now()
+  const before = s.reads.wait.length
+  await worker.emit('agent.status.changed', { ...PANE, state, receivedAt: asked })
+  s.agents = [agent('t1', state, '배포', asked), s.agents[1]] // Orca 목록도 승인 대기
+  await until(() => s.reads.wait.length > before) // 화면을 한 번 다시 읽을 때까지 (승인 창이 떠 있으면 그것을 본다)
+  await pause(50) // 읽은 결과가 반영되게
+  return asked
+}
+
+quick('허용을 눌러 승인 창이 사라지고 일하는 표시가 보이면, Orca 가 아직 승인 대기여도 작업 중으로 바꾼다 (issue #4)', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  await askOn(worker, s)
+  await wait() // 미리보기(0.7초 뒤 읽기)가 붙는다
+  let row = await untilState(worker, 'waiting')
+  assert.equal(row?.state, 'waiting')
+  assert.deepEqual(row?.preview, ['Bash command', 'git push origin main', 'Do you want to proceed?'])
+  // 허용: 승인 창이 사라지고 도구가 돈다. Orca 는 이벤트를 보내지 않는다
+  s.screen = RUN_SCREEN
+  const approved = Date.now()
+  row = await untilState(worker, 'working')
+  assert.equal(row?.state, 'working')
+  assert.ok((row?.since ?? 0) >= approved, '작업 중이 된 시각은 알아챈 때')
+  assert.equal(row?.preview, undefined)
+  // 다시 읽은 목록이 아직 그 승인 대기를 줘도 되돌리지 않는다
+  let snap = await worker.request('sessions.refresh')
+  assert.equal(snap.rows.find((r) => r.key === 't1')?.state, 'working')
+  assert.equal(snap.counts.waiting, 0)
+  // 도구가 끝나 Orca 가 작업 중을 알린다: 그대로이고, 그 뒤로는 화면을 더 읽지 않는다
+  const since = row?.since
+  await worker.emit('agent.status.changed', { ...PANE, state: 'working', receivedAt: Date.now() })
+  s.agents = [agent('t1', 'working', '배포', Date.now()), s.agents[1]]
+  snap = await worker.request('sessions.get')
+  assert.deepEqual([snap.rows.find((r) => r.key === 't1')?.state, snap.rows.find((r) => r.key === 't1')?.since], ['working', since])
+  await pause(300) // 돌고 있던 읽기가 끝나게
+  const reads = waitReads(h)
+  await pause(600)
+  assert.equal(waitReads(h), reads)
+  await wait()
+  assert.equal(alerts(h), 1) // 승인 필요 알림은 처음 한 번
+  assert.deepEqual(worker.refusals, [])
+})
+
+quick('작업 중으로 바꾼 뒤 승인 창이 다시 뜨거나 Orca 목록이 새 승인 대기를 주면 승인 필요로 되돌린다', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  await askOn(worker, s, 'blocked')
+  s.screen = RUN_SCREEN
+  let row = await untilState(worker, 'working')
+  assert.equal(row?.state, 'working')
+  // 같은 턴의 다음 도구가 또 승인을 묻는다 (Orca 는 계속 승인 대기라 새 이벤트가 없다)
+  s.screen = ASK_SCREEN
+  row = await untilState(worker, 'blocked')
+  assert.equal(row?.state, 'blocked') // 처음에 받은 상태(blocked)로 되돌린다
+  await wait()
+  assert.equal(alerts(h), 2) // 한참 뒤에 다시 뜬 승인은 다시 알린다 (여기서는 간격 0)
+  row = await untilState(worker, 'blocked')
+  assert.deepEqual(row?.preview, ['Bash command', 'git push origin main', 'Do you want to proceed?'])
+  // 또 허용 → 작업 중
+  s.screen = RUN_SCREEN
+  row = await untilState(worker, 'working')
+  assert.equal(row?.state, 'working')
+  // 목록이 그 뒤에 시작된 새 승인 대기를 준다 → Orca 를 따른다 (화면은 아직 승인 창을 그리기 전)
+  s.agents = [agent('t1', 'waiting', '배포', Date.now() + 500), s.agents[1]]
+  const snap = await worker.request('sessions.refresh')
+  assert.equal(snap.rows.find((r) => r.key === 't1')?.state, 'waiting')
+  // 새 대기에서는 승인 창을 아직 못 봤으므로, 일하는 표시만으로는 바꾸지 않는다
+  await pause(800)
+  row = await untilState(worker, 'waiting')
+  assert.equal(row?.state, 'waiting')
+  assert.deepEqual(worker.refusals, [])
+})
+
+quick('방금 허용한 직후에 승인 창이 또 뜨면 승인 필요로 되돌리되 알림은 다시 띄우지 않는다', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  await askOn(worker, s)
+  s.screen = RUN_SCREEN
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  s.screen = ASK_SCREEN // 연달아 묻는 다음 승인
+  assert.equal((await untilState(worker, 'waiting'))?.state, 'waiting')
+  await wait()
+  assert.equal(alerts(h), 1)
+}, { renotifyAfter: 60_000 })
+
+quick('작업 중으로 바꾼 줄에 Orca 가 같은 승인 대기를 다시 알려도 그대로 두고, 화면에 승인 창이 다시 떴을 때만 되돌린다', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  await askOn(worker, s)
+  s.screen = RUN_SCREEN
+  const flipped = await untilState(worker, 'working')
+  assert.equal(flipped?.state, 'working')
+  await pause(1300) // 느린 간격으로 넘어갈 때까지 (이 테스트에서는 1초 뒤부터 60초마다)
+  // 허용한 도구가 도는 동안에도 Orca 는 훅이 올 때마다 승인 대기를 그대로 다시 보낸다
+  for (let i = 0; i < 3; i++) {
+    await worker.emit('agent.status.changed', { ...PANE, state: 'waiting', receivedAt: Date.now() })
+    await pause(150)
+  }
+  let row = await untilState(worker, 'working')
+  assert.deepEqual([row?.state, row?.since], ['working', flipped?.since])
+  await wait()
+  assert.equal(alerts(h), 1)
+  // 승인 창이 다시 떴지만 느린 간격이라 아직 읽지 않았다
+  s.screen = ASK_SCREEN
+  await pause(500)
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  // Orca 가 승인 대기를 다시 알리면 바로 화면을 봐서 되돌린다
+  await worker.emit('agent.status.changed', { ...PANE, state: 'waiting', receivedAt: Date.now() })
+  row = await untilState(worker, 'waiting')
+  assert.equal(row?.state, 'waiting')
+  await wait()
+  assert.equal(alerts(h), 2)
+  assert.deepEqual(worker.refusals, [])
+}, { waitSlowAfter: 1000, waitSlow: 60_000 })
+
+quick('작업 중으로 바꾼 뒤 일하는 표시도 승인 창도 안 보이면, 알림 없이 Orca 가 알려 준 승인 대기로 되돌린다', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  const asked = await askOn(worker, s)
+  s.screen = RUN_SCREEN
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  // 일하는 표시가 사라졌다 (모르는 모양의 창이 떴을 수도 있다). 한 번은 넘어가고 두 번째에 되돌린다
+  s.screen = IDLE_SCREEN
+  const row = await untilState(worker, 'waiting')
+  assert.deepEqual([row?.state, row?.since], ['waiting', asked]) // 같은 대기이므로 시각도 원래대로
+  await wait()
+  assert.equal(alerts(h), 1)
+  // 다시 일하는 표시가 보이면 작업 중으로 (승인 창은 이미 봤다)
+  s.screen = RUN_SCREEN
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  assert.deepEqual(worker.refusals, [])
+})
+
+quick('작업 중으로 바꾼 줄에 Orca 가 승인 대기를 다시 알렸는데 일하는 표시가 안 보이면, 한 번만 보고 바로 승인 필요로 되돌린다', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  const asked = await askOn(worker, s)
+  s.screen = RUN_SCREEN
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  await pause(1300) // 느린 간격(여기서는 60초)으로 넘어가, 저절로는 다시 읽지 않는다
+  s.screen = IDLE_SCREEN
+  await pause(500)
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  const reads = s.reads.wait.length
+  await worker.emit('agent.status.changed', { ...PANE, state: 'waiting', receivedAt: Date.now() })
+  const row = await untilState(worker, 'waiting')
+  assert.deepEqual([row?.state, row?.since], ['waiting', asked])
+  assert.equal(s.reads.wait.length, reads + 1) // 읽기 한 번으로 되돌렸다
+  await wait()
+  assert.equal(alerts(h), 1)
+}, { waitSlowAfter: 1000, waitSlow: 60_000 })
+
+quick('일하는 표시가 안 보여 한 번 더 확인할 때는 느린 간격을 기다리지 않는다', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  await askOn(worker, s)
+  s.screen = RUN_SCREEN
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  await pause(1000) // 느린 간격(여기서는 2.5초마다)으로 넘어간다
+  s.screen = IDLE_SCREEN
+  const from = Date.now()
+  assert.equal((await untilState(worker, 'waiting'))?.state, 'waiting')
+  const after = s.reads.wait.filter((at) => at >= from)
+  assert.ok(after.length >= 2 && after[1] - after[0] < 1200, '두 번째 읽기는 2.5초를 기다리지 않는다')
+  assert.equal(alerts(h), 1)
+}, { waitSlowAfter: 800, waitSlow: 2500 })
+
+quick('승인 창을 본 적이 없는 승인 대기는 일하는 표시가 보여도 승인 필요로 두고, 워커가 멈추면 읽기도 멈춘다', async () => {
+  // 승인을 터미널이 아닌 곳(Orca 화면 등)에서 받는 대기: 터미널에는 일하는 표시만 보인다
+  const { h, s } = waitHost()
+  s.screen = RUN_SCREEN
+  const worker = await mount(h)
+  await askOn(worker, s)
+  await until(() => s.reads.wait.length >= 2)
+  const row = await untilState(worker, 'waiting')
+  assert.equal(row?.state, 'waiting')
+  assert.ok(waitReads(h) >= 2, '승인 대기 동안에는 화면을 다시 읽는다')
+  await worker.deactivate()
+  const reads = waitReads(h)
+  await pause(500)
+  assert.equal(waitReads(h), reads)
+})
+
+quick('옛 화면을 늦게 읽어 온 결과는 버린다 (작업 중으로 바꾼 뒤 도착한 승인 창 화면)', async () => {
+  // 미리보기 읽기는 승인 창을 찍어 둔 채 0.6초 늦게 돌아오고, 다시 보기는 지금 화면을 바로 준다
+  const { h, s } = waitHost(async (p, screen) => {
+    if (p.maxLines !== PREVIEW_LINES) return { lines: screen, truncated: false }
+    await pause(600)
+    return { lines: ASK_SCREEN, truncated: false }
+  })
+  const worker = await mount(h)
+  await askOn(worker, s) // 다시 보기가 승인 창을 봤다
+  await until(() => s.reads.preview.length >= 1) // 미리보기 읽기가 시작됐고, 0.6초 뒤에야 돌아온다
+  s.screen = RUN_SCREEN
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  await pause(900) // 늦은 미리보기 읽기가 돌아온다
+  assert.equal((await untilState(worker, 'working'))?.state, 'working')
+  await wait()
+  assert.equal(alerts(h), 1)
+})
+
+quick('화면 다시 보기: 한도에 걸리면 그 바퀴를 멈추고 쉬었다 돌며, 못 읽는 터미널이 있어도 나머지는 본다', async () => {
+  let mode: 'ok' | 'limited' | 't1-closed' = 'ok'
+  let limited = 0
+  const { h, s } = waitHost((p, screen) => {
+    if (p.maxLines === WAIT_LINES && mode === 'limited') {
+      limited += 1
+      throw hostError('rate_limited', '요청이 너무 많습니다', 3000)
+    }
+    if (p.maxLines === WAIT_LINES && mode === 't1-closed' && p.terminalId === 't1') throw hostError('not_found', '터미널이 없습니다')
+    return { lines: screen, truncated: false }
+  })
+  const worker = await mount(h)
+  await worker.request('sessions.get')
+  // 두 터미널이 함께 승인 대기
+  const asked = Date.now()
+  await worker.emit('agent.status.changed', { ...PANE, state: 'waiting', receivedAt: asked })
+  await worker.emit('agent.status.changed', { ...PANE2, state: 'waiting', receivedAt: asked })
+  s.agents = [agent('t1', 'waiting', '배포', asked), agent('t2', 'waiting', '빌드', asked)]
+  await wait() // 둘 다 승인 창을 봤고, 미리보기 읽기도 끝났다 (미리보기 읽기도 화면을 보므로 끝난 뒤에 화면을 바꾼다)
+  await pause(400)
+  // 둘 다 허용했지만 Orca 가 호출을 거절한다: 첫 터미널에서 멈추고(두 번째는 부르지 않음) 3초 쉰다
+  s.screen = RUN_SCREEN
+  mode = 'limited'
+  await pause(900)
+  assert.equal(limited, 1)
+  assert.equal((await untilState(worker, 'waiting', 't1'))?.state, 'waiting')
+  // t1 은 닫혀서 못 읽고 t2 는 읽힌다 → t2 만 작업 중
+  mode = 't1-closed'
+  assert.equal((await untilState(worker, 'working', 't2'))?.state, 'working')
+  assert.equal((await untilState(worker, 'waiting', 't1'))?.state, 'waiting')
+  // 다시 읽히면 t1 도 따라온다
+  mode = 'ok'
+  assert.equal((await untilState(worker, 'working', 't1'))?.state, 'working')
+  assert.deepEqual(worker.refusals, [])
+})
+
+quick('오래 이어진 승인 대기는 화면을 드물게 읽는다', async () => {
+  const { h, s } = waitHost()
+  const worker = await mount(h)
+  await askOn(worker, s)
+  await until(() => s.reads.wait.length >= 2) // 처음에는 짧은 간격으로 읽는다
+  assert.ok(waitReads(h) >= 2)
+  await pause(1300) // 1.2초가 지나면 느린 간격(여기서는 60초)으로 바뀐다
+  const reads = waitReads(h)
+  await pause(700)
+  assert.equal(waitReads(h), reads)
+  assert.equal((await untilState(worker, 'waiting'))?.state, 'waiting')
+}, { waitCheck: 100, waitSlowAfter: 1200, waitSlow: 60_000 })
+
 test('워크스페이스 변경 이벤트가 몰려도 다시 읽기는 한 번, 저장은 바뀔 때만', async () => {
   const h = host([agent('t1', 'working', 'a')])
   const worker = await mountWorker(main, { host: h })
@@ -605,9 +938,10 @@ test('채팅 창 에이전트는 세션 기록의 제목으로, 승인 대기 �
   assert.equal(chat?.title, '룩앤미 플러그인 작업')
   assert.deepEqual(snap.rows.find((r) => r.key === 't9')?.preview, ['Do you want to proceed?'])
   assert.equal(snap.rows.find((r) => r.key === 't9')?.title, '배포 승인')
-  assert.equal(paramsOf(h, 'terminal.read').length, 1) // 같은 승인 대기는 한 번만 읽는다
+  const previewReads = () => paramsOf(h, 'terminal.read').filter((p) => p.maxLines === PREVIEW_LINES).length
+  assert.equal(previewReads(), 1) // 같은 승인 대기의 미리보기는 한 번만 읽는다
   await worker.request('sessions.refresh')
-  assert.equal(paramsOf(h, 'terminal.read').length, 1)
+  assert.equal(previewReads(), 1)
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
@@ -618,7 +952,9 @@ test('미리보기: 한도에 걸리면 기다렸다 다시 읽고, 질문이 �
     results: {
       'workspace.list': WS,
       'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'blocked', '승인', 5)] : [] }),
-      'terminal.read': () => {
+      'terminal.read': (p: { maxLines?: number }) => {
+        // 미리보기 읽기만 센다. 승인 대기 화면 다시 보기(3초마다)는 따로 돈다
+        if (p?.maxLines !== PREVIEW_LINES) return { lines: ['Do you want to proceed?', '❯ 1. Yes'], truncated: false }
         reads += 1
         if (reads === 1) throw hostError('rate_limited', '요청이 너무 많습니다', 100)
         if (reads === 2) return { lines: ['⏺ 도구 실행 중'], truncated: false } // 승인 창이 아직 안 그려짐

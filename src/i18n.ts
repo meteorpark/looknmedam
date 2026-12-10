@@ -57,6 +57,7 @@ type Messages = {
   resetOrder: string
   charTitle: string
   charHint: string
+  charSizeHint: string
   charAll: string
   choose: string
   clear: string
@@ -64,6 +65,8 @@ type Messages = {
   close: string
   charError: string
   charSaveError: string
+  sizeTitle: string
+  size: { normal: string; large: string; xlarge: string }
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
@@ -111,13 +114,16 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetOrder: 'Default order',
     charTitle: 'My character',
     charHint: 'Use your own picture instead of Dam: one for every state, or a different one per state. Pictures stay on this computer.',
+    charSizeHint: 'A square picture of 128×128 px or larger works best. It is cropped to a centered square and shown as a circle, so keep the face in the middle.',
     charAll: 'Every state',
     choose: 'Choose picture',
     clear: 'Remove',
     resetDam: 'Back to Dam',
     close: 'Close',
     charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
-    charSaveError: 'Could not save the picture. Try a smaller one.'
+    charSaveError: 'Could not save the picture. Try a smaller one.',
+    sizeTitle: 'Character size',
+    size: { normal: 'Normal', large: 'Large', xlarge: 'Extra large' }
   },
   ko: {
     tab: { all: '전체', waiting: '승인', done: '완료', working: '작업', idle: '확인함' },
@@ -161,13 +167,16 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetOrder: '기본 순서로',
     charTitle: '내 캐릭터',
     charHint: '담이 대신 내 그림을 써요. 한 장으로 모든 상태에 쓰거나, 상태마다 따로 넣을 수 있어요. 그림은 이 컴퓨터에만 저장돼요.',
+    charSizeHint: '정사각형 그림, 128×128px 이상을 권해요. 가운데를 정사각형으로 잘라 동그랗게 보여 주니 얼굴이 가운데 오게 해 주세요.',
     charAll: '모든 상태',
     choose: '그림 고르기',
     clear: '빼기',
     resetDam: '담이로 되돌리기',
     close: '닫기',
     charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
-    charSaveError: '그림을 저장하지 못했어요. 더 작은 그림으로 해 보세요.'
+    charSaveError: '그림을 저장하지 못했어요. 더 작은 그림으로 해 보세요.',
+    sizeTitle: '캐릭터 크기',
+    size: { normal: '보통', large: '크게', xlarge: '아주 크게' }
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', done: '已完成', working: '进行中', idle: '已查看' },
@@ -211,13 +220,16 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetOrder: '恢复默认顺序',
     charTitle: '我的角色',
     charHint: '用你自己的图片代替 Dam：一张图用于所有状态，或每个状态各放一张。图片只保存在这台电脑上。',
+    charSizeHint: '建议使用 128×128px 以上的正方形图片。图片会从中间裁成正方形并显示为圆形，请把脸放在中间。',
     charAll: '所有状态',
     choose: '选择图片',
     clear: '移除',
     resetDam: '恢复为 Dam',
     close: '关闭',
     charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
-    charSaveError: '无法保存图片，请换一张小一些的。'
+    charSaveError: '无法保存图片，请换一张小一些的。',
+    sizeTitle: '角色大小',
+    size: { normal: '标准', large: '大', xlarge: '特大' }
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', done: '完了', working: '作業中', idle: '確認済み' },
@@ -261,13 +273,16 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetOrder: '既定の順番に戻す',
     charTitle: 'マイキャラクター',
     charHint: 'Dam の代わりに自分の画像を使います。1 枚をすべての状態に使うことも、状態ごとに別の画像を入れることもできます。画像はこのコンピューターにだけ保存されます。',
+    charSizeHint: '128×128px 以上の正方形の画像がおすすめです。中央を正方形に切り抜いて丸く表示するので、顔が中央に来るようにしてください。',
     charAll: 'すべての状態',
     choose: '画像を選ぶ',
     clear: '外す',
     resetDam: 'Dam に戻す',
     close: '閉じる',
     charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
-    charSaveError: '画像を保存できません。小さい画像で試してください。'
+    charSaveError: '画像を保存できません。小さい画像で試してください。',
+    sizeTitle: 'キャラクターの大きさ',
+    size: { normal: '標準', large: '大', xlarge: '特大' }
   }
 }
 

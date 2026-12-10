@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml } from './chips'
-import { artOf, coverCrop, orderSectionHtml, settingsHtml, isCharacterKey, isImageDataUrl, keyOf, MAX_IMAGE_CHARS, parseCustom } from './custom'
+import { artOf, coverCrop, orderSectionHtml, settingsHtml, isCharacterKey, isImageDataUrl, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX } from './custom'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
 
@@ -57,15 +57,42 @@ test('저장 키: 칸마다 따로', () => {
 })
 
 test('설정 칸: 다섯 칸, 넣은 칸만 빼기 버튼, 그림이 있으면 담이로 되돌리기', () => {
-  const empty = settingsHtml(null, DEFAULT_ORDER, 'ko')
+  const empty = settingsHtml(null, DEFAULT_ORDER, 'normal', 'ko')
   assert.equal((empty.match(/data-pick=/g) ?? []).length, 5)
   assert.ok(!empty.includes('data-clear') && !empty.includes('resetDam'))
   assert.match(empty, /모든 상태/)
-  const some = settingsHtml({ waiting: PNG }, DEFAULT_ORDER, 'en')
+  const some = settingsHtml({ waiting: PNG }, DEFAULT_ORDER, 'normal', 'en')
   assert.equal((some.match(/data-clear=/g) ?? []).length, 1)
   assert.match(some, /data-clear="waiting"/)
   assert.match(some, /id="resetDam"/)
   assert.match(some, /Back to Dam/)
+})
+
+test('캐릭터 크기: 저장 값 검사(모르는 값은 보통), 크기별 CSS 변수', () => {
+  assert.equal(SIZE_KEY, 'size')
+  for (const ok of ['normal', 'large', 'xlarge'] as const) assert.equal(parseSize(ok), ok)
+  for (const bad of [null, undefined, 'huge', 36, {}, ['large']]) assert.equal(parseSize(bad), 'normal')
+  assert.deepEqual(SIZE_PX, { normal: 28, large: 36, xlarge: 48 })
+  // 보통은 지금까지의 크기 그대로 (그림 28px, 상태 표시 12px·글자 8px)
+  assert.deepEqual(sizeVars('normal'), { '--art': '28px', '--badge': '12px', '--badge-font': '8px' })
+  // 내 그림의 상태 표시도 같은 비율로 커진다
+  assert.deepEqual(sizeVars('large'), { '--art': '36px', '--badge': '15px', '--badge-font': '10px' })
+  assert.deepEqual(sizeVars('xlarge'), { '--art': '48px', '--badge': '21px', '--badge-font': '14px' })
+})
+
+test('설정 칸 크기 부분: 세 단계 중 지금 크기만 눌린 상태로, 내 캐릭터와 순서 사이에', () => {
+  const ko = sizeSectionHtml('large', 'ko')
+  assert.match(ko, /<h4 id="sizeT">캐릭터 크기<\/h4>/)
+  assert.equal(ko.split('aria-labelledby="sizeT"').length - 1, 1) // 이름표는 section 에 한 번만
+  assert.match(ko, /data-size="normal" aria-pressed="false">보통</)
+  assert.match(ko, /data-size="large" aria-pressed="true">크게</)
+  assert.match(ko, /data-size="xlarge" aria-pressed="false">아주 크게</)
+  assert.match(sizeSectionHtml('normal', 'en'), /data-size="normal" aria-pressed="true">Normal<.*data-size="xlarge" aria-pressed="false">Extra large</)
+  assert.match(sizeSectionHtml('xlarge', 'zh'), /角色大小.*data-size="xlarge" aria-pressed="true">特大</)
+  assert.match(sizeSectionHtml('normal', 'ja'), /キャラクターの大きさ.*>標準<.*>大<.*>特大</)
+  const all = settingsHtml(null, DEFAULT_ORDER, 'xlarge', 'ko')
+  assert.ok(all.indexOf('id="charT"') < all.indexOf('id="sizeT"') && all.indexOf('id="sizeT"') < all.indexOf('id="orderT"'))
+  assert.match(all, /data-size="xlarge" aria-pressed="true"/)
 })
 
 test('가운데 정사각형 자르기', () => {
@@ -101,8 +128,18 @@ test('설정 칸 순서 부분: 맨 위 ↑·맨 아래 ↓ 는 못 누르고, �
   assert.match(html, /data-down="idle" aria-label="확인함 아래로" disabled/)
   assert.ok(!html.includes('resetOrder'))
   assert.match(orderSectionHtml(['done', 'waiting', 'working', 'idle'], 'en'), /id="resetOrder">Default order/)
-  const all = settingsHtml(null, DEFAULT_ORDER, 'ja')
+  const all = settingsHtml(null, DEFAULT_ORDER, 'normal', 'ja')
   assert.match(all, /id="setT">設定/)
   assert.match(all, /id="charT"/)
   assert.match(all, /id="orderT">順番/)
 })
+
+test('내 캐릭터 안내: 네 언어 모두 어떤 그림이 좋은지(정사각형, 저장 크기와 같은 128×128px 이상) 알려 준다', () => {
+  assert.equal(PICTURE_PX, 128)
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) {
+    const html = charSectionHtml(null, lang)
+    assert.ok(html.includes(PICTURE_PX + '×' + PICTURE_PX), lang)
+    assert.equal(html.split('<p>').length - 1, 2, lang) // 설명 한 줄 + 그림 크기 안내 한 줄
+  }
+})
+

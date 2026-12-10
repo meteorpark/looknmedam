@@ -138,19 +138,51 @@ export function hasQuestion(lines: readonly string[]): boolean {
   return lines.some((l) => QUESTION.test(l))
 }
 
+/** 터미널 한 줄에서 색·제어·방향 바꾸기 문자와 테두리를 지운다 (터미널 글자는 믿지 않는다). 들여쓰기는 남긴다 */
+function unstyle(raw: string): string {
+  return raw
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '') // 색 코드(CSI)
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g, '') // OSC
+    .replace(/[\u0000-\u001F\u007F-\u009F‎‏‪-‮⁦-⁩]/g, '') // 제어·방향 바꾸기 문자
+    .replace(/[│┃║╭╮╰╯┌┐└┘├┤─━═⎿▌▐]/g, ' ')
+}
+
+/** unstyle 에 더해 공백을 하나로 줄이고 양끝을 자른다 */
+function plain(raw: string): string {
+  return unstyle(raw).replace(/\s+/g, ' ').trim()
+}
+
+/** 승인 창이 떠 있을 때만 보이는 줄: 고른 선택지("❯ 1. Yes")와 안내 줄의 "esc to cancel" */
+const SELECTED = /^[❯›▸]\s*\d+[.)]\s/
+const CANCEL = /\besc to cancel\b/i
+/** 승인 창의 선택지는 거의 들여쓰지 않는다 (테두리가 있어도 4칸 안). 도구 출력은 5칸 넘게 들여쓴다 */
+const DIALOG_INDENT = 4
+
+/** 승인 대기 중인 터미널의 지금 화면을 본다.
+ *  'dialog' = 승인 창이 떠 있다, 'busy' = 승인 창은 없고 일하는 표시가 보인다(허용한 뒤 다시 일하는 중), null = 알 수 없다.
+ *  화면 아래 12줄만 본다 (위로 밀려 올라간 옛 화면에 속지 않게). 그 안에서도
+ *   - 선택지는 얕게 들여쓴 줄만, "esc to cancel" 은 맨 아래 3줄에서만 센다 (도구 출력에 찍힌 같은 글자는 세지 않는다)
+ *   - 일하는 표시는 맨 아래 5줄에서만 센다 (승인 창이 뜨면 그 자리를 승인 창이 차지한다) */
+export function waitScreen(lines: readonly string[]): 'dialog' | 'busy' | null {
+  const tail = lines
+    .map((raw) => {
+      const line = unstyle(raw).trimEnd()
+      return { text: line.replace(/\s+/g, ' ').trim(), indent: line.length - line.trimStart().length }
+    })
+    .filter((l) => l.text)
+    .slice(-12)
+  const dialog = tail.some((l, i) => (l.indent <= DIALOG_INDENT && SELECTED.test(l.text)) || (i >= tail.length - 3 && CANCEL.test(l.text)))
+  if (dialog) return 'dialog'
+  return tail.slice(-5).some((l) => BUSY.test(l.text)) ? 'busy' : null
+}
+
 /** 터미널 마지막 출력에서 미리보기 줄을 고른다.
  *  승인 창이면 "무엇을 하려는지 + 질문"(선택지·안내 줄은 뺌), 아니면 끝에서 max 줄.
  *  색·제어·방향 바꾸기 문자와 테두리를 지우고 줄마다 길이를 자른다 (터미널 글자는 믿지 않는다) */
 export function previewLines(lines: readonly string[], max = 4): string[] {
   const clean: string[] = []
   for (const raw of lines) {
-    const line = raw
-      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '') // 색 코드(CSI)
-      .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g, '') // OSC
-      .replace(/[\u0000-\u001F\u007F-\u009F‎‏‪-‮⁦-⁩]/g, '') // 제어·방향 바꾸기 문자
-      .replace(/[│┃║╭╮╰╯┌┐└┘├┤─━═⎿▌▐]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
+    const line = plain(raw)
     if (!line || /^[-=_.·•\s]+$/.test(line) || FOOTER.test(line)) continue
     clean.push(cut(line, LINE_MAX))
   }

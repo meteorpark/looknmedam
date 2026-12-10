@@ -16,6 +16,8 @@ export const isCharacterKey = (key: string): boolean => SLOTS.some((s) => keyOf(
 
 /** 저장소 값 하나 한도는 256KiB (칸 하나). 넉넉히 남기고 자른다 */
 export const MAX_IMAGE_CHARS = 200_000
+/** 올린 그림을 줄여 저장하는 한 변 길이(px). 가장 큰 캐릭터(48px)를 2배 화면에 그려도 남는다. 안내 문구의 권장 크기와 같다 */
+export const PICTURE_PX = 128
 const DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/
 
 export function isImageDataUrl(v: unknown): v is string {
@@ -51,6 +53,33 @@ export function coverCrop(w: number, h: number): { sx: number; sy: number; size:
   return { sx: Math.round((w - size) / 2), sy: Math.round((h - size) / 2), size }
 }
 
+/** 칩의 캐릭터 크기. 보통은 예전부터 쓰던 크기 그대로다 */
+export const SIZES = ['normal', 'large', 'xlarge'] as const
+export type Size = (typeof SIZES)[number]
+export const SIZE_KEY = 'size'
+export const SIZE_PX: Record<Size, number> = { normal: 28, large: 36, xlarge: 48 }
+
+/** 저장소 값 검사. 모르는 값은 보통 */
+export function parseSize(v: unknown): Size {
+  return SIZES.find((s) => s === v) ?? 'normal'
+}
+
+/** 크기에 맞춘 CSS(Cascading Style Sheets) 변수. 내 그림의 상태 표시(badge)도 같은 비율(그림 28px 에 표시 12px·글자 8px)로 키운다 */
+export function sizeVars(size: Size): Record<'--art' | '--badge' | '--badge-font', string> {
+  const px = SIZE_PX[size]
+  return { '--art': `${px}px`, '--badge': `${Math.round((px * 12) / 28)}px`, '--badge-font': `${Math.round((px * 8) / 28)}px` }
+}
+
+/** 설정 칸의 '캐릭터 크기' 부분: 세 단계 중 하나를 고른다 (지금 크기만 눌린 상태) */
+export function sizeSectionHtml(size: Size, lang: Lang): string {
+  const m = t(lang)
+  const buttons = SIZES.map((s) => `<button type="button" data-size="${s}" aria-pressed="${s === size}">${esc(m.size[s])}</button>`).join('')
+  return (
+    `<section aria-labelledby="sizeT"><h4 id="sizeT">${esc(m.sizeTitle)}</h4>` +
+    `<div class="sizes">${buttons}</div></section>`
+  )
+}
+
 /** 설정 칸의 '내 캐릭터' 부분. 칸마다 지금 보이는 그림, 고르기, 넣은 그림이면 빼기 */
 export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
   const m = t(lang)
@@ -69,7 +98,7 @@ export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
   }).join('')
   return (
     `<section aria-labelledby="charT"><h4 id="charT">${esc(m.charTitle)}</h4>` +
-    `<p>${esc(m.charHint)}</p><div class="slots">${slots}</div>` +
+    `<p>${esc(m.charHint)}</p><p>${esc(m.charSizeHint)}</p><div class="slots">${slots}</div>` +
     `<div id="charErr" role="alert"></div>` +
     (custom ? `<div class="sec-foot"><button type="button" id="resetDam">${esc(m.resetDam)}</button></div>` : '') +
     `</section>`
@@ -95,12 +124,13 @@ export function orderSectionHtml(order: readonly Kind[], lang: Lang): string {
   )
 }
 
-/** ⚙ 설정 칸 전체: 제목·닫기 + 내 캐릭터 + 순서 */
-export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], lang: Lang): string {
+/** ⚙ 설정 칸 전체: 제목·닫기 + 내 캐릭터 + 캐릭터 크기 + 순서 */
+export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, lang: Lang): string {
   const m = t(lang)
   return (
     `<div class="set-head"><b id="setT">${esc(m.settings)}</b><button type="button" id="setClose" aria-label="${esc(m.close)}">×</button></div>` +
     charSectionHtml(custom, lang) +
+    sizeSectionHtml(size, lang) +
     orderSectionHtml(order, lang)
   )
 }

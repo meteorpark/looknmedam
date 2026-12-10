@@ -50,13 +50,13 @@ const SHOTS = [
   { file: 'screenshot-light.png', lang: 'en', theme: 'light', title: 'One glance, every agent',
     bullets: ['Approval requests first, with what they ask', 'Click a chip to jump to its terminal', 'Done stays 7 days, or remove it with ×', '"Background shell": finished, but a server it started is still running'] },
   { file: 'screenshot-settings.png', lang: 'en', theme: 'light', settings: true, title: 'Make it yours',
-    bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Choose the order of the tabs', 'Pictures stay on this computer'] },
+    bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Choose the character size and the tab order', 'Pictures stay on this computer'] },
   { file: 'screenshot-dark.png', lang: 'en', theme: 'dark', title: 'Follows your Orca theme',
     bullets: ['Light and dark', 'English, 한국어, 中文, 日本語', 'Status bar count + Cmd+Option+L jumps to the oldest approval'] },
   { file: 'screenshot-ko.png', lang: 'ko', theme: 'light', title: '한눈에 보는 에이전트',
     bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '칩을 누르면 그 터미널로 이동', '완료는 7일 보관, × 로 바로 빼기', '설정에서 내 그림·탭 순서로 바꾸기'] },
   { file: 'screenshot-settings-ko.png', lang: 'ko', theme: 'light', settings: true, title: '내 마음대로',
-    bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
+    bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '캐릭터 크기와 탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
 ]
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';')

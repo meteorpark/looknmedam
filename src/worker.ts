@@ -21,6 +21,7 @@ import {
   sortRows,
   statusLine,
   statusTone,
+  waitScreen,
   type AgentState,
   type Row
 } from './sessions'
@@ -48,6 +49,21 @@ const GENERIC_TITLES = new Set(['claude', 'claude code'])
 const PREVIEW_DELAY_MS = 700
 const PREVIEW_GAP_MS = 200
 const PREVIEW_TRIES = 2
+/** 한 번에 읽는 줄 수: 미리보기 / 승인 대기 화면 다시 보기 */
+export const PREVIEW_LINES = 60
+export const WAIT_LINES = 30
+/** 승인 대기 화면을 다시 보는 간격들. 테스트가 줄여 쓸 수 있게 내보낸다 */
+export const TIMING = {
+  /** 승인 대기 중인 터미널 화면을 다시 읽는 간격 (허용을 눌렀는지 본다) */
+  waitCheck: 3_000,
+  /** 같은 상태가 이만큼 이어진 터미널(자리를 비운 승인 대기, 오래 도는 허용된 명령)은 waitSlow 간격으로만 읽는다 */
+  waitSlowAfter: 120_000,
+  waitSlow: 10_000,
+  /** 작업 중으로 바꾼 지 이 시간이 안 돼 승인 창이 다시 뜨면 알림은 다시 띄우지 않는다 (방금 허용을 누른 사람이 보고 있다) */
+  renotifyAfter: 10_000,
+  /** 작업 중으로 바꿔 둔 줄에 Orca 가 승인 대기를 다시 알릴 때, 목록을 다시 읽는 최소 간격 */
+  waitResync: 15_000
+}
 /** 작업 중이 이만큼 이어진 터미널부터, 이 간격으로 맨 아래 줄을 읽어 백그라운드 셸만 도는지 본다 */
 const BG_MIN_MS = 60_000
 const BG_CHECK_MS = 60_000
@@ -55,6 +71,13 @@ const BG_CHECK_MS = 60_000
 const PANEL_STALE_MS = 7_000
 /** 사이드바를 연 뒤 패널이 다시 신호를 보내기를 기다리는 시간 */
 const PANEL_WAIT_MS = 2_000
+
+/** 승인 대기 중인 줄을 화면으로 본 결과. state 는 Orca 가 준 상태(되돌릴 때 쓴다), resumedAt 은 작업 중으로 바꾼 시각 */
+/** 승인 대기 하나에서 화면으로 알아낸 것.
+ *  sawDialog: 이 대기에서 승인 창을 봤다. resumedAt: 승인 창이 사라지고 일하는 표시가 보여 작업 중으로 바꾼 시각.
+ *  waitSince: 바꾸기 전 승인 대기의 since (되돌릴 때 쓴다). unsure: 바꾼 뒤 일하는 표시도 승인 창도 안 보인 횟수 */
+type Wait = { state: 'blocked' | 'waiting'; sawDialog: boolean; resumedAt?: number; waitSince?: number; unsure?: number }
+const isWaiting = (s: AgentState): s is 'blocked' | 'waiting' => s === 'blocked' || s === 'waiting'
 
 type Workspace = { id: string; name: string; project?: string | null; status?: { state: string; terminalCount: number } }
 
@@ -76,6 +99,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const sessionAlias = new Map<string, string>()
   /** 마지막으로 이벤트가 그 줄을 바꾼 시점의 sync 세대 */
   const touchedGen = new Map<string, number>()
+  /** 승인 대기 중인 줄을 화면으로 본 결과 (아래 '허용한 뒤 다시 일하는지') */
+  const waits = new Map<string, Wait>()
+  /** 승인 대기 화면을 마지막으로 읽은 시각 (오래 이어진 대기는 드물게 읽는다) */
+  const waitReadAt = new Map<string, number>()
+  /** Orca 가 승인 대기를 다시 알려, 드물게 읽는 중이어도 다음 바퀴에 꼭 볼 줄 */
+  const waitUrgent = new Set<string>()
+  let waitResyncAt = 0
   let dismissed = new Set<string>()
   let gen = 0
   let ready = false // 첫 sync 가 끝나기 전에는 알림을 띄우지 않는다
@@ -191,6 +221,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   const apply = (next: Row) => {
     const prev = rows.get(next.key)
     const changed = !prev || prev.state !== next.state
+    // Orca 가 승인 대기가 아니라고 하거나 새로 승인 대기가 됐으면, 화면으로 한 추정은 버리고 처음부터 다시 본다
+    // (작업 중으로 바꿔 둔 줄에 다시 온 승인 대기 이벤트는 여기까지 오지 않는다: 이벤트 처리에서 화면부터 다시 본다)
+    if (!isWaiting(next.state) || changed) waits.delete(next.key)
     // 완료 확인 표시는 완료 상태로 남아 있는 동안만 유지. 처음 보는 세션은 저장해 둔 표시를 따른다
     let isDismissed = false
     if (next.state === 'done') isDismissed = prev ? !changed && prev.dismissed : dismissed.has(next.key)
@@ -222,6 +255,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     rows.delete(key)
     touchedGen.delete(key)
     previewed.delete(key)
+    waits.delete(key)
+    waitReadAt.delete(key)
+    waitUrgent.delete(key)
     bgCheckedAt.delete(key)
     for (const [k, v] of paneAlias) if (v === key) paneAlias.delete(k)
     for (const [k, v] of sessionAlias) if (v === key) sessionAlias.delete(k)
@@ -325,7 +361,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           const tries = p && p.since === row.since ? p.tries + 1 : 1
           let lines: string[]
           try {
-            lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: 60 })).lines
+            lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: PREVIEW_LINES })).lines
           } catch (e) {
             logError(`터미널을 읽지 못함: ${(e as Error).message}`)
             if ((e as { code?: string }).code === 'rate_limited') {
@@ -336,6 +372,7 @@ export default function activate(orca: OrcaWorkerApi): void {
             previewed.set(row.key, { since: row.since, tries: PREVIEW_TRIES, asked: false }) // 다른 실패는 다시 시도하지 않음
             continue
           }
+          seeScreen(row.key, lines, row.since) // 승인 창을 봤는지 적어 둔다 (허용한 뒤 다시 일하는지 볼 때 쓴다)
           const now = rows.get(row.key)
           if (!now || now.since !== row.since) continue // 읽는 사이 상태가 바뀜 → 다음 바퀴에서
           const preview = previewLines(lines)
@@ -350,6 +387,108 @@ export default function activate(orca: OrcaWorkerApi): void {
     } finally {
       previewing = false
     }
+  }
+
+  // ── 허용한 뒤 다시 일하는지 (화면으로 추정) ───────────────────────────
+  // Orca 는 승인 창에서 허용을 눌러도, 허용한 도구가 끝날 때까지 상태를 승인 대기로 둔다 (그 사이에는 훅 신호가 없다).
+  // 오래 걸리는 명령을 허용하면 그동안 내내 '승인 필요'로 보인다 (issue #4). 그래서 승인 대기 중인 터미널을
+  // TIMING.waitCheck 마다 다시 읽어, 봤던 승인 창이 사라지고 일하는 표시가 보이면 작업 중으로 바꾼다.
+  // 화면 글자로 하는 추정이므로
+  //  - 승인 창을 본 적이 있는 대기에만 쓴다 (승인을 터미널 밖에서 받는 대기는 건드리지 않는다)
+  //  - 바꾼 뒤에도 Orca 가 승인 대기인 동안은 계속 읽어, 승인 창이 다시 뜨거나 일하는 표시가 사라지면 승인 필요로 되돌린다
+  let waitTimer: ReturnType<typeof setTimeout> | null = null
+  let waitChecking = false
+  const watched = (row: Row) => !!row.terminalId && (isWaiting(row.state) || waits.get(row.key)?.resumedAt !== undefined)
+  /** 터미널 화면을 한 번 읽은 결과를 그 줄에 반영한다. since 는 읽기 시작할 때 그 줄의 since,
+   *  strict 는 Orca 가 방금 승인 대기를 다시 알려서 읽은 경우 */
+  const seeScreen = (key: string, lines: readonly string[], since: number, strict = false) => {
+    const row = rows.get(key)
+    if (!row || row.since !== since) return // 읽는 사이 상태가 바뀌었다 → 옛 화면이므로 버린다
+    const w = waits.get(key)
+    const screen = waitScreen(lines)
+    if (isWaiting(row.state)) {
+      if (screen === 'dialog') waits.set(key, { state: row.state, sawDialog: true })
+      else if (screen === 'busy' && w?.sawDialog) {
+        const now = Date.now()
+        const { preview: _p, ...rest } = row
+        waits.set(key, { state: row.state, sawDialog: true, resumedAt: now, waitSince: row.since })
+        rows.set(key, { ...rest, state: 'working', since: now })
+        publish()
+      }
+      return
+    }
+    if (w?.resumedAt === undefined) return
+    if (screen === 'busy') {
+      if (w.unsure) waits.set(key, { ...w, unsure: 0 })
+      return
+    }
+    // 일하는 표시가 한 번 안 보인 것은 화면을 다시 그리는 중일 수 있다 → 한 번 더 본다.
+    // 다만 Orca 가 방금 승인 대기를 다시 알린 참이면(strict) 작업 중이라는 근거가 없으므로 바로 Orca 를 따른다
+    if (screen === null && !w.unsure && !strict) {
+      waits.set(key, { ...w, unsure: 1 })
+      return
+    }
+    // 승인 창이 다시 떴거나(같은 턴의 다음 도구가 또 묻는다. Orca 는 계속 승인 대기라 새 이벤트가 안 올 수 있다),
+    // 일하는 표시가 두 번 내리 안 보인다(작업 중이라는 근거가 사라졌다) → Orca 가 알려 준 승인 대기로 되돌린다
+    const again = screen === 'dialog'
+    const now = Date.now()
+    const { background: _b, ...rest } = row
+    // 다시 뜬 승인 창은 새로 묻는 것이니 지금부터, 근거가 사라진 것은 같은 대기이니 원래 시각부터 센다
+    const back: Row = { ...rest, state: w.state, since: again ? now : w.waitSince ?? now }
+    waits.set(key, { state: w.state, sawDialog: true })
+    rows.set(key, back)
+    if (!again) previewed.delete(key) // 같은 시각으로 되돌리므로, 미리보기는 다시 읽게 한다
+    // 다시 뜬 승인 창만 알린다. 방금 허용을 누른 직후면 사람이 보고 있으니 그때도 알리지 않는다
+    if (again && ready && now - w.resumedAt >= TIMING.renotifyAfter) void notify('waiting', back)
+    publish()
+    void refreshPreviews()
+  }
+
+  const checkWaits = async (): Promise<void> => {
+    waitChecking = true
+    let delay = TIMING.waitCheck
+    try {
+      for (const { key } of [...rows.values()]) {
+        if (stopped) return
+        const row = rows.get(key)
+        const urgent = waitUrgent.delete(key) // 더는 보지 않는 줄의 표시도 여기서 지운다
+        if (!row || !watched(row)) continue
+        const now = Date.now()
+        // 오래 이어진 줄은 드물게 읽는다. 다만 Orca 가 방금 승인 대기를 다시 알린 줄과,
+        // 일하는 표시가 안 보여 한 번 더 확인해야 하는 줄은 바로 본다
+        const soon = urgent || !!waits.get(key)?.unsure
+        if (!soon && now - row.since >= TIMING.waitSlowAfter && now - (waitReadAt.get(key) ?? 0) < TIMING.waitSlow) continue
+        waitReadAt.set(key, now)
+        let lines: string[]
+        try {
+          lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: WAIT_LINES })).lines
+        } catch (e) {
+          if (urgent) waitUrgent.add(key) // 못 읽었으니 다음 바퀴에 다시 바로 본다
+          if ((e as { code?: string }).code === 'rate_limited') {
+            // 한도에 걸리면 이번 바퀴는 그만두고, 알려 준 시간만큼 쉬었다가 다시 돈다
+            delay = Math.max(delay, retryAfter(e))
+            break
+          }
+          await sleep(PREVIEW_GAP_MS) // 닫힌 터미널 등 다른 실패: 이 줄은 다음 바퀴에 다시 본다
+          continue
+        }
+        if (stopped) return
+        seeScreen(key, lines, row.since, urgent)
+        await sleep(PREVIEW_GAP_MS)
+      }
+    } finally {
+      waitChecking = false
+      watchWaits(delay)
+    }
+  }
+  /** 볼 줄(승인 대기, 또는 화면을 보고 작업 중으로 바꿔 둔 줄)이 있는 동안만 돈다 */
+  const watchWaits = (delay = TIMING.waitCheck) => {
+    if (stopped || waitTimer || waitChecking || ![...rows.values()].some(watched)) return
+    waitTimer = setTimeout(() => {
+      waitTimer = null
+      void checkWaits()
+    }, delay)
+    ;(waitTimer as { unref?: () => void }).unref?.()
   }
 
   // ── 백그라운드 셸만 도는 '작업 중' 가려내기 ───────────────────────────
@@ -476,9 +615,13 @@ export default function activate(orca: OrcaWorkerApi): void {
           agent: a.agent ?? null
         }        // 이번 sync 가 도는 사이 이벤트가 바꾼 줄, 또는 이벤트가 이미 더 새 상태를 알려 준 줄은
         // 상태는 그대로 두고 이름·제목만 맞춘다 (계속 일하는 세션은 매번 이벤트가 와서, 안 그러면 제목을 영영 못 받는다)
+        // 화면을 보고 작업 중으로 바꿔 둔 줄: Orca 는 허용한 도구가 끝날 때까지 그 승인 대기를 그대로 준다.
+        // 알아챈 때보다 먼저 시작된 대기는 따르지 않고, 그 뒤에 시작된 새 대기만 따른다
+        const resumedAt = waits.get(key)?.resumedAt
+        const sameWait = resumedAt !== undefined && isWaiting(a.state) && a.stateStartedAt <= resumedAt
         if (
           prev &&
-          (touchedGen.get(key) === myGen || (touchedGen.has(key) && a.state !== prev.state && a.stateStartedAt < prev.since))
+          (sameWait || touchedGen.get(key) === myGen || (touchedGen.has(key) && a.state !== prev.state && a.stateStartedAt < prev.since))
         ) {
           rows.set(key, { ...prev, ...meta, ...(chat ? { chat: true } : {}) })
           continue
@@ -505,6 +648,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (missingTitle.size) loadSessionTitles(new Set([...missingTitle].filter(Boolean)))
     void refreshPreviews()
     void checkBackground() // 다시 읽기(20초)마다 불리지만, 한 터미널은 1분에 한 번만 읽는다
+    watchWaits()
     // 저장해 둔 확인 표시는 모두 읽어 낸 때에만 거른다 (일부만 읽힌 상태로 거르면 지워지면 안 될 것까지 지워진다)
     if (failed.size === 0) dismissed = new Set([...dismissed].filter((k) => rows.has(k)))
     saveDismissed()
@@ -580,6 +724,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     touchedGen.set(key, gen)
     const workspaceId = e.workspaceListId ?? e.workspaceId
     const prev = rows.get(key)
+    // 화면을 보고 작업 중으로 바꿔 둔 줄에 승인 대기가 또 왔다. Orca 는 훅이 올 때마다 상태를 그대로 다시 알리므로
+    // (허용한 도구가 도는 동안의 서브에이전트·병렬 도구 훅 등) 이 이벤트만으로는 새 승인인지 알 수 없고,
+    // 이벤트에는 그 대기가 시작된 시각도 없다 → 상태는 그대로 두고 화면을 바로 다시 본다.
+    // 새 승인 창이 떴으면 화면에서, 새로 시작된 대기면 목록(stateStartedAt)에서 승인 필요로 되돌린다
+    if (prev && waits.get(key)?.resumedAt !== undefined && isWaiting(e.state as AgentState)) {
+      waitUrgent.add(key)
+      watchWaits()
+      if (Date.now() - waitResyncAt >= TIMING.waitResync) {
+        waitResyncAt = Date.now()
+        syncSoon()
+      }
+      return
+    }
     apply({
       key,
       terminalId: e.terminalId ?? prev?.terminalId ?? null,
@@ -602,6 +759,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     saveDismissed()
     publish()
     void refreshPreviews()
+    watchWaits()
   })
   orca.events.on('workspace.changed', syncSoon)
   orca.events.on('workspace.created', syncSoon)
@@ -793,6 +951,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (postTimer) clearTimeout(postTimer)
     if (syncTimer) clearTimeout(syncTimer)
     if (previewRetry) clearTimeout(previewRetry)
+    if (waitTimer) clearTimeout(waitTimer)
   }
 }
 

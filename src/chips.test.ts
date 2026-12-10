@@ -3,7 +3,7 @@ import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { ago, chipHtml, esc, listHtml, splitProject, tabsHtml } from './chips'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
-import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, type Row } from './sessions'
+import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, waitScreen, type Row } from './sessions'
 
 const row = (key: string, state: Row['state'], title: string, since = 0, dismissed = false): Row => ({
   key, terminalId: key, workspaceId: 'w1', workspaceName: '홈페이지', title, agent: 'claude', state, since, dismissed
@@ -170,6 +170,36 @@ test('백그라운드 셸 판정: 일하는 표시가 있으면 아님, 셸 표�
   const rows = [bg, row('t2', 'working', 'x')]
   assert.equal(statusLine(rows, countByCategory(rows), 'ko'), '작업 1 · 백그라운드 1')
   assert.equal(statusLine([bg], countByCategory([bg]), 'en'), 'Background 1')
+})
+
+test('승인 대기 화면: 승인 창이 떠 있는지, 사라지고 다시 일하는지 본다 (issue #4)', () => {
+  // 실제 Claude Code 화면에서 딴 줄 (훅이 확인을 요구한 승인 창 → 허용 뒤 도구 실행 중 → 답이 끝남)
+  const DIALOG = [
+    ' Bash command', " perl -e 'sleep 30'", ' │ Hook PreToolUse:Bash requires confirmation for this command:', ' Do you want to proceed?',
+    ' ❯ 1. Yes', '   2. No', ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'
+  ]
+  const BUSY = [
+    '⏺ Running the requested perl sleep command once · 11s', "  ⎿  $ perl -e 'sleep 30' (3s)", '     (ctrl+b to run in background)',
+    '✢ Ideating… (8s · ↓ 409 tokens)', '────', '❯', '────', '  ⏸ manual mode on · esc to interrupt'
+  ]
+  const DONE = ['⏺ done', '✻ Sautéed for 35s · done 9:10 AM', '────', '❯', '────', '  ⏸ manual mode on']
+  assert.equal(waitScreen(DIALOG), 'dialog')
+  assert.equal(waitScreen(['│ Do you want to proceed? │', '│ ❯ 1. Yes │', '│   2. No │', '╰───╯']), 'dialog') // 테두리 안의 선택지
+  assert.equal(waitScreen(['Which one?', '› 1. Yes, proceed', '  2. No', 'Press enter to confirm or esc to cancel']), 'dialog')
+  assert.equal(waitScreen(BUSY), 'busy')
+  assert.equal(waitScreen(['⏺ 답변', '❯', '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt']), 'busy')
+  assert.equal(waitScreen(DONE), null) // 일하는 표시도 승인 창도 없으면 모른다
+  assert.equal(waitScreen([]), null)
+  // 승인 창이 떠 있으면, 그 위에 예전 "esc to interrupt" 가 남아 있어도 승인 창이다
+  assert.equal(waitScreen([...BUSY, ...DIALOG]), 'dialog')
+  // 예전 승인 창이 위로 밀려 올라갔으면 지금 화면(아래쪽)만 본다
+  assert.equal(waitScreen([...DIALOG, ...Array<string>(6).fill('출력 한 줄'), ...BUSY]), 'busy')
+  // 도구 출력에 승인 창과 같은 글자가 찍혀도(깊이 들여쓴 줄, 맨 아래가 아닌 "esc to cancel") 승인 창으로 보지 않는다
+  assert.equal(waitScreen(['⏺ Bash(grep -n Yes src)', '  ⎿  ❯ 1. Yes', '     tab to amend · esc to cancel', '     ❯ 2. No', '✢ Ideating… (8s)', '❯', '  ⏸ manual mode on · esc to interrupt']), 'busy')
+  // 일하는 표시가 맨 아래 5줄 밖이면 세지 않는다 (알 수 없는 모양의 창이 아래를 차지한 경우)
+  assert.equal(waitScreen(['✻ Thinking… (esc to interrupt)', 'Pick one', '( ) A', '( ) B', '( ) C', 'Enter to confirm']), null)
+  // 번호 목록이 든 보통 답변은 승인 창이 아니다
+  assert.equal(waitScreen(['1. 첫째 단계', '2. 둘째 단계', '❯', '  ⏵⏵ auto mode on · esc to interrupt']), 'busy')
 })
 
 test('터미널 미리보기 줄: 색·제어·방향 바꾸기 문자를 지우고 길이를 자른다', () => {
