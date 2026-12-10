@@ -27,8 +27,9 @@ import {
 } from './sessions'
 
 const STATUS_ITEM = 'status'
+/** 완료를 확인한 세션: key → 확인한 시각 (0.12.0 까지는 key 배열로 저장했다) */
 const DISMISSED = 'dismissed'
-/** 사람이 × 로 지운 세션: key → 지울 때의 since (상태가 다시 바뀌면 다시 보인다) */
+/** 사람이 × 로 지운 세션: key → 지운 시각 (0.12.0 까지는 그 완료의 since 를 적었다. 다시 일하면 다시 보인다) */
 const HIDDEN = 'hidden'
 /** 패널이 알려 준 Orca UI 언어 (워커에는 언어 정보가 없다) */
 const LOCALE = 'locale'
@@ -106,7 +107,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** Orca 가 승인 대기를 다시 알려, 드물게 읽는 중이어도 다음 바퀴에 꼭 볼 줄 */
   const waitUrgent = new Set<string>()
   let waitResyncAt = 0
-  let dismissed = new Set<string>()
+  let dismissed = new Map<string, number>()
+  /** 지난 실행에서 저장해 둔 확인함·× 표시 가운데, 지금 상태에도 맞는지 아직 목록과 맞춰 보지 않은 줄 (settleMarks) */
+  const unchecked = new Set<string>()
   let gen = 0
   let ready = false // 첫 sync 가 끝나기 전에는 알림을 띄우지 않는다
   let stopped = false
@@ -175,13 +178,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // ── 완료 확인 표시 저장 (바뀌었을 때만) ────────────────────────────────
+  /** 저장할 모양: 키 순서로 늘어놓은 객체 (같은 내용이면 같은 글자가 되게) */
+  const byKey = (marks: ReadonlyMap<string, number>) => Object.fromEntries([...marks].sort(([a], [b]) => a.localeCompare(b)))
   let lastSaved = ''
   const saveDismissed = () => {
-    const list = [...dismissed].sort()
-    const sig = JSON.stringify(list)
+    const obj = byKey(dismissed)
+    const sig = JSON.stringify(obj)
     if (sig === lastSaved) return
     lastSaved = sig
-    orca.storage.set(DISMISSED, list).catch(() => {
+    orca.storage.set(DISMISSED, obj).catch(() => {
       if (lastSaved === sig) lastSaved = ''
     })
   }
@@ -190,7 +195,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** prune: 모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 세션 표시를 버린다 (일부만 읽힌 때 버리면 안 됨) */
   const saveHidden = (prune = false) => {
     if (prune) for (const key of [...hidden.keys()]) if (!rows.has(key)) hidden.delete(key)
-    const obj = Object.fromEntries([...hidden].sort(([a], [b]) => a.localeCompare(b)))
+    const obj = byKey(hidden)
     const sig = JSON.stringify(obj)
     if (sig === lastHidden) return
     lastHidden = sig
@@ -232,8 +237,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     const chat = next.chat ?? prev?.chat
     const preview = changed ? undefined : prev?.preview // 상태가 바뀌면 예전 미리보기는 버린다
     const background = changed ? undefined : prev?.background // 백그라운드 판정도 상태가 바뀌면 다시
-    // × 로 지운 세션은 상태가 실제로 바뀌면(다시 일함) 다시 보인다. 처음 보는 줄(재시작 직후)은 저장한 숨김을 따른다
-    if (prev && prev.state !== next.state && hidden.delete(next.key)) saveHidden()
+    // × 로 지운 세션은 다시 일하면 다시 보인다: 상태가 바뀌었거나, 처음 보는 줄(재시작 직후)인데 완료가 아니면 숨김을 푼다.
+    // 처음 보는 완료 줄은 저장한 숨김을 따르고, 지운 뒤에 새로 끝난 것인지는 목록을 읽을 때 가린다 (settleMarks)
+    if ((prev ? prev.state !== next.state : next.state !== 'done') && hidden.delete(next.key)) saveHidden()
     const row: Row = {
       ...base,
       ...(chat ? { chat: true } : {}),
@@ -243,8 +249,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       since: changed || !prev ? next.since : prev.since
     }
     rows.set(row.key, row)
-    if (row.dismissed) dismissed.add(row.key)
-    else dismissed.delete(row.key)
+    if (!row.dismissed) dismissed.delete(row.key)
+    else if (!dismissed.has(row.key)) mark(dismissed, row)
     if (ready) {
       const kind = notifyKind(prev?.state, row.state)
       if (kind) void notify(kind, row)
@@ -263,12 +269,46 @@ export default function activate(orca: OrcaWorkerApi): void {
     for (const [k, v] of sessionAlias) if (v === key) sessionAlias.delete(k)
   }
 
+  /**
+   * 목록이 알려 준 상태와 그 시작 시각(stateStartedAt)에 확인함·× 표시를 맞춘다 (이벤트에는 시작 시각이 없어 목록을 읽을 때 한다).
+   * - 지난 실행에서 저장해 둔 표시는 그 표시를 한 때의 완료에만 맞는다. 워커가 꺼져 있던 사이 세션이 다시 일했으면
+   *   (지금 완료가 아니거나, 표시한 뒤에 새로 끝났으면) 버린다. 줄마다 한 번만 가리고, 켜져 있는 동안의 변화는 apply 가 본다.
+   * - 이번 실행에서 한 표시인데 완료 시각이 그보다 뒤로 적혀 있으면 시계가 어긋난 것이다. 표시 시각은 이 컴퓨터의 시계로 적고
+   *   완료 시각은 Orca 가 적는데, 원격 세션의 완료 시각은 그쪽 컴퓨터의 시계다 → 표시 시각을 그 완료 시각으로 올려 둔다.
+   *   안 그러면 다음에 다시 시작했을 때 같은 완료를 "표시한 뒤의 새 완료"로 잘못 보고 표시를 버린다.
+   * 시계가 어긋난 원격 세션에 남는 한계: 이벤트로 안 완료를 표시하고 다음 목록 읽기 전에 다시 시작하면 그쪽 시계가 앞설 때 표시가
+   * 한 번 풀릴 수 있고, 그쪽 시계가 늦으면 표시한 직후의 새 완료를 알아채지 못할 수 있다 (뒤의 것은 0.12.0 까지의 동작과 같다).
+   */
+  const settleMarks = (key: string, state: AgentState, startedAt: number) => {
+    const stored = unchecked.delete(key)
+    for (const marks of [hidden, dismissed]) {
+      const markedAt = marks.get(key)
+      if (markedAt === undefined || (state === 'done' && startedAt <= markedAt)) continue
+      if (state === 'done' && !stored) {
+        marks.set(key, startedAt)
+        continue
+      }
+      marks.delete(key)
+      const row = rows.get(key)
+      if (marks === dismissed && row?.dismissed) rows.set(key, { ...row, dismissed: false })
+    }
+  }
+
+  /** 사람이 방금 한 표시를 적는다. 그 완료 시각(Orca 가 적은 것)이 이 컴퓨터의 시계보다 앞서 있으면 그 시각으로 둔다 (settleMarks) */
+  const mark = (marks: Map<string, number>, row: Row) => {
+    unchecked.delete(row.key)
+    marks.set(row.key, Math.max(Date.now(), row.since))
+  }
+
   // ── 채팅 세션 제목 ─────────────────────────────────────────────────────
   // 채팅 창 에이전트는 터미널 제목이 없어 "claude" 로만 보인다. Orca 세션 기록에서 제목을 가져온다
   let sessionTitles = new Map<string, string>()
   let titlesAt = 0
   let titlesLoading = false
   let idleSweepAt = 0
+  /** 지난 바퀴에 못 읽은 워크스페이스. 쉬는 워크스페이스여도 다음 바퀴에 다시 읽는다: 다 읽어 내기 전에는
+   *  사라진 세션의 표시를 버리지 않는데, 다시 읽지 않으면 "못 읽은 것이 없는 바퀴"가 되어 그 표시가 버려진다 */
+  let unread = new Set<string | null>()
 
   // ── 문제 제보용 진단 정보 (개수·버전만) ──────────────────────────────────
   const recentErrors: string[] = []
@@ -566,7 +606,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (sweepIdle) idleSweepAt = Date.now()
     const targets: (string | undefined)[] = minor() >= 10
       ? workspaces
-          .filter((w) => sweepIdle || !w.status || w.status.state !== 'inactive' || w.status.terminalCount > 0 || known.has(w.id))
+          .filter((w) => sweepIdle || unread.has(w.id) || !w.status || w.status.state !== 'inactive' || w.status.terminalCount > 0 || known.has(w.id))
           .map((w) => w.id)
       : [undefined]
     syncStats = {
@@ -592,6 +632,10 @@ export default function activate(orca: OrcaWorkerApi): void {
         const key = a.terminalId ?? (a.sessionId ? `s:${a.sessionId}` : `${workspaceId ?? 'focused'}:${a.agent ?? '?'}`)
         seen.add(key)
         if (a.sessionId) sessionAlias.set(a.sessionId, key)
+        // 확인함·× 표시를 목록이 알려 준 상태에 맞춘다.
+        // 이벤트로 먼저 알게 된 상태와 목록이 다르면(목록이 더 옛 것일 수 있다) 다음 바퀴로 미룬다
+        const live = rows.get(key)
+        if (!live || live.state === a.state) settleMarks(key, a.state, a.stateStartedAt)
         const prev = rows.get(key)
         const chat = !a.terminalId // 터미널이 없는 에이전트 = Orca 채팅 창
         if (a.sessionId && !sessionTitles.has(a.sessionId) && (chat || !goodTitle(a.title, a.agent ?? null))) missingTitle.add(workspaceId ?? '')
@@ -644,28 +688,41 @@ export default function activate(orca: OrcaWorkerApi): void {
       forget(key)
     }
     syncStats.failed = failed.size
+    unread = failed
     lastSyncAt = Date.now()
     if (missingTitle.size) loadSessionTitles(new Set([...missingTitle].filter(Boolean)))
     void refreshPreviews()
     void checkBackground() // 다시 읽기(20초)마다 불리지만, 한 터미널은 1분에 한 번만 읽는다
     watchWaits()
     // 저장해 둔 확인 표시는 모두 읽어 낸 때에만 거른다 (일부만 읽힌 상태로 거르면 지워지면 안 될 것까지 지워진다)
-    if (failed.size === 0) dismissed = new Set([...dismissed].filter((k) => rows.has(k)))
+    if (failed.size === 0) dismissed = new Map([...dismissed].filter(([k]) => rows.has(k)))
     saveDismissed()
     saveHidden(failed.size === 0)
     publish()
   }
 
-  const boot = Promise.all([
+  /** 0.12.0 까지의 저장값인가: 확인함이 key 배열이고(확인한 시각이 없다), × 에는 그 완료를 처음 안 시각이 적혀 있다 */
+  let legacy = false
+  /** 저장해 둔 표시를 다 읽기 전에 온 이벤트. 바로 처리하면 그 줄이 저장한 표시를 모른 채 생겨 표시가 지워진다
+   *  → 모아 두었다가 읽은 뒤에 온 순서대로 처리한다 (다 읽은 뒤에는 null) */
+  let early: (() => void)[] | null = []
+  const boot = Promise.allSettled([
     orca.storage.get(DISMISSED).then((v) => {
-      if (Array.isArray(v)) dismissed = new Set(v.filter((x): x is string => typeof x === 'string'))
-      lastSaved = JSON.stringify([...dismissed].sort())
+      if (Array.isArray(v)) {
+        legacy = true // lastSaved 는 비워 둔다 → 다음 저장 때 새 형식으로 쓴다
+        dismissed = new Map(v.filter((x): x is string => typeof x === 'string').map((k) => [k, 0]))
+        return
+      }
+      if (v && typeof v === 'object') {
+        dismissed = new Map(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
+      }
+      lastSaved = JSON.stringify(byKey(dismissed))
     }),
     orca.storage.get(HIDDEN).then((v) => {
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         hidden = new Map(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
       }
-      lastHidden = JSON.stringify(Object.fromEntries([...hidden].sort(([a], [b]) => a.localeCompare(b))))
+      lastHidden = JSON.stringify(byKey(hidden))
     }),
     orca.storage.get(LOCALE).then((v) => {
       if (typeof v !== 'string') return
@@ -674,8 +731,23 @@ export default function activate(orca: OrcaWorkerApi): void {
     }),
     loadKeep()
   ])
-    .then(() => {})
-    .catch(() => {})
+    // allSettled: 하나를 못 읽어도 나머지를 다 읽은 뒤에 넘어간다 (하나가 실패하자마자 넘어가면, 늦게 읽힌 표시가 적용되지 못하고 지워진다)
+    .then(() => {
+      // 옛 저장값의 시각은 목록의 완료 시각과 견줄 수 없다 → 읽은 때를 표시한 시각으로 둔다
+      // (그때까지 끝난 것의 표시는 그대로 두고, 그 뒤의 완료부터 가린다)
+      const now = Date.now()
+      if (legacy) for (const marks of [dismissed, hidden]) for (const key of marks.keys()) marks.set(key, now)
+      for (const key of [...dismissed.keys(), ...hidden.keys()]) unchecked.add(key)
+      const queued = early ?? []
+      early = null
+      for (const run of queued) {
+        try {
+          run()
+        } catch (e) {
+          logError(`이벤트 처리 실패: ${(e as Error).message}`)
+        }
+      }
+    })
   // 보관 기간을 설정 화면에서 바꾸면 바로 반영
   orca.settings.onDidChange(() => void loadKeep().then(() => publish()))
 
@@ -712,8 +784,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // ── 이벤트 ─────────────────────────────────────────────────────────────
-  orca.events.on('agent.status.changed', (e) => {
+  orca.events.on('agent.status.changed', function onStatus(e): void {
     if (stopped) return
+    if (early) return void early.push(() => onStatus(e))
     if (e.terminalId) paneAlias.set(e.paneKey, e.terminalId)
     const key =
       e.terminalId ??
@@ -780,7 +853,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const row = rows.get(key)
     if (!row || row.state !== 'done' || row.dismissed) return false
     rows.set(key, { ...row, dismissed: true })
-    dismissed.add(key)
+    mark(dismissed, row)
     return true
   }
 
@@ -855,6 +928,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: row ? await openRow(row) : false }
   })
   orca.panels.handle('session.dismiss', async ({ key }) => {
+    if (!ready) await settled() // 막 시작한 때: 저장해 둔 표시와 목록을 읽은 뒤에 처리한다 (그 전에는 줄이 없어 요청이 버려진다)
     if (dismiss(key)) {
       saveDismissed()
       publish(0)
@@ -863,9 +937,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   /** × : 완료·확인함 세션을 목록에서 지운다. 그 세션이 다시 일하면(상태가 바뀌면) 다시 보인다 */
   orca.panels.handle('session.hide', async ({ key }) => {
+    if (!ready) await settled()
     const row = rows.get(key)
     if (row && row.state === 'done') {
-      hidden.set(key, row.since)
+      mark(hidden, row)
       saveHidden()
       publish(0)
     }
@@ -917,6 +992,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
   orca.panels.handle('sessions.dismissDone', async () => {
+    if (!ready) await settled()
     let any = false
     for (const key of [...rows.keys()]) any = dismiss(key) || any
     if (any) {
