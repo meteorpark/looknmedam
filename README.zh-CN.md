@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.13.0-0891b2?style=flat-square" alt="Version 0.13.0" />
+  <img src="https://img.shields.io/badge/version-0.13.1-0891b2?style=flat-square" alt="Version 0.13.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="无网络请求" />
 </p>
 
@@ -52,7 +52,7 @@ Orca 会在标签页、工作树卡片和 Agents 动态中显示智能体状态�
 
 ## 功能
 
-- **状态栏**：显示 `已完成 1 · 进行中 3` 这样的数量。有会话等待批准时，会换成等待最久的会话名，例如 `待批准：修复登录 API 等 2 个`（橙色、警告图标）。没有待批准但有已停止的会话时，会显示 `已停止 1 · 已完成 1` 并变为红色。点击即跳到该终端；没有待批准时，点击会打开或关闭右侧边栏。
+- **状态栏**：与侧边栏面板相同的铃铛图标，旁边显示 `已完成 1 · 进行中 3` 这样的数量。有会话等待批准时，会换成等待最久的会话名，例如 `待批准：修复登录 API 等 2 个`（橙色、警告图标）。没有待批准但有已停止的会话时，会显示 `已停止 1 · 已完成 1` 并变为红色。点击即跳到该终端；没有待批准时，点击会打开或关闭右侧边栏。
 - **快捷键 `Cmd+Option+L`**（命令面板：`Looknme Dam: Go to the session waiting for approval`）：直接跳到等待批准最久的终端。
 - **侧边栏面板（铃铛图标）**：Dam + 会话名 + 状态，一张张卡片排列。用顶部的 `全部 · 待批准 · 已停止 · 已完成 · 进行中 · 已查看` 标签筛选。
   - 待批准卡片有闪烁的橙色边框，并在下方显示该终端最后几行（智能体在问什么）。已完成卡片是绿色边框，已停止卡片是红色边框。

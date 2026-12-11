@@ -299,3 +299,10 @@ test('알림 종류: 완료로 먼저 알려진 줄에 멈춤 판정이 뒤늦�
   assert.equal(sessions.notifyKind('done', 'done', false, false), null)
   assert.equal(sessions.notifyKind(undefined, 'done', true, false), null) // 처음 보는 줄(시작 때)은 알리지 않는다
 })
+
+test('상태 표시줄 아이콘: 평소에는 사이드바 패널과 같은 종, 승인 대기는 경고, 멈춤은 오류', () => {
+  assert.equal(sessions.statusIcon(countByCategory([row('t1', 'working', '작업'), row('t2', 'done', '끝')])), 'bell')
+  assert.equal(sessions.statusIcon(countByCategory([])), 'bell')
+  assert.equal(sessions.statusIcon(countByCategory([row('t3', 'blocked', '허용할까요'), halted('t4')])), 'warning')
+  assert.equal(sessions.statusIcon(countByCategory([halted('t4'), row('t2', 'done', '끝')])), 'error')
+})

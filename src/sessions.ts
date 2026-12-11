@@ -252,10 +252,10 @@ export function statusTone(c: Counts): 'warning' | 'danger' | 'success' | 'neutr
   return 'neutral'
 }
 
-/** 상태 표시줄 아이콘: 승인 대기는 경고, 멈춤은 오류, 그 밖에는 에이전트 */
-export function statusIcon(c: Counts): 'warning' | 'error' | 'agent' {
+/** 상태 표시줄 아이콘: 승인 대기는 경고, 멈춤은 오류, 그 밖에는 종 (사이드바 패널의 아이콘과 같게 해서 같은 플러그인임을 알아보게) */
+export function statusIcon(c: Counts): 'warning' | 'error' | 'bell' {
   if (c.waiting) return 'warning'
-  return c.stopped ? 'error' : 'agent'
+  return c.stopped ? 'error' : 'bell'
 }
 
 /** 상태가 바뀌어서 알림을 띄울지: 사람이 봐야 하는 상태로 새로 들어왔을 때만.

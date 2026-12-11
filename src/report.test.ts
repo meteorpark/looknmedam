@@ -57,3 +57,9 @@ test('표 칸에 줄바꿈·| 가 들어와도 표가 깨지지 않는다', () =
   const body = issueBody({ ...D, api: '1.10\n| x' }, { os: 'macOS', lang: 'en' })
   assert.ok(body.includes('| Orca host API | 1.10 / x |'))
 })
+
+test('상태 표시줄 항목의 기본 아이콘은 사이드바 패널과 같은 종이다', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.contributes.statusBarItems[0].icon, 'bell')
+  assert.equal(manifest.contributes.statusBarItems[0].icon, manifest.contributes.panels[0].icon)
+})

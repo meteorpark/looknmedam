@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.13.0-0891b2?style=flat-square" alt="Version 0.13.0" />
+  <img src="https://img.shields.io/badge/version-0.13.1-0891b2?style=flat-square" alt="Version 0.13.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -52,7 +52,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 
 ## Features
 
-- **Status bar**: shows counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). With nothing waiting but a stopped session, it reads `Stopped 1 · Done 1` and turns red. Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.
+- **Status bar**: a bell icon (the same one as the sidebar panel) with counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). With nothing waiting but a stopped session, it reads `Stopped 1 · Done 1` and turns red. Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.
 - **Shortcut `Cmd+Option+L`** (command palette: `Looknme Dam: Go to the session waiting for approval`): jump straight to the terminal that has waited longest for approval.
 - **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Stopped · Done · Working · Seen` tabs.
   - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border, stopped chips a red one.

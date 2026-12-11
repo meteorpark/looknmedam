@@ -1680,3 +1680,13 @@ test('다시 시작했을 때 한 워크스페이스를 못 읽어도 그 세션
   assert.deepEqual(stoppedIn(h), { t3: T0 })
   await worker.deactivate()
 })
+
+test('승인 대기도 멈춤도 없으면 상태 표시줄 아이콘은 종이다 (사이드바 패널 아이콘과 같게)', async () => {
+  const h = host([agent('t1', 'working', '테스트'), agent('t2', 'done', '끝난 작업')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await wait()
+  const bar = paramsOf(h, 'statusBar.update').at(-1)
+  assert.deepEqual([bar.text, bar.tone, bar.icon], ['완료 1 · 작업 1', 'success', 'bell'])
+  await worker.deactivate()
+})

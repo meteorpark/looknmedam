@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.13.0-0891b2?style=flat-square" alt="Version 0.13.0" />
+  <img src="https://img.shields.io/badge/version-0.13.1-0891b2?style=flat-square" alt="Version 0.13.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="네트워크 요청 없음" />
 </p>
 
@@ -52,7 +52,7 @@ Orca는 탭, 워크트리 카드, Agents 피드에 에이전트 상태를 보여
 
 ## 기능
 
-- **상태 표시줄**: Orca 아래쪽에 `완료 1 · 작업 3`처럼 개수가 보입니다. 승인 대기가 생기면 `승인 대기: API 수정 외 1`처럼 가장 오래 기다린 세션 이름으로 바뀝니다(주황·경고 아이콘). 승인 대기는 없고 멈춘 세션이 있으면 `멈춤 1 · 완료 1`처럼 멈춤이 맨 앞에 오고 빨간색이 됩니다. 누르면 그 세션의 터미널로 이동하고, 승인 대기가 없으면 오른쪽 사이드바를 열고 닫습니다.
+- **상태 표시줄**: Orca 아래쪽에 사이드바 패널과 같은 종 아이콘과 함께 `완료 1 · 작업 3`처럼 개수가 보입니다. 승인 대기가 생기면 `승인 대기: API 수정 외 1`처럼 가장 오래 기다린 세션 이름으로 바뀝니다(주황·경고 아이콘). 승인 대기는 없고 멈춘 세션이 있으면 `멈춤 1 · 완료 1`처럼 멈춤이 맨 앞에 오고 빨간색이 됩니다. 누르면 그 세션의 터미널로 이동하고, 승인 대기가 없으면 오른쪽 사이드바를 열고 닫습니다.
 - **단축키 `Cmd+Option+L`** (명령 팔레트: `Looknme Dam: Go to the session waiting for approval`): 가장 오래 기다린 승인 대기 세션의 터미널로 바로 이동합니다.
 - **사이드바 패널 (종 아이콘)**: 담이 + 세션 이름 + 상태 칩이 쌓입니다. 위쪽 `전체 · 승인 · 멈춤 · 완료 · 작업 · 확인함` 탭으로 걸러 봅니다.
   - 승인 대기 칩은 주황 테두리로 깜빡이고, 그 터미널의 마지막 몇 줄(무엇을 묻는지)을 칩 아래에 보여 줍니다. 완료 칩은 초록 테두리, 멈춤 칩은 빨간 테두리입니다.
