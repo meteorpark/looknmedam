@@ -41,6 +41,22 @@ export type Row = {
   preview?: string[]
   /** 작업 중인데 실제로는 답이 끝나고 백그라운드 셸만 돌고 있으면 그 셸 개수 (터미널 맨 아래 줄로 추정) */
   background?: number
+  /** 지금 Orca 에서 보고 있는 워크스페이스의 행. 워커가 스냅샷을 만들 때만 붙이고 저장하지 않는다 */
+  here?: boolean
+}
+
+/** Orca 가 알려 주는 지금 보고 있는 워크스페이스: 워크스페이스 id 와 그 터미널 id (어느 탭이 앞인지는 모른다). 없으면 null */
+export type Focus = { workspaceId?: string; terminals: readonly { id: string }[] } | null
+
+/** 보고 있는 워크스페이스의 행 key 들.
+ *  context 에는 워크스페이스 id 가 없을 수 있고(선택 값), 있어도 목록(workspace.list)의 id 와 다를 수 있어, 터미널이 맞은 행의 워크스페이스 id 도 함께 쓴다
+ *  (터미널이 없는 채팅 행도 같은 워크스페이스면 잡힌다) */
+export function focusedKeys(rows: readonly Row[], focus: Focus): Set<string> {
+  if (!focus) return new Set()
+  const terminals = new Set(focus.terminals.map((x) => x.id))
+  const spaces = new Set<string>(focus.workspaceId ? [focus.workspaceId] : [])
+  for (const r of rows) if (r.terminalId && terminals.has(r.terminalId) && r.workspaceId) spaces.add(r.workspaceId)
+  return new Set(rows.filter((r) => (r.terminalId && terminals.has(r.terminalId)) || (r.workspaceId && spaces.has(r.workspaceId))).map((r) => r.key))
 }
 
 /** 작업 중으로 보이지만 백그라운드 셸만 돌고 있는 세션인지 */

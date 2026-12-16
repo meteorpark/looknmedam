@@ -3,7 +3,7 @@
 // 색은 Orca 테마를 따른다: Orca 가 <html> 에 light/dark 클래스를 붙이고 바뀌면 바로 바꿔 준다.
 import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
-import { esc, listHtml, tabsHtml } from './chips'
+import { changedAt, esc, firstFit, listItems, tabsHtml } from './chips'
 import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, type CustomArt, type Size, type Slot } from './custom'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf } from './report'
@@ -22,9 +22,11 @@ const STYLE = `
   --wait:#F76707; --wait-fg:#D9480F; --wait-glow:rgba(247,103,7,.28);
   --done:#40C057; --done-fg:#2B8A3E; --work-fg:#4263EB; --idle:#ADB5BD; --stop:#F03E3E; --stop-fg:#C92A2A;
   --ok-bg:rgba(0,0,0,.05); --pv-bg:rgba(247,103,7,.08); --pv-fg:#495057;
+  --view:#1098AD; --view-fg:#0C5F6E; --view-mix:20%;
 }
 /* 어두운 테마: 예전 앱처럼 짙은 칩 */
 html.dark {
+  --view:#3BC9DB; --view-fg:#66D9E8; --view-mix:14%;
   --chip:#2B2D35; --chip-hover:#34363F; --chip-fg:#F1F3F5; --muted:#ADB5BD; --chip-border:#3A3C45; --shadow:0 2px 8px rgba(0,0,0,.25);
   --bar:#2B2D35; --bar-fg:#DEE2E6; --tab-on:#F1F3F5; --tab-on-fg:#1D1F27; --tab-on-shadow:none; --tab-hover:rgba(255,255,255,.08); --pj-bg:rgba(255,255,255,.10); --pj-fg:#DEE2E6;
   --wait:#E8590C; --wait-fg:#FFA94D; --wait-glow:rgba(232,89,12,.35);
@@ -34,16 +36,30 @@ html.dark {
 html, body { margin:0; background:var(--orca-background); color:var(--orca-foreground);
   font:12px/1.4 var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif); }
 body { padding:10px; box-sizing:border-box; user-select:none; }
+/* 탭 여섯 개는 한 줄에 두려 한다. 그려 보고 넘치면 패널이 여백을 줄이고(.tight), 그래도 넘치면 색 점을 숨긴다(.nodot).
+   그래도 안 들어가면 넉넉한 여백으로 돌아가 줄을 바꾼다. 글자 수·언어·글꼴·패널 너비가 바뀌어도 다시 잰다 (fitTabs) */
 #tabs { display:flex; flex-wrap:wrap; gap:2px; padding:3px; border-radius:14px; background:var(--bar); color:var(--bar-fg); margin-bottom:10px; }
 .tab { all:unset; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:11px; cursor:pointer; font-size:11px; white-space:nowrap; }
+#tabs.tight { gap:1px; } #tabs.tight .tab { gap:3px; padding:3px 6px; } #tabs.nodot .tab i { display:none; }
 .tab:hover { background:var(--tab-hover); } .tab.on { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); } .tab.zero { opacity:.45; }
-.tab:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+/* 탭 사이가 1px 이어도 포커스 테두리가 옆 탭을 덮지 않게 안쪽에 그린다 */
+.tab:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-2px; }
 .tab i { width:7px; height:7px; border-radius:50%; background:var(--muted); } .tab b { font-weight:700; }
 .t-waiting i { background:var(--wait); } .t-stopped i { background:var(--stop); } .t-done i { background:var(--done); } .t-working i { background:var(--work-fg); } .t-idle i { background:var(--idle); }
 #list { display:flex; flex-direction:column; gap:6px; }
 .chip { position:relative; display:flex; align-items:center; gap:8px; padding:4px 10px 4px 5px; border-radius:18px; background:var(--chip); color:var(--chip-fg);
   border:1.5px solid var(--chip-border); box-shadow:var(--shadow); cursor:pointer; outline:none; }
 .chip:hover { background:var(--chip-hover); } .chip { transition:transform .08s, opacity .12s; } .chip:active { transform:scale(.98); }
+/* 지금 Orca 에서 보고 있는 워크스페이스의 칩: 배경을 옅게 물들이고 제목 앞에 눈 아이콘. 상태 테두리 색은 그대로 둔다 */
+.eye { flex:none; align-self:center; margin-right:-3px; color:var(--view-fg); } .eye svg { display:block; }
+.chip.here { --chip-here:color-mix(in srgb, var(--chip), var(--view) var(--view-mix)); background:var(--chip-here); }
+.chip.here:hover { --chip-here:color-mix(in srgb, var(--chip-hover), var(--view) var(--view-mix)); }
+.chip.here .art.badge::after { box-shadow:0 0 0 1.5px var(--chip-here); } .chip.here .rm:not(:hover) { background:var(--chip-here); }
+/* 물든 배경 위에서도 글자 대비가 다른 칩과 같게 한다 (밝은 테마는 글자색을 살짝 진하게, 어두운 테마는 물을 14% 로 옅게 들여 맞춘다) */
+html:not(.dark) .chip.here { --muted:#767D84; --wait-fg:#BF3F0D; --done-fg:#267937; --work-fg:#3956CC; --stop-fg:#AD2424; }
+.chip.here .ws { color:var(--view-fg); font-weight:700; }
+/* 보고 있는 곳이면 확인함 칩도 흐리게 하지 않는다 */
+.chip.here.st-idle:not(.opening) { opacity:1; }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
 /* 캐릭터 크기는 ⚙ 에서 고른다 (--art, 내 그림의 상태 표시는 --badge·--badge-font). 기본은 28px */
 .art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:2px; } .art svg { width:100%; height:100%; display:block; }
@@ -108,6 +124,8 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .sub .pt, .sub .rest, .sub .sep { flex:none; }
 .sub .sep { margin:0 3px; opacity:.7; }
 .sub .ws { min-width:1.5em; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+/* 화면 낭독기에만 읽히는 글자: 자리를 차지하지 않아 둘째 줄의 줄임에 끼어들지 않는다 */
+.sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
 .pv { display:flex; flex-direction:column; margin:4px 0 2px; padding:4px 6px; border-radius:6px; background:var(--pv-bg); color:var(--pv-fg);
   font:10.5px/1.35 var(--orca-font-mono, ui-monospace, Menlo, monospace); }
 .pv span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -174,11 +192,58 @@ document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 // 내용이 그대로면 DOM(Document Object Model)을 다시 만들지 않는다. 다시 만들면 그림·애니메이션이 깜빡인다
 const drawn = new WeakMap<Element, string>()
-function setHtml(el: Element, html: string): void {
-  if (drawn.get(el) === html) return
+function setHtml(el: Element, html: string): boolean {
+  if (drawn.get(el) === html) return false
   drawn.set(el, html)
   el.innerHTML = html
+  return true
 }
+
+/** 지난번에 그린 목록 조각 (칩마다 하나) */
+let listShown: string[] | undefined
+/** 목록은 바뀐 칩만 갈아 끼운다. 보고 있는 곳이 바뀔 때마다 모든 칩을 다시 만들면 승인 칩 깜빡임이 처음부터 다시 돌고,
+ *  내 그림이 번쩍이고, 누른 칩의 눌림 표시(.opening)가 바로 사라진다 */
+function setList(items: string[]): void {
+  const list = $('list')
+  const at = changedAt(listShown, items)
+  listShown = items
+  // 누르는 중인 칩은 다시 그린 뒤에도 눌림 표시를 잇는다 (누르면 그 워크스페이스로 가면서 보고 있는 곳 표시가 붙거나 자리가 바뀐다)
+  const opening = list.querySelector<HTMLElement>('.opening')?.dataset.open
+  // 자리 i 의 자식을 i 번째 조각으로 바꾸므로 줄 순서가 바뀌어도 맞다. 자식 수가 다르거나(처음 그림 등) 조각이 요소 하나가 아니면 통째로
+  let patched = !!at && list.children.length === items.length
+  for (const i of patched && at ? at : []) {
+    const tpl = document.createElement('template')
+    tpl.innerHTML = items[i]
+    const next = tpl.content.firstElementChild
+    if (!next || tpl.content.childNodes.length !== 1) {
+      patched = false
+      break
+    }
+    list.children[i].replaceWith(next)
+  }
+  if (!patched) list.innerHTML = items.join('')
+  if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
+}
+
+/** 탭 여백 단계: 넉넉함 → 좁힘 → 좁히고 색 점 숨김 */
+const TAB_LEVELS = [[], ['tight'], ['tight', 'nodot']] as const
+/** 탭이 한 줄에 들어가는 가장 넉넉한 단계를 고른다 (첫 탭과 끝 탭의 높이가 같으면 한 줄). 늘 처음부터 재므로 몇 번 불러도 같은 결과 */
+function fitTabs(): void {
+  const bar = $('tabs')
+  const first = bar.firstElementChild as HTMLElement | null
+  const last = bar.lastElementChild as HTMLElement | null
+  if (!first || !last) return
+  const use = (level: readonly string[]) => {
+    bar.classList.toggle('tight', level.includes('tight'))
+    bar.classList.toggle('nodot', level.includes('nodot'))
+  }
+  use(firstFit<readonly string[]>(TAB_LEVELS, (level) => {
+    use(level)
+    return first.offsetTop === last.offsetTop
+  }))
+}
+// 패널 너비·글꼴이 바뀌면 다시 잰다. 클래스는 관찰 알림 밖(다음 프레임)에서 바꾼다 (안에서 바꾸면 "ResizeObserver loop" 오류)
+new ResizeObserver(() => requestAnimationFrame(fitTabs)).observe($('tabs'))
 
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
@@ -197,8 +262,8 @@ function render(): void {
               ? `[data-size="${CSS.escape(active.dataset.size)}"]`
               : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
-  setHtml($('tabs'), tabsHtml(counts, filter, lang, order))
-  if (loaded) setHtml($('list'), listHtml(sortRows(rows, order), counts, filter, Date.now(), art, lang))
+  if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
+  if (loaded) setList(listItems(sortRows(rows, order), counts, filter, Date.now(), art, lang))
   $('dismissAll').style.display = counts.done ? '' : 'none'
   $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()

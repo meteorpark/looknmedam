@@ -24,6 +24,7 @@ type Messages = {
   agent: string
   agentChat: (agent: string) => string
   currentWorkspace: string
+  viewing: string
   openTerminal: string
   openWorkspace: string
   markSeen: string
@@ -87,6 +88,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agent: 'Agent',
     agentChat: (a) => `${a} chat`,
     currentWorkspace: 'Current workspace',
+    viewing: "The workspace you're viewing",
     openTerminal: 'Click to go to this terminal',
     openWorkspace: 'Click to open this workspace',
     markSeen: 'Mark as seen',
@@ -142,6 +144,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agent: '에이전트',
     agentChat: (a) => `${a} 채팅`,
     currentWorkspace: '현재 워크스페이스',
+    viewing: '지금 보고 있는 워크스페이스',
     openTerminal: '누르면 이 터미널로 이동',
     openWorkspace: '누르면 이 워크스페이스를 엶',
     markSeen: '읽음 처리 (확인함으로 옮기기)',
@@ -197,6 +200,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agent: '智能体',
     agentChat: (a) => `${a} 聊天`,
     currentWorkspace: '当前工作区',
+    viewing: '正在查看的工作区',
     openTerminal: '点击跳转到此终端',
     openWorkspace: '点击打开此工作区',
     markSeen: '标记为已查看',
@@ -252,6 +256,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agent: 'エージェント',
     agentChat: (a) => `${a} チャット`,
     currentWorkspace: '現在のワークスペース',
+    viewing: 'いま表示しているワークスペース',
     openTerminal: 'クリックでこのターミナルへ移動',
     openWorkspace: 'クリックでこのワークスペースを開く',
     markSeen: '確認済みにする',

@@ -1690,3 +1690,155 @@ test('승인 대기도 멈춤도 없으면 상태 표시줄 아이콘은 종이�
   assert.deepEqual([bar.text, bar.tone, bar.icon], ['완료 1 · 작업 1', 'success', 'bell'])
   await worker.deactivate()
 })
+
+// ── 지금 보고 있는 워크스페이스 (workspace.changed 의 context) ──────────────
+const ctx = (workspaceId: string | undefined, ...ids: string[]) => ({
+  context: { workspaceId, branch: 'main', displayName: 'x', terminals: ids.map((id) => ({ id, title: `tab ${id}` })) }
+})
+const hereOf = async (worker: Awaited<ReturnType<typeof mountWorker>>) => {
+  const snap = await worker.request('sessions.get')
+  return snap.rows
+    .map((r: { key: string; here?: boolean }) => [r.key, 'here' in r ? r.here : 'none'])
+    .sort((a: unknown[], b: unknown[]) => String(a[0]).localeCompare(String(b[0])))
+}
+
+test('보고 있는 워크스페이스: context 의 터미널이 있는 워크스페이스의 행만 here, 나머지는 here 키 자체가 없다', async () => {
+  const worker = await mountWorker(main, { host: host([agent('t1', 'working', 'a'), agent('t2', 'done', 'b')]) })
+  await worker.request('sessions.get')
+  assert.deepEqual(await hereOf(worker), [['t1', 'none'], ['t2', 'none']])
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  assert.deepEqual(await hereOf(worker), [['t1', true], ['t2', true]])
+  await worker.deactivate()
+})
+
+test('보고 있는 워크스페이스: 다른 워크스페이스의 행은 표시되지 않는다', async () => {
+  const ws = { workspaces: [...WS.workspaces.slice(0, 1), { ...WS.workspaces[0], id: 'w3', name: 'other' }], truncated: false }
+  const h = host([], {
+    'workspace.list': ws,
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', 'a')] : p?.workspaceId === 'w3' ? [agent('t3', 'working', 'c')] : [] })
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  assert.deepEqual(await hereOf(worker), [['t1', true], ['t3', 'none']])
+  await worker.deactivate()
+})
+
+test('보고 있는 워크스페이스: context.workspaceId 가 목록 id 와 달라도 터미널로 이어서 찾는다', async () => {
+  const worker = await mountWorker(main, { host: host([agent('t1', 'working', 'a')]) })
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('not-in-list', 't1'))
+  assert.deepEqual(await hereOf(worker), [['t1', true]])
+  await worker.deactivate()
+})
+
+test('보고 있는 워크스페이스: 맞는 곳이 없는 context 나 null 이면 표시가 지워진다', async () => {
+  const worker = await mountWorker(main, { host: host([agent('t1', 'working', 'a')]) })
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  assert.deepEqual(await hereOf(worker), [['t1', true]])
+  await worker.emit('workspace.changed', ctx('zzz', 'tz'))
+  assert.deepEqual(await hereOf(worker), [['t1', 'none']])
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('workspace.changed', { context: null })
+  assert.deepEqual(await hereOf(worker), [['t1', 'none']])
+  await worker.deactivate()
+})
+
+test('보고 있는 워크스페이스가 바뀌면 1초 모으기를 기다리지 않고 패널에 보낸다. 같은 context 는 다시 보내지 않는다', async () => {
+  const worker = await mountWorker(main, { host: host([agent('t1', 'working', 'a')]) })
+  await worker.request('sessions.get')
+  await wait() // 시작 때 목록은 보낸 상태에서
+  const posted = () => worker.posts.filter((p) => p.event === 'sessions.changed').length
+  const before = posted()
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await until(() => posted() === before + 1, 500) // 1초 모으기보다 짧게만 기다린다
+  assert.equal(posted(), before + 1)
+  const last = worker.posts.at(-1)?.payload as { rows: { here?: boolean }[] }
+  assert.equal(last.rows[0].here, true)
+  // 같은 내용(제목·브랜치만 다름)과 반복은 다시 보내지 않는다. 게시 여부는 lastPanel 비교에 가려지므로 snapshot 의 rev 로 본다
+  // (터미널 순서만 바뀐 경우는 아래 터미널 둘짜리 테스트에서 본다)
+  const revNow = () => (worker.posts.filter((p) => p.event === 'sessions.changed').at(-1)?.payload as { rev: number }).rev
+  await wait() // 첫 이벤트가 부른 다시 읽기가 끝나 snapshot 이 더 불리지 않을 때까지
+  const n = revNow()
+  await worker.emit('workspace.changed', { context: { workspaceId: 'w1', branch: 'dev', displayName: 'y', terminals: [{ id: 't1', title: '다른 이름' }] } })
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await pause(50) // 아무것도 나가지 않는지 보는 곳이라 짧게만 기다린다
+  assert.equal(posted(), before + 1)
+  await worker.emit('workspace.changed', ctx('w3', 'tz'))
+  await until(() => posted() === before + 2, 500)
+  assert.equal(revNow(), n + 1, '같은 context 에서는 snapshot 을 만들지 않아야 함 (rev 가 한 번만 늘어난다)')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await until(() => posted() === before + 3, 500)
+  await worker.emit('workspace.changed', { context: null })
+  await worker.emit('workspace.changed', { context: null })
+  await until(() => posted() === before + 4, 500)
+  await pause(50) // 두 번째 null 이 더 보내지 않는지
+  assert.equal(posted(), before + 4) // w1, w3, 다시 w1, null 각각 한 번씩
+  await worker.deactivate()
+})
+
+test('보고 있는 워크스페이스: 터미널 순서만 바뀐 context 는 snapshot 을 만들지 않고, 터미널이 바뀌어도 표시가 같으면 보내지 않는다', async () => {
+  const worker = await mountWorker(main, { host: host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]) })
+  await worker.request('sessions.get')
+  await wait() // 시작 때 목록은 보낸 상태에서
+  const sent = () => worker.posts.filter((p) => p.event === 'sessions.changed').map((p) => p.payload as { rev: number })
+  const before = sent().length
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await until(() => sent().length === before + 1, 500)
+  assert.equal(sent().length, before + 1)
+  const n = sent().at(-1)!.rev
+  // 순서만 다르다: 같은 곳을 보고 있으니 snapshot 도 만들지 않는다 (만들면 rev 가 하나 늘어난다)
+  await worker.emit('workspace.changed', ctx('w1', 't2', 't1'))
+  await pause(50) // 바로 다음 이벤트의 publish(0) 와 한 번으로 합쳐져 가려지지 않게
+  // 터미널이 하나 줄었다: 고를 줄은 그대로(같은 워크스페이스)라 snapshot 은 만들지만 패널에는 보내지 않는다
+  await worker.emit('workspace.changed', ctx('w1', 't2'))
+  await pause(50) // 아무것도 나가지 않는지 보는 곳이라 짧게만 기다린다
+  assert.equal(sent().length, before + 1, '표시가 같으면 패널에 다시 보내지 않는다')
+  // 다른 곳으로 옮겨 표시를 바꾸면, 그때 나간 snapshot 의 rev 로 그 사이에 몇 번 만들었는지 본다
+  await worker.emit('workspace.changed', ctx('w3', 'tz'))
+  await until(() => sent().length === before + 2, 500)
+  assert.equal(sent().at(-1)!.rev, n + 2, '순서만 바뀐 context 는 건너뛰고, 터미널이 바뀐 것과 w3 만 snapshot 을 만든다')
+  await worker.deactivate()
+})
+
+test('보고 있는 워크스페이스: context 에 workspaceId 가 없어도 터미널로 찾고, 같은 워크스페이스의 채팅 행도 고른다', async () => {
+  const chatIn = { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: T0, sessionId: 'sess-c' }
+  const ws = { workspaces: [...WS.workspaces.slice(0, 1), { ...WS.workspaces[0], id: 'w3', name: 'other' }], truncated: false }
+  const h = host([], {
+    'workspace.list': ws,
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', 'a'), chatIn] : p?.workspaceId === 'w3' ? [agent('t3', 'working', 'c')] : [] })
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx(undefined, 't1'))
+  assert.deepEqual(await hereOf(worker), [['s:sess-c', true], ['t1', true], ['t3', 'none']])
+  await worker.deactivate()
+})
+
+test('첫 sync 가 끝나기 전에 workspace.changed 가 와도 빈 목록은 나가지 않고, 첫 목록에 here 가 붙는다', async () => {
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => { release = r })
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': async (p: { workspaceId?: string }) => {
+        await gate
+        return { agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', 'a')] : [] }
+      },
+      'terminal.focus': { focused: true }
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: KO
+  })
+  const worker = await mountWorker(main, { host: h })
+  const early = worker.emit('workspace.changed', ctx('w1', 't1')) // 새 구독자는 현재 context 를 바로 받는다
+  await new Promise((r) => setTimeout(r, 100))
+  const sent = () => worker.posts.filter((p) => p.event === 'sessions.changed').map((p) => p.payload as { rows: { key: string; here?: boolean }[] })
+  assert.equal(sent().length, 0, '첫 sync 전에 빈 목록이 나가면 패널이 "세션 없음"을 보여 준다')
+  release()
+  await early
+  await worker.request('sessions.get')
+  await wait()
+  assert.deepEqual(sent()[0]?.rows.map((r) => [r.key, r.here]), [['t1', true]])
+  await worker.deactivate()
+})

@@ -14,6 +14,7 @@ import {
   cut,
   displayTitle,
   expired,
+  focusedKeys,
   hasQuestion,
   notifyKind,
   oldestWaiting,
@@ -25,6 +26,7 @@ import {
   stopVerdict,
   waitScreen,
   type AgentState,
+  type Focus,
   type Row
 } from './sessions'
 
@@ -132,6 +134,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   let stops = new Map<string, number>()
   /** 지난 실행에서 저장해 둔 멈춤 표시 가운데, 지금 상태에도 맞는지 아직 목록과 맞춰 보지 않은 줄 (settleMarks) */
   const uncheckedStops = new Set<string>()
+  /** 지금 Orca 에서 보고 있는 워크스페이스 (workspace.changed). 칩에 눈 표시를 붙일 때만 쓴다 */
+  let focus: Focus = null
 
   const minor = () => (orca.api.major > 1 ? 99 : orca.api.minor)
   const retryAfter = (e: unknown) => (e as { retryAfterMs?: number })?.retryAfterMs ?? 2_000
@@ -142,7 +146,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const snapshot = (): Snapshot => {
     const list = sortRows(visible())
-    return { rev: ++rev, rows: list, counts: countByCategory(list) }
+    const here = focusedKeys(list, focus)
+    return { rev: ++rev, rows: here.size ? list.map((r) => (here.has(r.key) ? { ...r, here: true } : r)) : list, counts: countByCategory(list) }
   }
 
   // ── 패널·상태 표시줄 갱신 ──────────────────────────────────────────────
@@ -890,7 +895,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     void refreshPreviews()
     watchWaits()
   })
-  orca.events.on('workspace.changed', syncSoon)
+  orca.events.on('workspace.changed', (e: { context: { workspaceId?: string; terminals: { id: string }[] } | null }) => {
+    syncSoon()
+    // 보고 있는 워크스페이스가 바뀌었을 때만 패널에 바로 알린다 (탭 제목·순서만 바뀐 이벤트는 건너뜀)
+    const next: Focus = e.context && { workspaceId: e.context.workspaceId, terminals: e.context.terminals.map((x) => ({ id: x.id })) }
+    const sig = (f: Focus) => JSON.stringify(f && [f.workspaceId ?? null, f.terminals.map((x) => x.id).sort()])
+    if (sig(next) === sig(focus)) return
+    focus = next
+    if (ready) publish(0) // 첫 sync 전에는 목록이 비어 있다. 그 뒤의 publish() 가 focus 를 읽어 here 를 붙인다
+  })
   orca.events.on('workspace.created', syncSoon)
   orca.events.on('workspace.removed', syncSoon)
 

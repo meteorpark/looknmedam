@@ -1,7 +1,7 @@
 // 패널 칩 HTML·상태 표시줄 문구·화면 글자 (순수 함수)
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
-import { ago, chipHtml, esc, listHtml, splitProject, tabsHtml } from './chips'
+import { ago, changedAt, chipHtml, esc, firstFit, listHtml, listItems, splitProject, tabsHtml } from './chips'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, waitScreen, type Row } from './sessions'
 import * as sessions from './sessions'
@@ -305,4 +305,103 @@ test('상태 표시줄 아이콘: 평소에는 사이드바 패널과 같은 종
   assert.equal(sessions.statusIcon(countByCategory([])), 'bell')
   assert.equal(sessions.statusIcon(countByCategory([row('t3', 'blocked', '허용할까요'), halted('t4')])), 'warning')
   assert.equal(sessions.statusIcon(countByCategory([halted('t4'), row('t2', 'done', '끝')])), 'error')
+})
+
+// ── 지금 보고 있는 워크스페이스 표시 ──────────────────────────────────────
+const at = (key: string, workspaceId: string | null, extra: Partial<Row> = {}): Row => ({ ...row(key, 'working', key), workspaceId, ...extra })
+
+test('focusedKeys: 포커스가 없으면 아무것도 고르지 않는다', () => {
+  assert.equal(sessions.focusedKeys([at('t1', 'w1')], null).size, 0)
+})
+
+test('focusedKeys: 터미널 id 가 맞는 행, 같은 워크스페이스의 채팅 행을 고른다', () => {
+  const rows = [at('t1', 'w1'), at('c1', 'w1', { terminalId: null, chat: true }), at('t2', 'w2')]
+  assert.deepEqual([...sessions.focusedKeys(rows, { workspaceId: 'w1', terminals: [{ id: 't1' }] })].sort(), ['c1', 't1'])
+})
+
+test('focusedKeys: 채팅 행은 focus.workspaceId 만으로도 맞는다 (터미널이 없어도)', () => {
+  const rows = [at('c1', 'w1', { terminalId: null, chat: true }), at('t2', 'w2')]
+  assert.deepEqual([...sessions.focusedKeys(rows, { workspaceId: 'w1', terminals: [] })], ['c1'])
+})
+
+test('focusedKeys: focus.workspaceId 가 목록이 쓰는 id 가 아니어도 터미널로 이어서 채팅 행을 고른다', () => {
+  const rows = [at('t1', 'w1'), at('c1', 'w1', { terminalId: null, chat: true }), at('t2', 'w2')]
+  assert.deepEqual([...sessions.focusedKeys(rows, { workspaceId: 'unknown-id', terminals: [{ id: 't1' }] })].sort(), ['c1', 't1'])
+})
+
+test('focusedKeys: 다른 워크스페이스의 행은 고르지 않는다', () => {
+  const rows = [at('t2', 'w2'), at('t3', null)]
+  assert.equal(sessions.focusedKeys(rows, { workspaceId: 'w1', terminals: [{ id: 'tx' }] }).size, 0)
+})
+
+test('focusedKeys: context 에 workspaceId 가 없으면 터미널로 워크스페이스를 찾아 같은 곳의 채팅 행도 고른다', () => {
+  const rows = [at('t1', 'w1'), at('c1', 'w1', { terminalId: null, chat: true }), at('t2', 'w2')]
+  assert.deepEqual([...sessions.focusedKeys(rows, { terminals: [{ id: 't1' }] })].sort(), ['c1', 't1'])
+})
+
+/** 칩 맨 바깥 div 의 속성들 */
+const chipAttrs = (html: string) => (html.match(/^<div ([^>]*)>/)?.[1] ?? '')
+/** 칩 안 요소들의 class 이름 모두 */
+const classesIn = (html: string) => [...html.matchAll(/class="([^"]*)"/g)].flatMap((x) => x[1].split(' '))
+
+test('칩: 보고 있는 워크스페이스면 here 클래스·눈 아이콘이 붙고, 설명은 칩 툴팁과 화면 낭독기용 글자로 준다', () => {
+  const html = chip({ ...row('t1', 'done', '정리'), here: true }, 'ko')
+  assert.ok(html.includes('class="chip st-done here"'), html)
+  // 여러 칩에 같이 붙어 "현재"로만 읽히는 aria-current 는 쓰지 않는다
+  assert.ok(!/\baria-current=/.test(html))
+  // 눈은 꾸밈이라 aria-hidden, 13px 아이콘에 따로 title 을 달지 않는다
+  assert.ok(html.includes('<span class="eye" aria-hidden="true"><svg viewBox="0 0 16 16"'))
+  assert.ok(html.indexOf('class="eye"') < html.indexOf('class="name"'))
+  assert.ok(html.includes('</svg></span><span class="name">'))
+  // 칩 툴팁: 마지막 "눌러서 …" 줄 바로 앞에 한 줄
+  assert.match(chipAttrs(html), /title="정리\n홈페이지 · 완료 · 10분 전\n지금 보고 있는 워크스페이스\n[^\n"]+"/)
+  assert.ok(chip({ ...row('t1', 'done', '정리'), here: true }, 'en').includes(`\nThe workspace you&#39;re viewing\n`))
+  // 화면 낭독기: 워크스페이스 이름 바로 뒤에 보이지 않는 글자
+  assert.ok(html.includes('<span class="ws">홈페이지</span><span class="sr"> (지금 보고 있는 워크스페이스)</span><span class="rest">'), html)
+})
+
+test('칩: 보고 있지 않으면 here 클래스·눈·낭독기 글자·툴팁 줄이 없다', () => {
+  for (const r of [row('t1', 'done', '정리'), { ...row('t1', 'done', '정리'), here: false }]) {
+    // 글자 안의 "there"·"where" 같은 말에 걸리지 않게 class·속성만 본다
+    const html = chip({ ...r, title: 'where is there' }, 'en')
+    const cls = classesIn(html)
+    assert.ok(!cls.includes('here') && !cls.includes('eye') && !cls.includes('sr'), html)
+    assert.ok(!/\baria-current=/.test(html))
+    assert.ok(!html.includes(t('en').viewing.replace(/'/g, '&#39;')))
+    assert.ok(html.includes('class="chip st-done"'))
+  }
+})
+
+test('목록 조각: 칩마다 하나, 빈 안내도 하나. listHtml 은 이어 붙인 것', () => {
+  const rows = [row('t1', 'working', '빌드'), row('t2', 'done', '정리')]
+  const c = countByCategory(rows)
+  const items = listItems(rows, c, 'all', NOW, BLOB, 'ko')
+  assert.equal(items.length, 2)
+  assert.ok(items.every((x) => x.startsWith('<div class="chip ') && x.endsWith('</div>')))
+  assert.equal(items.join(''), listHtml(rows, c, 'all', NOW, BLOB, 'ko'))
+  assert.deepEqual(listItems(rows, c, 'waiting', NOW, BLOB, 'ko'), ['<div class="empty">해당 세션 없음</div>'])
+  assert.equal(listItems([], countByCategory([]), 'all', NOW, BLOB, 'ko').length, 1)
+})
+
+test('바뀐 칩 찾기: 개수가 같으면 다른 자리만, 처음이거나 개수가 다르면 null (전부 다시 그림)', () => {
+  assert.equal(changedAt(undefined, ['a']), null)
+  assert.equal(changedAt(['a', 'b'], ['a']), null)
+  assert.equal(changedAt(['a'], ['a', 'b']), null)
+  assert.deepEqual(changedAt(['a', 'b', 'c'], ['a', 'b', 'c']), [])
+  assert.deepEqual(changedAt(['a', 'b', 'c'], ['a', 'x', 'y']), [1, 2])
+  // 순서만 바뀌어도 자리별로 비교한다 (자리 i 에는 늘 i 번째 칩이 온다)
+  assert.deepEqual(changedAt(['a', 'b'], ['b', 'a']), [0, 1])
+  assert.deepEqual(changedAt([], []), [])
+})
+
+test('탭 여백 고르기: 들어가는 첫 단계, 하나도 안 들어가면 첫 단계(넉넉한 여백으로 줄바꿈)', () => {
+  const levels = ['roomy', 'tight', 'nodot'] as const
+  assert.equal(firstFit(levels, () => true), 'roomy')
+  assert.equal(firstFit(levels, (l) => l !== 'roomy'), 'tight')
+  assert.equal(firstFit(levels, (l) => l === 'nodot'), 'nodot')
+  assert.equal(firstFit(levels, () => false), 'roomy')
+  // 넉넉한 쪽부터 재고, 들어가면 더 재지 않는다
+  const tried: string[] = []
+  firstFit(levels, (l) => (tried.push(l), l === 'tight'))
+  assert.deepEqual(tried, ['roomy', 'tight'])
 })

@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.13.1-0891b2?style=flat-square" alt="Version 0.13.1" />
+  <img src="https://img.shields.io/badge/version-0.14.0-0891b2?style=flat-square" alt="Version 0.14.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -54,7 +54,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 
 - **Status bar**: a bell icon (the same one as the sidebar panel) with counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). With nothing waiting but a stopped session, it reads `Stopped 1 · Done 1` and turns red. Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.
 - **Shortcut `Cmd+Option+L`** (command palette: `Looknme Dam: Go to the session waiting for approval`): jump straight to the terminal that has waited longest for approval.
-- **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Stopped · Done · Working · Seen` tabs.
+- **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Stopped · Done · Working · Seen` tabs. In a narrow sidebar the tab row tightens its spacing and then hides the color dots to stay on one line, and wraps only when even that does not fit.
   - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border, stopped chips a red one.
   - Order: approval → stopped → done → working → seen; within a group, the one waiting longest comes first.
   - Click a chip to jump to its terminal. Opening a done or stopped chip, or pressing `✓`, moves it to `Seen`. `Mark all done as seen` does it for every done chip (stopped ones stay).
@@ -64,6 +64,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - After you approve, Orca keeps reporting "needs approval" until the approved command finishes, which can take a while. While a terminal waits for approval, the plugin re-reads its bottom lines every 3 seconds (every 10 seconds once it has lasted over 2 minutes); once the approval prompt it saw is gone and a busy marker ("esc to interrupt") shows, the chip turns to `Working`. If the prompt comes back or the busy marker disappears, so does the approval chip (a prompt that comes back within 10 seconds of your approval does not notify again). This too is a guess from screen text: when it cannot tell, the chip stays on approval until Orca updates it.
   - Titles follow the session title Orca gives plugins (the Claude Code conversation name) and update within 20 seconds. A tab you renamed by hand is not visible to plugins, so it is not followed. While the tab still shows the default `Claude Code` (for example when Claude Code does not summarize the topic), the title from Orca's session history (the conversation name or the start of the first message) is used instead.
   - Agents running in Orca's chat pane are marked `chat`. They have no terminal, so clicking opens their workspace.
+  - The chips of the workspace you are viewing in Orca get a light teal background, an eye icon before the title and a bold workspace name, so you can tell which chips belong to what is on screen. If that workspace has several sessions, all of them are marked (Orca does not tell plugins which terminal tab is in front). A `Seen` chip is not dimmed while its workspace is on screen. If Orca does not pass the id of the workspace on screen to plugins, it is found through its terminals, so a workspace that only has chat agents is not marked.
   - Colors follow your Orca theme (light or dark).
 - **Dam**: raises a hand when approval is needed, squeezes his eyes shut when stopped, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, red ■, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
 - **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
