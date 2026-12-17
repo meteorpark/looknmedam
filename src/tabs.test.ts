@@ -1,6 +1,6 @@
 // Orca 탭 줄 정보 해석 (순수 함수). 자료는 모두 지어낸 값이다
 import { assert, test } from 'orca/testing'
-import { parseChatNames, parseFolders, parseLayout, remember, sameFront, sameName, tabName, tabNames, unknownFolders, type Layout, type Seen } from './tabs'
+import { paneKey, parseLayout, parseNames, sameFront, sameTab, sameTitles, tabName, tabNames, type Layout, type Pane } from './tabs'
 
 /** 터미널 창 하나 */
 const term = (handle: string, title: string, paneTitle?: string) => ({
@@ -17,9 +17,16 @@ const reply = (...roots: unknown[]) => ({
 test('배치: 창 하나짜리 탭들. 묶음의 activeTabId 인 탭만 앞', () => {
   const layout = parseLayout(reply(group('tab2', tab('tab1', '서버 띄우기', term('term_a', '서버 띄우기')), tab('tab2', ' 문서 정리 ', term('term_b', '문서 정리')))))
   assert.ok(layout)
-  const at = { paneTitle: '', tabPanes: ['term_a'], worktreeId: 'wt0', folder: 'folder-0' }
-  assert.deepEqual(layout.get('term_a'), { ...at, tabId: 'tab1', tabTitle: '서버 띄우기', liveTitle: '서버 띄우기', front: false })
-  assert.deepEqual(layout.get('term_b'), { ...at, tabId: 'tab2', tabTitle: '문서 정리', liveTitle: '문서 정리', tabPanes: ['term_b'], front: true })
+  const at = { paneTitle: '', tabPanes: ['term_a'] }
+  assert.deepEqual(layout.get('term_a'), { ...at, tabId: 'tab1', tabTitle: '서버 띄우기', liveTitle: '서버 띄우기', leafId: 'leaf-term_a', front: false })
+  assert.deepEqual(layout.get('term_b'), { ...at, tabId: 'tab2', tabTitle: '문서 정리', liveTitle: '문서 정리', leafId: 'leaf-term_b', tabPanes: ['term_b'], front: true })
+})
+
+test('배치: 창의 leafId 를 담고, 없으면 빈 값', () => {
+  const noLeaf = { type: 'terminal', handle: 'term_b', tabId: 'x', title: 'b' }
+  const layout = parseLayout(reply(group('t1', tab('t1', 'a', term('term_a', 'a')), tab('t2', 'b', noLeaf))))
+  assert.equal(layout?.get('term_a')?.leafId, 'leaf-term_a')
+  assert.equal(layout?.get('term_b')?.leafId, '')
 })
 
 test('배치: 창을 나눈 탭은 창마다 한 자리, 창 개수와 앞/뒤를 함께 쓴다 (중첩 split 포함)', () => {
@@ -92,150 +99,73 @@ test('배치: 수십 단으로 깊은 트리는 믿지 않는다 (null)', () => 
   assert.equal(parseLayout(reply(groups)), null)
 })
 
-/** 탭 하나짜리 배치. panes: [터미널 id, 터미널 제목, 창 제목?][] */
-const oneTab = (title: string, panes: [string, string, string?][], worktreePath = '/work/myapp', worktreeId = 'wt'): Layout => {
+/** 탭 하나(tab id 't1')짜리 배치. panes: [터미널 id, 창 title, 창 제목?][]. 창의 leafId 는 `leaf-<터미널 id>` */
+const oneTab = (title: string, panes: [string, string, string?][]): Layout => {
   const nodes = panes.map(([id, live, paneTitle]) => term(id, live, paneTitle))
   const tree = nodes.reduce((acc, n) => (acc ? split(acc, n) : n), null as unknown)
-  const layout = parseLayout({ ok: true, result: { terminals: [], visualLayouts: [{ worktreeId, worktreePath, root: group('t1', tab('t1', title, tree)) }] } })
+  const layout = parseLayout({ ok: true, result: { terminals: [], visualLayouts: [{ worktreeId: 'wt', worktreePath: '/work/myapp', root: group('t1', tab('t1', title, tree)) }] } })
   assert.ok(layout)
   return layout
 }
-const none: Seen = new Map()
+/** 에이전트 목록의 터미널 이름: paneKey `t1:leaf-<터미널 id>` → 이름 */
+const listed = (...pairs: [string, string][]) => new Map(pairs.map(([id, name]) => [`t1:leaf-${id}`, name]))
 
-test('탭 이름: 창 하나는 터미널 제목과 다른 탭 이름을 쓰고, 같으면(앞 기호만 달라도) 창 제목 또는 없음', () => {
-  assert.equal(tabName(oneTab('결제 화면 고치기', [['term_a', '✳ 터미널 제목']]), none, 'term_a'), '결제 화면 고치기')
-  assert.equal(tabName(oneTab('결제 화면 고치기', [['term_a', '터미널 제목', '창 제목']]), none, 'term_a'), '결제 화면 고치기')
-  assert.equal(tabName(oneTab('✳ 터미널 제목', [['term_a', '⠐ 터미널 제목']]), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('터미널 제목', [['term_a', '터미널 제목', '창 제목']]), none, 'term_a'), '창 제목')
-  assert.equal(tabName(oneTab('', [['term_a', '터미널 제목']]), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('아무 이름', [['term_a', 'x']]), none, 'term_없음'), '')
+test('탭 이름: 창 하나는 창 title 이 터미널 제목이든 탭 이름과 같든 에이전트 목록의 이름 (창 제목이 있어도)', () => {
+  const names = listed(['term_a', 'Fix login'])
+  // 창이 올라와 있음: 창 title = 터미널 제목
+  assert.equal(tabName(oneTab('Fix login', [['term_a', '✳ 터미널 제목']]), names, 'term_a'), 'Fix login')
+  // 창이 쉬고 있음: 창 title = 탭 이름 (0.16.0 은 이 뒤 앞의 상태로 돌아오면 이름을 잃었다)
+  assert.equal(tabName(oneTab('Fix login', [['term_a', 'Fix login']]), names, 'term_a'), 'Fix login')
+  assert.equal(tabName(oneTab('Fix login', [['term_a', 'Fix login', '창 제목']]), names, 'term_a'), 'Fix login')
 })
 
-test('탭 이름: 폴더 이름 기본값(폴더, 폴더 · 2, Windows 경로)과 Terminal 2 는 자동 이름이라 쓰지 않는다', () => {
-  assert.equal(tabName(oneTab('myapp', [['term_a', '터미널 제목']]), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('myapp · 2', [['term_a', '터미널 제목']]), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('myapp · 12', [['term_a', '터미널 제목']], '/work/myapp/'), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('myapp', [['term_a', '터미널 제목']], 'C:\\work\\myapp'), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('myapp · 2', [['term_a', '터미널 제목']], 'C:\\work\\myapp\\'), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('Terminal 2', [['term_a', '터미널 제목']]), none, 'term_a'), '')
-  assert.equal(tabName(oneTab('terminal', [['term_a', '터미널 제목']]), none, 'term_a'), '')
-  // 폴더 이름과 비슷하기만 한 것은 사람이 정한 이름이다
-  assert.equal(tabName(oneTab('myapp 정리', [['term_a', '터미널 제목']]), none, 'term_a'), 'myapp 정리')
-  assert.equal(tabName(oneTab('myapp · 두 번째', [['term_a', '터미널 제목']]), none, 'term_a'), 'myapp · 두 번째')
-  assert.equal(tabName(oneTab('myapp', [['term_a', '터미널 제목']], ''), none, 'term_a'), 'myapp')
+test('탭 이름: 에이전트 목록에 없으면 창 제목, 그것도 없으면 빈 값. 없는 터미널도 빈 값', () => {
+  assert.equal(tabName(oneTab('Fix login', [['term_a', '터미널 제목', '창 제목']]), new Map(), 'term_a'), '창 제목')
+  assert.equal(tabName(oneTab('Fix login', [['term_a', '터미널 제목']]), new Map(), 'term_a'), '')
+  assert.equal(tabName(oneTab('Fix login', [['term_a', '터미널 제목']]), listed(['term_b', '다른 탭']), 'term_a'), '')
+  assert.equal(tabName(oneTab('Fix login', [['term_a', 'x']]), listed(['term_a', 'Fix login']), 'term_없음'), '')
 })
 
-test('폴더 이름 지도: worktreeId → 경로의 마지막 마디. 빈 경로는 건너뛰고, 모양이 다르면 null', () => {
-  const folders = parseFolders({
+test('탭 이름: 창을 나눈 탭은 창 제목이 먼저, 없으면 자기 창의 목록 이름 (옆 창의 이름은 쓰지 않는다)', () => {
+  const layout = oneTab('Deploy check', [['term_a', '왼쪽 제목', '서버 로그'], ['term_b', '오른쪽 제목'], ['term_c', '아래 제목']])
+  const names = listed(['term_a', 'Deploy check'], ['term_b', 'Deploy check'])
+  assert.deepEqual(['term_a', 'term_b', 'term_c'].map((id) => tabName(layout, names, id)), ['서버 로그', 'Deploy check', ''])
+  assert.deepEqual([...tabNames(layout, names)], [['term_a', '서버 로그'], ['term_b', 'Deploy check']])
+  assert.equal(tabNames(null, names).size, 0)
+})
+
+test('탭 이름: leafId 가 빈 창은 목록에서 찾지 않는다', () => {
+  const layout = parseLayout({ ok: true, result: { terminals: [], visualLayouts: [{ worktreeId: 'wt', root: group('t1', tab('t1', 'Fix login', { type: 'terminal', handle: 'term_a', title: 'x' })) }] } })
+  assert.ok(layout)
+  assert.equal(tabName(layout, new Map([['t1:', 'Fix login'], ['t1:undefined', 'Fix login']]), 'term_a'), '')
+})
+
+test('탭 이름 목록: chat·terminal 을 나눠 담고, 빈 이름·paneKey 없음·모르는 종류는 빼며, 같은 paneKey 는 먼저 온 것. 모양이 다르면 null', () => {
+  const names = parseNames({
     ok: true,
     result: {
       truncated: false,
-      worktrees: [
-        { worktreeId: 'folder:aaa', path: '/work/myapp' },
-        { worktreeId: 'repo-1::/work/other/', path: '/work/other/' },
-        { worktreeId: 'folder:win', path: 'C:\\work\\myapp-win\\' },
-        { worktreeId: 'folder:empty', path: '' },
-        { worktreeId: 'folder:nopath' },
-        { path: '/work/no-id' },
-        null
-      ]
-    }
-  })
-  assert.deepEqual(folders && [...folders], [['folder:aaa', 'myapp'], ['repo-1::/work/other/', 'other'], ['folder:win', 'myapp-win']])
-  for (const bad of [null, 'x', { ok: false, result: { worktrees: [] } }, { ok: true, result: {} }, { ok: true, result: { worktrees: {} } }]) assert.equal(parseFolders(bad), null)
-})
-
-test('탭 이름: 폴더 워크스페이스(배치에 경로가 없음)는 지도의 폴더 이름으로 거르고, 지도에도 없으면 탭 이름을 쓴다', () => {
-  const plain = oneTab('myapp', [['term_a', '터미널 제목']], '', 'folder:aaa')
-  const second = oneTab('myapp · 2', [['term_a', '터미널 제목']], '', 'folder:aaa')
-  const map = new Map([['folder:aaa', 'myapp']])
-  assert.deepEqual(unknownFolders(plain, new Map()), ['folder:aaa'])
-  assert.deepEqual(unknownFolders(plain, map), [])
-  assert.deepEqual(unknownFolders(oneTab('myapp', [['term_a', 'x']]), new Map()), []) // 경로가 온 워크스페이스는 묻지 않는다
-  assert.equal(tabName(plain, none, 'term_a', map), '')
-  assert.equal(tabName(second, none, 'term_a', map), '')
-  // 지도에도 없거나 빈 값이면(끝내 모름) 탭 이름을 쓴다 (기능이 꺼지지 않게)
-  assert.equal(tabName(plain, none, 'term_a'), 'myapp')
-  assert.equal(tabName(plain, none, 'term_a', new Map([['folder:aaa', '']])), 'myapp')
-  // 배치에서 읽은 폴더 이름이 있으면 그것이 우선
-  assert.equal(tabName(oneTab('myapp', [['term_a', 'x']], '/work/other'), none, 'term_a', new Map([['wt', 'myapp']])), 'myapp')
-})
-
-test('탭 이름: NFD 로 온 폴더 이름과 NFC 탭 이름은 같다고 본다', () => {
-  const nfc = '한글폴더'
-  const nfd = nfc.normalize('NFD')
-  assert.notEqual(nfc, nfd)
-  assert.equal(tabName(oneTab(nfc, [['term_a', '터미널 제목']], `/work/${nfd}`), none, 'term_a'), '')
-  assert.equal(tabName(oneTab(`${nfc} · 2`, [['term_a', '터미널 제목']], '', 'folder:k'), none, 'term_a', new Map([['folder:k', nfd]])), '')
-  assert.equal(tabName(oneTab(nfd, [['term_a', nfc]]), none, 'term_a'), '')
-})
-
-test('탭 이름: 워커가 전에 본 터미널 제목과 같은 탭 이름은 자동 이름 (기억에 없으면 탭 이름)', () => {
-  const layout = oneTab('옛 터미널 제목', [['term_a', '새 터미널 제목']])
-  assert.equal(tabName(layout, none, 'term_a'), '옛 터미널 제목')
-  const seen: Seen = new Map()
-  remember(seen, 'term_a', '✳ 옛 터미널 제목')
-  assert.equal(tabName(layout, seen, 'term_a'), '')
-  // 다른 터미널이 본 제목은 상관없다
-  const other: Seen = new Map([['term_b', ['옛 터미널 제목']]])
-  assert.equal(tabName(layout, other, 'term_a'), '옛 터미널 제목')
-})
-
-test('탭 이름: 창을 나눈 탭은 창 제목이 먼저, 없으면 자동이 아닌 탭 이름', () => {
-  // 이름을 안 바꿈: 탭 이름 = 활성 창의 터미널 제목 → 두 창 모두 없음
-  const plain = oneTab('왼쪽 제목', [['term_a', '왼쪽 제목'], ['term_b', '오른쪽 제목']])
-  assert.deepEqual([tabName(plain, none, 'term_a'), tabName(plain, none, 'term_b')], ['', ''])
-  // 폴더 이름 기본값 → 두 창 모두 없음
-  const folder = oneTab('myapp', [['term_a', '왼쪽 제목'], ['term_b', '오른쪽 제목']])
-  assert.deepEqual([tabName(folder, none, 'term_a'), tabName(folder, none, 'term_b')], ['', ''])
-  // 손으로 바꿈 → 두 창 모두 탭 이름
-  const renamed = oneTab('결제 작업', [['term_a', '왼쪽 제목'], ['term_b', '오른쪽 제목']])
-  assert.deepEqual([tabName(renamed, none, 'term_a'), tabName(renamed, none, 'term_b')], ['결제 작업', '결제 작업'])
-  // 창 제목이 있는 창은 창 제목
-  const titled = oneTab('결제 작업', [['term_a', '왼쪽 제목', '서버 로그'], ['term_b', '오른쪽 제목']])
-  assert.deepEqual([tabName(titled, none, 'term_a'), tabName(titled, none, 'term_b')], ['서버 로그', '결제 작업'])
-  const titledPlain = oneTab('왼쪽 제목', [['term_a', '왼쪽 제목', '서버 로그'], ['term_b', '오른쪽 제목']])
-  assert.deepEqual([tabName(titledPlain, none, 'term_a'), tabName(titledPlain, none, 'term_b')], ['서버 로그', ''])
-  assert.deepEqual([...tabNames(titledPlain, none)], [['term_a', '서버 로그']])
-  assert.equal(tabNames(null, none).size, 0)
-})
-
-test('기억한 터미널 제목: 앞 기호를 떼고, 같은 값은 한 번만, 8개가 넘으면 오래된 것부터 버린다', () => {
-  const seen: Seen = new Map()
-  remember(seen, 'term_a', '✳ 작업 하나')
-  remember(seen, 'term_a', '⠐ 작업 하나')
-  remember(seen, 'term_a', '  ')
-  remember(seen, 'term_a', null)
-  remember(seen, 'term_a', undefined)
-  assert.deepEqual(seen.get('term_a'), ['작업 하나'])
-  for (let i = 1; i <= 9; i++) remember(seen, 'term_a', `제목 ${i}`)
-  assert.deepEqual(seen.get('term_a'), ['제목 2', '제목 3', '제목 4', '제목 5', '제목 6', '제목 7', '제목 8', '제목 9'])
-  // 이미 있는 값은 최근으로 옮겨질 뿐 늘지 않는다
-  remember(seen, 'term_a', '제목 3')
-  assert.deepEqual(seen.get('term_a'), ['제목 2', '제목 4', '제목 5', '제목 6', '제목 7', '제목 8', '제목 9', '제목 3'])
-  remember(seen, '', '제목')
-  assert.ok(!seen.has(''))
-})
-
-test('채팅 이름: kind 가 chat 이고 이름이 있는 것만, 모양이 다르면 null', () => {
-  const names = parseChatNames({
-    ok: true,
-    result: {
       agents: [
         { kind: 'chat', paneKey: 'structured-agent-session-aaa:1', title: ' 회의록 정리 ' },
         { kind: 'chat', paneKey: 'structured-agent-session-bbb:2', title: '  ' },
         { kind: 'chat', paneKey: 'structured-agent-session-ccc:3' },
-        { kind: 'terminal', paneKey: 'tab-x:leaf', title: '터미널 탭' },
+        { kind: 'terminal', paneKey: 'tab-x:leaf-1', title: 'Deploy check' },
+        { kind: 'terminal', paneKey: 'tab-x:leaf-1', title: '나중에 온 이름' },
+        { kind: 'terminal', title: 'paneKey 없음' },
+        { kind: 'terminal', paneKey: '', title: '빈 paneKey' },
+        { kind: 'browser', paneKey: 'tab-y:leaf-2', title: '모르는 종류' },
         null,
         'x'
       ]
     }
   })
-  assert.deepEqual(names && [...names], [['structured-agent-session-aaa:1', '회의록 정리']])
-  for (const bad of [null, { ok: false, result: { agents: [] } }, { ok: true, result: {} }, { ok: true, result: { agents: {} } }]) assert.equal(parseChatNames(bad), null)
+  assert.ok(names)
+  assert.deepEqual([...names.chat], [['structured-agent-session-aaa:1', '회의록 정리']])
+  assert.deepEqual([...names.terminal], [['tab-x:leaf-1', 'Deploy check']])
+  for (const bad of [null, { ok: false, result: { agents: [] } }, { ok: true, result: {} }, { ok: true, result: { agents: {} } }]) assert.equal(parseNames(bad), null)
 })
 
-test('같은 앞/뒤인가: 앞 탭이 바뀌면 다르고, 이름만 바뀐 것은 같다. 이름은 스피너 기호만 바뀐 것을 같다고 본다', () => {
+test('같은 앞/뒤인가: 앞 탭이 바뀌면 다르고, 이름만 바뀐 것은 같다', () => {
   const make = (active: string, title: string) => parseLayout(reply(group(active, tab('t1', title, term('term_a', title)), tab('t2', 'b', term('term_b', 'b')))))
   assert.ok(sameFront(make('t1', '작업'), make('t1', '작업')))
   assert.ok(sameFront(make('t1', '작업'), make('t1', '다른 작업')))
@@ -243,8 +173,36 @@ test('같은 앞/뒤인가: 앞 탭이 바뀌면 다르고, 이름만 바뀐 것
   assert.ok(!sameFront(make('t1', '작업'), parseLayout({ ok: true, result: { terminals: [] } })))
   assert.ok(sameFront(null, null))
   assert.ok(!sameFront(null, make('t1', '작업')))
-  assert.ok(sameName('✳ 작업', '⠐ 작업'))
-  assert.ok(sameName(undefined, ''))
-  assert.ok(!sameName('작업', '다른 작업'))
-  assert.ok(!sameName(undefined, '작업'))
+})
+
+test('같은 제목인가: 스피너 기호만 다른 것은 같고, 탭 title·창 title·창 제목·자리 가운데 하나라도 다르면 다르다', () => {
+  const p: Pane = { tabId: 't1', tabTitle: '✳ Fix login', paneTitle: '', liveTitle: '✳ 터미널 제목', leafId: 'l1', tabPanes: ['term_a'], front: true }
+  assert.ok(sameTitles(p, { ...p, tabTitle: '⠐ Fix login', liveTitle: '⠂ 터미널 제목' }))
+  assert.ok(sameTitles(p, { ...p, front: false })) // 앞/뒤는 sameFront 가 본다
+  for (const diff of [{ tabTitle: 'Deploy check' }, { liveTitle: '다른 제목' }, { paneTitle: '창 제목' }, { tabId: 't2' }, { leafId: 'l2' }]) {
+    assert.ok(!sameTitles(p, { ...p, ...diff }), JSON.stringify(diff))
+  }
+  assert.ok(sameTitles(undefined, undefined))
+  assert.ok(!sameTitles(undefined, p))
+})
+
+test('같은 탭인가: 창 title 만 다르면 같고, 탭 title·창 제목·자리 가운데 하나라도 다르면 다르다', () => {
+  const p: Pane = { tabId: 't1', tabTitle: '✳ Fix login', paneTitle: '', liveTitle: '터미널 제목', leafId: 'l1', tabPanes: ['term_a'], front: true }
+  assert.ok(sameTab(p, { ...p, liveTitle: '전혀 다른 제목' }))
+  assert.ok(sameTab(p, { ...p, tabTitle: '⠐ Fix login' }))
+  for (const diff of [{ tabTitle: 'Deploy check' }, { paneTitle: '창 제목' }, { tabId: 't2' }, { leafId: 'l2' }]) {
+    assert.ok(!sameTab(p, { ...p, ...diff }), JSON.stringify(diff))
+  }
+  assert.ok(sameTab(undefined, undefined))
+  assert.ok(!sameTab(p, undefined))
+  // sameTitles 는 창 title 도 본다
+  assert.ok(!sameTitles(p, { ...p, liveTitle: '전혀 다른 제목' }))
+})
+
+test('paneKey: tabId 와 leafId 가 다 있으면 tabId:leafId, 아니면 빈 값', () => {
+  const p: Pane = { tabId: 't1', tabTitle: '', paneTitle: '', liveTitle: '', leafId: 'l1', tabPanes: [], front: true }
+  assert.equal(paneKey(p), 't1:l1')
+  assert.equal(paneKey({ ...p, leafId: '' }), '')
+  assert.equal(paneKey({ ...p, tabId: '' }), '')
+  assert.equal(paneKey(undefined), '')
 })

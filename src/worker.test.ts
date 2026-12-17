@@ -1865,17 +1865,41 @@ const layoutJson = (...groups: { active: string; tabs: FakeTab[] }[]) => ({
 /** 테스트가 줄였다 되돌릴 원래 간격 */
 const { front: FRONT_MS, layoutFresh: LAYOUT_FRESH_MS } = TIMING
 const CHAT_PANE = 'structured-agent-session-orca-1:chat-1'
-/** 가짜 orca 명령. 명령마다 돌려줄 것을 함수로 받고, 실행한 명령을 적어 둔다 */
-/** 명령 종류: terminal list = 배치, agent list = 채팅 이름, worktree ps = 폴더 이름 */
-const kindOf = (args: readonly string[]) => (args[0] === 'terminal' ? 'layout' : args[0] === 'worktree' ? 'folders' : 'chats')
-function fakeCli(answers: { layout?: () => CliResult; chats?: () => CliResult }) {
+/** 가짜 orca 명령이 받은 인자 전부 (0.16.0 에서 쓰던 워크트리 목록 명령을 더는 실행하지 않는지 본다) */
+const cliArgs: string[][] = []
+/** 명령 종류: terminal list = 배치, agent list = 탭 이름 (그 밖의 명령은 'other') */
+const kindOf = (args: readonly string[]) => (args[0] === 'terminal' ? 'layout' : args[0] === 'agent' ? 'names' : 'other')
+/** 배치 응답에서 Orca 처럼 에이전트 목록을 만든다: 터미널 창마다 paneKey `tabId:leafId` → 탭 이름 */
+function namesFrom(layout: unknown): CliResult {
+  const agents: { kind: string; paneKey: string; title: string }[] = []
+  const panes = (node: unknown, tabId: string, title: string) => {
+    if (!node || typeof node !== 'object') return
+    const n = node as Record<string, unknown>
+    if (typeof n.handle === 'string') return void agents.push({ kind: 'terminal', paneKey: `${tabId}:${String(n.leafId)}`, title })
+    for (const v of Object.values(n)) panes(v, tabId, title)
+  }
+  const groups = ((layout as { result?: { visualLayouts?: { root: { tabs: FakeTab[] } }[] } })?.result?.visualLayouts ?? []).map((l) => l.root)
+  for (const g of groups) for (const t of g.tabs) panes(t.panes, t.tabId, t.title)
+  return { ok: true, json: { ok: true, result: { truncated: false, agents } } }
+}
+const NONE: CliResult = { ok: false, reason: 'none', message: '' }
+/** 가짜 orca 명령. 명령마다 돌려줄 것을 함수로 받고, 실행한 명령을 적어 둔다.
+ *  names 를 주지 않으면 배치 응답의 탭 이름으로 에이전트 목록을 만든다 (Orca 의 agent list 와 같게) */
+function fakeCli(answers: { layout?: () => CliResult; names?: () => CliResult }) {
   const calls: string[] = []
   CLI.run = async (args) => {
+    cliArgs.push([...args])
     const kind = kindOf(args)
     calls.push(kind)
-    return (kind === 'folders' ? undefined : answers[kind]?.()) ?? { ok: false, reason: 'none', message: '' }
+    if (kind === 'layout') return answers.layout?.() ?? NONE
+    if (kind === 'names') {
+      if (answers.names) return answers.names()
+      const l = answers.layout?.()
+      return l?.ok ? namesFrom(l.json) : NONE
+    }
+    return NONE
   }
-  return { count: (kind: 'layout' | 'chats') => calls.filter((c) => c === kind).length }
+  return { count: (kind: 'layout' | 'names') => calls.filter((c) => c === kind).length }
 }
 const okJson = (json: unknown) => (): CliResult => ({ ok: true, json })
 /** w1(my-app) 과 w3(other) 두 워크스페이스 */
@@ -1952,7 +1976,7 @@ test('앞에 있는 탭: 보고 있는 워크스페이스의 뒤 탭 터미널�
 
 test('앞에 있는 탭: 명령이 없거나 실패하면 behind 가 어디에도 없고, cliRetry 안에는 다시 실행하지 않으며 오류는 한 줄만', async () => {
   for (const reason of ['none', 'error'] as const) {
-    const cli = fakeCli({ layout: () => ({ ok: false, reason, message: '지어낸 실패' }), chats: () => ({ ok: false, reason, message: '지어낸 실패' }) })
+    const cli = fakeCli({ layout: () => ({ ok: false, reason, message: '지어낸 실패' }), names: () => ({ ok: false, reason, message: '지어낸 실패' }) })
     try {
       const worker = await mountWorker(main, { host: host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]) })
       await worker.request('sessions.get')
@@ -2004,17 +2028,17 @@ test('앞에 있는 탭: 읽다가 실패로 바뀌면 behind 가 사라지고 �
 test('채팅 이름: 이벤트로 paneKey 를 알게 된 뒤 다음 읽기에서 붙고, 저장해 둔 panes 로 다시 시작하자마자 붙는다', async () => {
   const chatIn = { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: T0, sessionId: 'sess-c' }
   const chats = okJson({ ok: true, result: { agents: [{ kind: 'chat', paneKey: CHAT_PANE, title: '회의 메모 정리' }, { kind: 'terminal', paneKey: 'tab:leaf', title: '터미널' }] } })
-  const cli = fakeCli({ layout: okJson(layoutJson()), chats })
+  const cli = fakeCli({ layout: okJson(layoutJson()), names: chats })
   try {
     const h = host([], { 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [chatIn] : [] }) })
     const worker = await mountWorker(main, { host: h })
     // paneKey 를 모르면 기존 제목 (agent list 도 실행하지 않는다)
     assert.equal((await rowOf(worker, 's:sess-c'))?.title, '')
-    assert.equal(cli.count('chats'), 0)
+    assert.equal(cli.count('names'), 0)
     await worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: CHAT_PANE, state: 'working', receivedAt: T0 + 10, sessionId: 'sess-c' })
     await worker.request('sessions.refresh')
     assert.equal((await rowOf(worker, 's:sess-c'))?.title, '회의 메모 정리')
-    assert.equal(cli.count('chats'), 1)
+    assert.equal(cli.count('names'), 1)
     assert.deepEqual(h.data().storage.panes, { 's:sess-c': CHAT_PANE })
     await worker.deactivate()
 
@@ -2053,16 +2077,19 @@ function tabTest(name: string, fn: () => Promise<void>, over: Partial<typeof TIM
   })
 }
 /** 가짜 orca 명령 (바뀌는 응답용): 실행한 시각을 명령마다 적어 둔다 */
-function liveCli(
-  layout: () => CliResult,
-  chats: () => CliResult = () => ({ ok: false, reason: 'none', message: '' }),
-  folders: () => CliResult = () => ({ ok: false, reason: 'none', message: '' })
-) {
-  const at = { layout: [] as number[], chats: [] as number[], folders: [] as number[] }
+function liveCli(layout: () => CliResult, names?: () => CliResult) {
+  const at = { layout: [] as number[], names: [] as number[], other: [] as number[] }
   CLI.run = async (args) => {
+    cliArgs.push([...args])
     const kind = kindOf(args)
     at[kind].push(Date.now())
-    return kind === 'layout' ? layout() : kind === 'folders' ? folders() : chats()
+    if (kind === 'layout') return layout()
+    if (kind === 'names') {
+      if (names) return names()
+      const l = layout()
+      return l.ok ? namesFrom(l.json) : NONE
+    }
+    return NONE
   }
   return at
 }
@@ -2161,7 +2188,8 @@ tabTest('앞 탭 빠른 확인: 탭 이름이 연달아 바뀌어도 renameSync 
   }
   await pause(1_200) // 앞당긴 sync 가 있었다면 돌 시간
   assert.equal(syncs(h), s0 + 1)
-}, { front: 30 })
+  // 제목이 바뀌어도 빠른 확인은 느려지므로(앞/뒤가 그대로), 이 테스트에서는 느려지지 않게 해 두고 읽기를 이어 간다
+}, { front: 30, frontIdleAfter: 1_000 })
 
 tabTest('앞 탭 빠른 확인: frontIdleAfter 번 내리 같으면 frontIdle 간격으로 늦추고, 바뀌면 front 간격으로 돌아온다', async () => {
   let active = 'tab1'
@@ -2193,7 +2221,7 @@ tabTest('앞에 있는 탭: 배치 정보에 없는 터미널 행(방금 연 터
   )
 })
 
-tabTest('앞에 있는 탭: 배치 읽기는 되고 채팅 이름 읽기만 실패하면 behind 와 이전 채팅 이름이 그대로, 진단 tabs 는 ok', async () => {
+tabTest('앞에 있는 탭: 배치 읽기는 되고 탭 이름 읽기만 실패하면 behind 와 이전 채팅 이름이 그대로, 진단 tabs 는 ok', async () => {
   let chatFail = false
   const chats = { ok: true, result: { agents: [{ kind: 'chat', paneKey: CHAT_PANE, title: '회의 메모 정리' }] } }
   const at = liveCli(okJson(twoTabs('tab1')), () => (chatFail ? { ok: false, reason: 'error', message: '지어낸 실패' } : { ok: true, json: chats }))
@@ -2207,20 +2235,20 @@ tabTest('앞에 있는 탭: 배치 읽기는 되고 채팅 이름 읽기만 실�
   assert.equal((await rowOf(worker, 's:sess-c'))?.title, '회의 메모 정리')
   await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
   chatFail = true
-  TIMING.chatNames = 0
+  TIMING.names = 0
   TIMING.layoutFresh = 0
   await worker.request('sessions.refresh')
-  assert.equal(at.chats.length, 2)
+  assert.equal(at.names.length, 2)
   assert.equal((await rowOf(worker, 's:sess-c'))?.title, '회의 메모 정리')
   assert.equal((await rowOf(worker, 't2'))?.behind, true)
-  // 배치 읽기는 쉬지 않고, 채팅 이름만 자기 재시도 시각까지 쉰다
+  // 배치 읽기는 쉬지 않고, 탭 이름만 자기 재시도 시각까지 쉰다
   const n = at.layout.length
   await worker.request('sessions.refresh')
   assert.equal(at.layout.length, n + 1)
-  assert.equal(at.chats.length, 2)
+  assert.equal(at.names.length, 2)
   const d = await worker.request('report.diagnostics')
   assert.equal(d.tabs, 'ok')
-  assert.equal(d.errors.filter((x) => x.includes('채팅 탭 이름을 읽지 못함')).length, 1)
+  assert.equal(d.errors.filter((x) => x.includes('탭 이름을 읽지 못함')).length, 1)
   assert.equal(d.errors.filter((x) => x.includes('탭 정보를 읽지 못함')).length, 0)
 })
 
@@ -2240,28 +2268,6 @@ tabTest('탭 이름: 배치 읽기가 한 번 실패해도 손으로 바꾼 탭 
   TIMING.namesKeep = 0
   await worker.request('sessions.refresh')
   assert.equal((await rowOf(worker, 't1'))?.title, 'a')
-})
-
-tabTest('탭 이름: 터미널 제목이 바뀐 뒤에도 탭 title 이 옛 터미널 제목에 머물면, 워커가 옛 제목을 본 적 있을 때 행 제목은 새 터미널 제목', async () => {
-  let live = '옛 작업'
-  // 보고 있지 않은 워크스페이스: 탭 title 은 옛 터미널 제목에 머물고, 창의 title(터미널 제목)만 바뀐다
-  liveCli(() => ({ ok: true, json: layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: '옛 작업', panes: termPane('t1', live) }] }) }))
-  let title = '옛 작업'
-  const h = mockHost({
-    results: { 'workspace.list': WS, 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', title)] : [] }) },
-    settings: { notifyWaiting: true, notifyDone: false },
-    storage: KO
-  })
-  const worker = await mount(h)
-  assert.equal((await rowOf(worker, 't1'))?.title, '옛 작업')
-  live = '✳ 새 작업'
-  title = '✳ 새 작업'
-  TIMING.layoutFresh = 0
-  await worker.request('sessions.refresh')
-  assert.equal((await rowOf(worker, 't1'))?.title, '✳ 새 작업')
-  // 처음부터 이 모습이면(옛 제목을 본 적 없음) 탭 이름으로 본다 — 코드 주석에 적은 남는 한계
-  const fresh = await mount(h)
-  assert.equal((await rowOf(fresh, 't1'))?.title, '옛 작업')
 })
 
 tabTest('앞에 있는 탭: 실패한 뒤 cliRetry 안에는 다시 읽지 않고, 지나면 다시 읽는다', async () => {
@@ -2307,102 +2313,6 @@ tabTest('채팅 이름: 저장해 둔 panes 의 사라진 행은 모든 워크�
   assert.deepEqual(h.data().storage.panes, { 's:sess-c': CHAT_PANE })
 })
 
-/** 폴더 워크스페이스(경로 없이 옴)의 배치: 탭 [탭 이름, 터미널 id, 터미널 제목][], 앞 탭은 첫 번째 */
-const folderLayout = (tabs: [string, string, string][], worktreeId = 'folder:f1') => ({
-  ok: true,
-  result: {
-    terminals: [],
-    visualLayouts: [{
-      worktreeId,
-      worktreePath: '',
-      root: { type: 'group', groupId: 'g', activeTabId: 'tab0', tabs: tabs.map(([title, id, live], i) => ({ tabId: `tab${i}`, title, activeLeafId: 'l', panes: termPane(id, live) })) }
-    }]
-  }
-})
-const foldersJson = (...items: [string, string][]) => ({ ok: true, result: { truncated: false, worktrees: items.map(([worktreeId, path]) => ({ worktreeId, path })) } })
-
-tabTest('폴더 이름: 폴더 워크스페이스(배치에 경로 없음)에서 탭 이름이 폴더 이름 기본값이면 행 제목은 터미널 제목', async () => {
-  liveCli(okJson(folderLayout([['myapp', 't1', '서버 작업'], ['myapp · 2', 't2', '문서 작업']])), undefined, okJson(foldersJson(['folder:f1', '/work/myapp'])))
-  const worker = await mount(host([agent('t1', 'working', '서버 작업'), agent('t2', 'working', '문서 작업')]))
-  assert.equal((await rowOf(worker, 't1'))?.title, '서버 작업')
-  assert.equal((await rowOf(worker, 't2'))?.title, '문서 작업')
-})
-
-tabTest('폴더 이름: worktree ps 는 폴더 이름을 모르는 워크스페이스가 있을 때만, id 마다 한 번만 읽는다', async () => {
-  let layout: unknown = folderLayout([['myapp', 't1', '서버 작업']])
-  const at = liveCli(() => ({ ok: true, json: layout }), undefined, okJson(foldersJson(['folder:f1', '/work/myapp'])))
-  const worker = await mount(host([agent('t1', 'working', '서버 작업')]))
-  await worker.request('sessions.get')
-  assert.equal(at.folders.length, 1)
-  TIMING.layoutFresh = 0
-  await worker.request('sessions.refresh')
-  await worker.request('sessions.refresh')
-  assert.ok(at.layout.length >= 3)
-  assert.equal(at.folders.length, 1)
-  // 새 폴더 워크스페이스 → 한 번 더 묻는다. 응답에 없으면 빈 값으로 두고 다시 묻지 않는다 (탭 이름을 쓴다)
-  layout = folderLayout([['다른 폴더', 't1', '서버 작업']], 'folder:f2')
-  await worker.request('sessions.refresh')
-  assert.equal(at.folders.length, 2)
-  assert.equal((await rowOf(worker, 't1'))?.title, '다른 폴더')
-  await worker.request('sessions.refresh')
-  assert.equal(at.folders.length, 2)
-  // 경로가 온 워크스페이스(git)만 있으면 묻지 않는다
-  layout = twoTabs('tab1')
-  await worker.request('sessions.refresh')
-  assert.equal(at.folders.length, 2)
-})
-
-tabTest('폴더 이름: worktree ps 가 실패해도 behind·진단 tabs: ok 는 그대로이고, cliRetry 뒤 다시 읽는다', async () => {
-  let fail = true
-  const at = liveCli(
-    okJson(folderLayout([['myapp', 't1', '서버 작업'], ['myapp · 2', 't2', '문서 작업']])),
-    undefined,
-    () => (fail ? { ok: false, reason: 'error', message: '지어낸 실패' } : { ok: true, json: foldersJson(['folder:f1', '/work/myapp']) })
-  )
-  const worker = await mount(host([agent('t1', 'working', '서버 작업'), agent('t2', 'working', '문서 작업')]))
-  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
-  assert.equal((await rowOf(worker, 't2'))?.behind, true)
-  // 폴더 이름을 끝내 모르면 탭 이름을 쓴다 (기능이 꺼지지 않게)
-  assert.equal((await rowOf(worker, 't1'))?.title, 'myapp')
-  let d = await worker.request('report.diagnostics')
-  assert.equal(d.tabs, 'ok')
-  assert.equal(d.errors.filter((x) => x.includes('폴더 이름을 읽지 못함')).length, 1)
-  assert.equal(d.errors.filter((x) => x.includes('탭 정보를 읽지 못함')).length, 0)
-  assert.equal(at.folders.length, 1)
-  // 재시도 시각 전에는 다시 묻지 않는다 (배치 읽기는 계속)
-  TIMING.layoutFresh = 0
-  const n = at.layout.length
-  await worker.request('sessions.refresh')
-  assert.equal(at.layout.length, n + 1)
-  assert.equal(at.folders.length, 1)
-  fail = false
-  const end = Date.now() + 5_000
-  while (at.folders.length < 2 && Date.now() < end) {
-    await pause(50)
-    await worker.request('sessions.refresh')
-  }
-  assert.equal(at.folders.length, 2)
-  assert.equal((await rowOf(worker, 't1'))?.title, '서버 작업')
-  d = await worker.request('report.diagnostics')
-  assert.equal(d.tabs, 'ok')
-  assert.equal(d.errors.filter((x) => x.includes('폴더 이름을 읽지 못함')).length, 1)
-}, { cliRetry: 200 })
-
-tabTest('탭 이름: 이벤트의 title 로 본 옛 터미널 제목도 자동 이름으로 걸러진다', async () => {
-  let ready = false
-  liveCli(() => (ready
-    ? { ok: true, json: layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: '옛 작업', panes: termPane('t1', '새 작업') }] }) }
-    : { ok: false, reason: 'none', message: '' }))
-  const worker = await mount(host([agent('t1', 'working', '새 작업')]))
-  await worker.request('sessions.get')
-  // 배치 정보를 아직 못 읽는 동안 이벤트로만 옛 제목을 봤다
-  await worker.emit('agent.status.changed', { ...PANE, state: 'working', receivedAt: T0 + 10, title: '✳ 옛 작업' })
-  ready = true
-  TIMING.layoutFresh = 0
-  await worker.request('sessions.refresh')
-  assert.equal((await rowOf(worker, 't1'))?.title, '새 작업')
-}, { cliRetry: 0 })
-
 tabTest('멈춤: 명령이 도는 중에 멈춰도, 결과가 늦게 와서 뒤늦은 패널 갱신·호스트 호출이 없다', async () => {
   let hold: ((r: CliResult) => void) | null = null
   let holding = false
@@ -2443,55 +2353,6 @@ tabTest('멈춤: focusSettle 을 기다리는 중에 멈추면 명령을 실행�
   assert.equal(worker.posts.length, posts)
 }, { focusSettle: 200 })
 
-tabTest('기억 정리: 명령을 못 쓰는 동안에도 닫힌 터미널의 터미널 제목 기억은 지워진다', async () => {
-  // 기억은 밖에서 보이지 않는다 → 지워졌는지를, 같은 id 가 다시 나타났을 때 옛 제목을 자동 이름으로 거르지 않는 것으로 본다
-  let usable = false
-  let list = [agent('t1', 'working', 'a'), agent('t2', 'working', '옛 제목')]
-  liveCli(() => (usable
-    ? { ok: true, json: twoTabs('tab1', ['a', '옛 제목'], ['a', '새 제목']) }
-    : { ok: false, reason: 'none', message: '' }))
-  const h = mockHost({
-    results: { 'workspace.list': WS, 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list : [] }) },
-    settings: { notifyWaiting: true, notifyDone: false },
-    storage: KO
-  })
-  const worker = await mount(h)
-  assert.equal((await rowOf(worker, 't2'))?.title, '옛 제목') // 명령을 못 쓰는 동안 '옛 제목' 을 봤다
-  list = [agent('t1', 'working', 'a')] // t2 가 닫혔다
-  await worker.request('sessions.refresh')
-  assert.equal(await rowOf(worker, 't2'), undefined)
-  // 같은 id 가 다시 나타남: 기억이 남아 있었다면 '옛 제목' 탭 이름을 자동으로 보고 '새 제목' 이 됐을 것
-  list = [agent('t1', 'working', 'a'), agent('t2', 'working', '새 제목')]
-  usable = true
-  TIMING.layoutFresh = 0
-  await worker.request('sessions.refresh')
-  assert.equal((await rowOf(worker, 't2'))?.title, '옛 제목')
-}, { cliRetry: 0 })
-
-tabTest('기억 정리: 에이전트만 끝나고 터미널(탭)이 배치 정보에 남아 있으면, 다시 띄운 에이전트에서도 옛 터미널 제목을 자동 이름으로 거른다', async () => {
-  let live = '옛 작업'
-  let list = [agent('t1', 'working', '옛 작업')]
-  // 탭 title 은 옛 터미널 제목에 머물고, 창의 title(터미널 제목)만 바뀐다
-  liveCli(() => ({ ok: true, json: layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: '옛 작업', panes: termPane('t1', live) }] }) }))
-  const h = mockHost({
-    results: { 'workspace.list': WS, 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list : [] }) },
-    settings: { notifyWaiting: true, notifyDone: false },
-    storage: KO
-  })
-  const worker = await mount(h)
-  assert.equal((await rowOf(worker, 't1'))?.title, '옛 작업') // '옛 작업' 을 터미널 제목으로 봤다
-  // 에이전트가 끝나 목록에서 빠진다 (터미널은 열려 있고 제목만 바뀜)
-  live = '새 작업'
-  list = []
-  TIMING.layoutFresh = 0
-  await worker.request('sessions.refresh')
-  assert.equal(await rowOf(worker, 't1'), undefined)
-  // 같은 터미널에서 에이전트를 다시 띄움: 탭 title '옛 작업' 은 여전히 자동 이름
-  list = [agent('t1', 'working', '새 작업')]
-  await worker.request('sessions.refresh')
-  assert.equal((await rowOf(worker, 't1'))?.title, '새 작업')
-})
-
 tabTest('앞 탭 빠른 확인: frontStopAfter 번 더 같으면 멈추고, 앞/뒤가 바뀌거나 패널이 다시 보이면 처음 간격부터 다시 돈다', async () => {
   let active = 'tab1'
   const at = liveCli(() => ({ ok: true, json: twoTabs(active) }))
@@ -2529,6 +2390,278 @@ tabTest('앞 탭 빠른 확인: frontStopAfter 번 더 같으면 멈추고, 앞/
   await until(() => at.layout.length >= again + 3)
   assert.ok(at.layout.length >= again + 3, `${again} → ${at.layout.length}`)
 }, { front: 10, frontIdle: 20, frontIdleAfter: 2, frontStopAfter: 5 })
+
+/** agents.list 결과를 테스트가 바꿔 가며 주는 가짜 Orca (w1 에만 에이전트가 있다) */
+const liveHost = (list: () => ReturnType<typeof agent>[]) =>
+  mockHost({
+    results: { 'workspace.list': WS, 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list() : [] }) },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: KO
+  })
+
+tabTest('탭 이름 (0.16.0 결함 되풀이 방지): 창 title 이 터미널 제목 → 탭 이름 → 터미널 제목으로 오가도 행 제목은 매번 에이전트 목록의 탭 이름', async () => {
+  // 창이 렌더러에 올라와 있으면 창 title 은 터미널 제목, 쉬고 있으면 탭 표시 이름이다 (플러그인 API 의 title 도 같다).
+  // 0.16.0 은 가운데 상태에서 탭 이름을 '전에 본 터미널 제목'으로 기억해, 세 번째 상태에서 이름을 자동 이름으로 걸러 버렸다
+  const scenarios: { live: string; paneTitle?: string }[][] = [
+    [{ live: '✳ 터미널 제목' }, { live: 'Fix login' }, { live: '✳ 터미널 제목' }],
+    [{ live: '✳ 터미널 제목' }, { live: 'Fix login', paneTitle: '창 제목' }, { live: '✳ 터미널 제목' }]
+  ]
+  for (const [n, states] of scenarios.entries()) {
+    let i = 0
+    liveCli(() => ({ ok: true, json: layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: 'Fix login', panes: termPane('t1', states[i].live, states[i].paneTitle) }] }) }))
+    const worker = await mount(liveHost(() => [agent('t1', 'working', states[i].live)]))
+    TIMING.layoutFresh = 0
+    for (i = 0; i < states.length; i++) {
+      await worker.request('sessions.refresh')
+      assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login', `경우 ${n + 1}, 상태 ${i + 1}`)
+    }
+    // 워커의 deactivate 는 마지막으로 띄운 워커만 멈춘다 → 다음 경우를 띄우기 전에 멈춘다 (남은 워커가 뒤 테스트의 가짜 명령을 부르지 않게)
+    await worker.deactivate()
+  }
+})
+
+tabTest('탭 이름: 이름을 바꾸면 다음 sync 에 행 제목이 그 이름, 이름을 지우면 터미널 제목', async () => {
+  let name = '터미널 제목' // 이름을 안 바꾼 탭: Orca 의 탭 표시 이름은 터미널 제목
+  liveCli(() => ({ ok: true, json: layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: name, panes: termPane('t1', '터미널 제목') }] }) }))
+  const worker = await mount(liveHost(() => [agent('t1', 'working', '터미널 제목')]))
+  assert.equal((await rowOf(worker, 't1'))?.title, '터미널 제목')
+  TIMING.layoutFresh = 0
+  name = 'Deploy check'
+  await worker.request('sessions.refresh')
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Deploy check')
+  name = '터미널 제목'
+  await worker.request('sessions.refresh')
+  assert.equal((await rowOf(worker, 't1'))?.title, '터미널 제목')
+})
+
+/** 에이전트 목록 응답: [paneKey, 이름][] (터미널 종류) */
+const namesJson = (...items: [string, string][]): CliResult => ({
+  ok: true,
+  json: { ok: true, result: { truncated: false, agents: items.map(([paneKey, title]) => ({ kind: 'terminal', paneKey, title })) } }
+})
+
+tabTest('탭 이름: agent list 는 첫 sync 에 한 번, 바뀐 것이 없거나 행이 없는 터미널만 바뀌면 다시 읽지 않고, 행이 있는 터미널의 제목이 바뀌거나 터미널 행이 새로 생기면 다시 읽는다', async () => {
+  let live1 = 'a'
+  let live3 = 'c'
+  let list = [agent('t1', 'working', 'a')]
+  // 에이전트가 없는 터미널은 목록에 없다 (t3 은 에이전트가 생긴 뒤부터 목록에 있다)
+  const at = liveCli(
+    () => ({
+      ok: true,
+      json: layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: 'Fix login', panes: termPane('t1', live1) }, { tabId: 'tab3', title: 'c', panes: termPane('t3', live3) }] })
+    }),
+    () => namesJson(['tab1:leaf-t1', 'Fix login'], ...(list.length > 1 ? [['tab3:leaf-t3', 'Deploy check'] as [string, string]] : []))
+  )
+  const worker = await mount(liveHost(() => list))
+  await worker.request('sessions.get')
+  assert.equal(at.names.length, 1)
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login')
+  TIMING.layoutFresh = 0
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, 1) // 바뀐 것 없음 (TIMING.names 안)
+  live3 = '✳ c 의 새 제목'
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, 1) // 행이 없는 터미널의 제목만 바뀜
+  live1 = '✳ a 의 새 제목'
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, 2) // 행이 있는 터미널의 제목이 바뀜 → 배치를 읽은 그 sync 에서 이어서 읽는다
+  list = [agent('t1', 'working', 'a'), agent('t3', 'working', 'c')]
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, 2) // 이 sync 에서 행이 생겼다 (그 창의 이름은 아직 목록에 없다)
+  assert.equal((await rowOf(worker, 't3'))?.title, 'c')
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, 3) // 새 터미널 행 → 다음 sync 에 읽는다
+  assert.equal((await rowOf(worker, 't3'))?.title, 'Deploy check') // agents.list 의 title('c')이 아니라 목록의 이름
+})
+
+tabTest('탭 이름: 배치의 탭 title 이 옛 이름에 머물러도 에이전트 목록의 이름을 paneKey(tabId:leafId)로 찾아 쓴다', async () => {
+  liveCli(
+    okJson(layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: '옛 이름', panes: termPane('t1', '터미널 제목') }, { tabId: 'tab2', title: 'b', panes: termPane('t2', 'b') }] })),
+    () => namesJson(['tab1:leaf-t1', 'Fix login'], ['tab2:leaf-t1', '다른 자리'], ['tab1:leaf-t2', '다른 자리'])
+  )
+  const worker = await mount(host([agent('t1', 'working', '터미널 제목'), agent('t2', 'working', 'b')]))
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login')
+  assert.equal((await rowOf(worker, 't2'))?.title, 'b') // 자기 paneKey(tab2:leaf-t2)는 목록에 없다
+})
+
+tabTest('탭 이름: 행이 있는 터미널의 창 title 만 읽을 때마다 바뀌어도 빠른 확인은 느려졌다 멈추고 sync 를 앞당기지 않으며, 다음 sync 에 목록을 다시 읽는다', async () => {
+  let n = 0
+  // 읽을 때마다 창 title 이 바뀐다 (에이전트가 제목을 자주 바꾸는 경우). 탭 title·자리·앞뒤는 그대로
+  const at = liveCli(
+    () => ({ ok: true, json: twoTabs('tab1', ['a', 'b'], [`✳ 작업 ${++n}`, 'b']) }),
+    () => namesJson(['tab1:leaf-t1', 'Fix login'], ['tab2:leaf-t2', 'b'])
+  )
+  const h = host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')])
+  const worker = await mount(h)
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  const lists0 = paramsOf(h, 'agents.list').length
+  const names0 = at.names.length
+  /** 읽기가 150ms 동안 늘지 않을 때까지 기다린다 (간격은 많아야 frontIdle) */
+  const end = Date.now() + 5_000
+  for (let k = -1; k !== at.layout.length && Date.now() < end; ) {
+    k = at.layout.length
+    await pause(150)
+  }
+  const stoppedAt = at.layout.length
+  await pause(200)
+  assert.equal(at.layout.length, stoppedAt, '빠른 확인이 멈췄다')
+  assert.ok(stoppedAt >= TIMING.frontIdleAfter + TIMING.frontStopAfter, `${stoppedAt}`)
+  // 느린 간격으로 늦춘 뒤 멈췄다: 마지막 간격은 frontIdle 쯤
+  const last = at.layout.length - 1
+  assert.ok(at.layout[last] - at.layout[last - 1] >= TIMING.frontIdle * 0.9, `${at.layout[last] - at.layout[last - 1]}ms`)
+  assert.equal(paramsOf(h, 'agents.list').length, lists0, 'sync 를 앞당기지 않았다')
+  assert.equal(at.names.length, names0, '목록은 sync 에서만 읽는다')
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, names0 + 1, '다음 sync 에 목록을 다시 읽는다')
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login')
+}, { front: 10, frontIdle: 40, frontIdleAfter: 2, frontStopAfter: 5, renameSync: 0 })
+
+tabTest('앞 탭 빠른 확인: 이름을 안 바꾼 탭의 탭 title 이 터미널 제목을 따라 읽을 때마다 바뀌어도 느려졌다 멈춘다 (앞/뒤가 그대로면 깨우지 않는다)', async () => {
+  let n = 0
+  // 이름을 안 바꾼 탭: 에이전트가 제목을 바꾸면 탭 title 과 창 title 이 함께 바뀐다. 자리·앞뒤는 그대로
+  const at = liveCli(
+    () => {
+      const title = `작업 ${++n}`
+      return { ok: true, json: twoTabs('tab1', [title, 'b'], [title, 'b']) }
+    },
+    () => namesJson(['tab1:leaf-t1', `작업 ${n}`], ['tab2:leaf-t2', 'b'])
+  )
+  const h = host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')])
+  const worker = await mount(h)
+  await worker.request('sessions.get')
+  const s0 = syncs(h)
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  /** 읽기가 150ms 동안 늘지 않을 때까지 기다린다 (간격은 많아야 frontIdle) */
+  const end = Date.now() + 5_000
+  for (let k = -1; k !== at.layout.length && Date.now() < end; ) {
+    k = at.layout.length
+    await pause(150)
+  }
+  const stoppedAt = at.layout.length
+  await pause(200)
+  assert.equal(at.layout.length, stoppedAt, '빠른 확인이 멈췄다')
+  assert.ok(stoppedAt >= TIMING.frontIdleAfter + TIMING.frontStopAfter, `${stoppedAt}`)
+  const last = at.layout.length - 1
+  assert.ok(at.layout[last] - at.layout[last - 1] >= TIMING.frontIdle * 0.9, `${at.layout[last] - at.layout[last - 1]}ms`)
+  // 바뀐 제목은 sync 가 맞춘다: 탭이 바뀐 것을 보고 앞당긴 sync(와 워크스페이스를 바꿔 생긴 sync)가 돈 뒤, 다시 읽으면 그때의 이름
+  await until(() => syncs(h) > s0)
+  TIMING.layoutFresh = 0
+  await worker.request('sessions.refresh')
+  assert.equal((await rowOf(worker, 't1'))?.title, `작업 ${n}`)
+}, { front: 10, frontIdle: 40, frontIdleAfter: 2, frontStopAfter: 5 })
+
+tabTest('탭 이름: sync 가 목록을 읽은 뒤 행을 맞추는 사이에 생긴 새 터미널 행(목록에 없던 창)은 다음 sync 에 이름을 읽는다', async () => {
+  let opened = false
+  let worker: Mounted | null = null
+  const at = liveCli(
+    okJson(twoTabs('tab1', ['Fix login', 'b'], ['a', 'b'])),
+    () => namesJson(['tab1:leaf-t1', 'Fix login'], ...(opened ? [['tab2:leaf-t2', 'Build docs'] as [string, string]] : []))
+  )
+  let during = false
+  const h = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => {
+        if (during && worker) {
+          // 이 sync 는 이미 목록을 읽었다. 그 사이 t2 에서 에이전트가 시작된다
+          during = false
+          opened = true
+          void worker.emit('agent.status.changed', { ...PANE2, state: 'working', receivedAt: Date.now(), title: 'b' })
+        }
+        return { agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', 'a'), ...(opened ? [agent('t2', 'working', 'b')] : [])] : [] }
+      }
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: KO
+  })
+  worker = await mount(h)
+  await worker.request('sessions.get')
+  const n = at.names.length
+  during = true
+  TIMING.layoutFresh = 0
+  await worker.request('sessions.refresh')
+  assert.ok(opened, '행을 맞추는 사이 에이전트가 시작됐다')
+  const end = Date.now() + 2_000
+  while (!(await rowOf(worker, 't2')) && Date.now() < end) await pause(20)
+  assert.ok(await rowOf(worker, 't2'), 't2 행이 생겼다 (이벤트나 그 sync 의 목록 가운데 먼저 온 쪽)')
+  assert.equal(at.names.length, n)
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, n + 1)
+  assert.equal((await rowOf(worker, 't2'))?.title, 'Build docs')
+})
+
+tabTest('탭 이름: 창을 나눈 탭(터미널 행 둘)은 창 제목이 있는 창은 창 제목, 없는 창은 자기 창의 목록 이름', async () => {
+  const split = { type: 'pane-split', direction: 'horizontal', first: termPane('t1', '왼쪽', '서버 로그'), second: termPane('t2', '오른쪽') }
+  liveCli(
+    okJson(layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: 'Deploy check', panes: split }] })),
+    () => namesJson(['tab1:leaf-t1', 'Deploy check'], ['tab1:leaf-t2', 'Build docs'])
+  )
+  const worker = await mount(host([agent('t1', 'working', '왼쪽'), agent('t2', 'working', '오른쪽')]))
+  assert.equal((await rowOf(worker, 't1'))?.title, '서버 로그')
+  assert.equal((await rowOf(worker, 't2'))?.title, 'Build docs')
+})
+
+tabTest('탭 이름: 목록에서 그 터미널 항목이 사라지면 옛 이름을 두지 않고 agents.list 의 title 로 내려간다', async () => {
+  let listed = true
+  liveCli(okJson(twoTabs('tab1')), () => namesJson(...(listed ? [['tab1:leaf-t1', 'Fix login'] as [string, string]] : [])))
+  const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login')
+  listed = false
+  TIMING.names = 0
+  await worker.request('sessions.refresh')
+  assert.equal((await rowOf(worker, 't1'))?.title, 'a')
+})
+
+tabTest('탭 이름: 에이전트 목록 읽기만 실패하면 이전 이름·behind·진단 tabs: ok 그대로, cliRetry 뒤 다시 읽고, namesKeep 넘게 실패하면 agents.list 의 title 로 내려간다', async () => {
+  let fail = false
+  const json = twoTabs('tab1', ['Fix login', 'b'])
+  const at = liveCli(okJson(json), () => (fail ? { ok: false, reason: 'error', message: '지어낸 실패' } : namesFrom(json)))
+  const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login')
+  fail = true
+  TIMING.names = 0
+  TIMING.layoutFresh = 0
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, 2)
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login')
+  assert.equal((await rowOf(worker, 't2'))?.behind, true)
+  assert.equal((await worker.request('report.diagnostics')).tabs, 'ok')
+  await worker.request('sessions.refresh')
+  assert.equal(at.names.length, 2) // 재시도 시각 전
+  const retry = async (n: number) => {
+    const end = Date.now() + 5_000
+    while (at.names.length < n && Date.now() < end) {
+      await pause(50)
+      await worker.request('sessions.refresh')
+    }
+    assert.equal(at.names.length, n)
+  }
+  await retry(3)
+  assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login') // namesKeep 안에는 이름을 둔다
+  TIMING.namesKeep = 0
+  await retry(4)
+  assert.equal((await rowOf(worker, 't1'))?.title, 'a')
+  const d = await worker.request('report.diagnostics')
+  assert.equal(d.tabs, 'ok')
+  assert.equal(d.errors.filter((x) => x.includes('탭 이름을 읽지 못함')).length, 1)
+}, { cliRetry: 200 })
+
+tabTest('워크트리 목록 명령은 어떤 경우에도 실행하지 않는다 (경로 없이 온 폴더 워크스페이스 포함)', async () => {
+  const folder = { ok: true, result: { terminals: [], visualLayouts: [{ worktreeId: 'folder:f1', worktreePath: '', root: { type: 'group', groupId: 'g', activeTabId: 'tab1', tabs: [{ tabId: 'tab1', title: 'myapp', activeLeafId: 'l', panes: termPane('t1', 'a') }] } }] } }
+  liveCli(okJson(folder), () => namesJson()) // 목록에 이 창의 이름이 없다
+  const worker = await mount(host([agent('t1', 'working', 'a')]))
+  assert.equal((await rowOf(worker, 't1'))?.title, 'a') // 목록에 없으면 agents.list 의 title (탭 title 로 짐작하지 않는다)
+  TIMING.layoutFresh = 0
+  await worker.request('sessions.refresh')
+  // 이 파일의 앞선 테스트들까지 가짜 명령이 받은 인자 전부
+  assert.ok(cliArgs.length > 0)
+  assert.deepEqual(cliArgs.filter((a) => a.includes('worktree')), [])
+  assert.ok(cliArgs.every((a) => a[0] === 'terminal' || a[0] === 'agent'), JSON.stringify([...new Set(cliArgs.map((a) => a[0]))]))
+})
 
 test('진단 정보: 탭 정보를 읽었으면 tabs 가 ok, 명령이 없으면 none', async () => {
   fakeCli({ layout: okJson(layoutJson()) })
