@@ -9,6 +9,7 @@
 <p align="center"><img src="assets/screenshot-light.png" alt="Looknme Dam panel: sessions waiting for approval, done and working, across workspaces" width="900" /></p>
 
 <p align="center">
+  <a href="https://orca.dev/plugins/meteorpark.looknmedam?catalog=community"><strong>Open in Orca</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>Install</strong></a> &nbsp;·&nbsp;
   <a href="README.md"><strong>English</strong></a> &nbsp;·&nbsp;
   <a href="README.ko.md"><strong>한국어</strong></a> &nbsp;·&nbsp;
@@ -18,13 +19,15 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.15.0-0891b2?style=flat-square" alt="Version 0.15.0" />
+  <img src="https://img.shields.io/badge/version-0.15.1-0891b2?style=flat-square" alt="Version 0.15.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
 "Look and me, Dam" — *look at Dam*. The name and the character come from Dam, a little boy.
 
 An Orca plugin that shows, at a glance, which agent sessions (Claude Code and others) **are waiting for your approval or just finished** — across every Orca workspace.
+
+If it helps you, a [star on GitHub](https://github.com/meteorpark/looknmedam) helps other Orca users find it.
 
 ## Where to find it
 
@@ -113,7 +116,7 @@ The three values below (how long to keep sessions, the approval alert and the do
 ## Install
 
 1. In Orca Settings → Plugins, turn plugins on ("Turn on plugins").
-2. Find `Looknme Dam` in the plugin directory and install it, or use Add plugin → From a Git URL… with `https://github.com/meteorpark/looknmedam`.
+2. Open [Looknme Dam in the Orca plugin directory](https://orca.dev/plugins/meteorpark.looknmedam?catalog=community) and press **Open in Orca**, then install it from the page Orca shows. Or find `Looknme Dam` in Settings → Plugins yourself, or use Add plugin → From a Git URL… with `https://github.com/meteorpark/looknmedam`.
 3. Review the access list Orca shows and approve it.
 
 | Access | Used for |

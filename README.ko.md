@@ -9,6 +9,7 @@
 <p align="center"><img src="assets/screenshot-ko.png" alt="워크스페이스마다 승인 대기·완료·작업 중 세션을 모아 보여 주는 룩앤미담 패널" width="900" /></p>
 
 <p align="center">
+  <a href="https://orca.dev/plugins/meteorpark.looknmedam?catalog=community"><strong>Orca에서 열기</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>설치</strong></a> &nbsp;·&nbsp;
   <a href="README.md"><strong>English</strong></a> &nbsp;·&nbsp;
   <a href="README.ko.md"><strong>한국어</strong></a> &nbsp;·&nbsp;
@@ -18,13 +19,15 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.15.0-0891b2?style=flat-square" alt="Version 0.15.0" />
+  <img src="https://img.shields.io/badge/version-0.15.1-0891b2?style=flat-square" alt="Version 0.15.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="네트워크 요청 없음" />
 </p>
 
 "Look and me, Dam" — 담이를 봐 줘. 이름과 캐릭터는 담이에게서 왔습니다.
 
 Orca에서 돌리는 에이전트(Claude Code 등) 세션 중 **승인을 기다리거나 끝난 것**을 한눈에 보여 주는 Orca 플러그인입니다.
+
+도움이 됐다면 [GitHub 별](https://github.com/meteorpark/looknmedam)을 눌러 주세요. 다른 Orca 사용자가 이 플러그인을 찾는 데 도움이 됩니다.
 
 ## 어디서 여나요?
 
@@ -113,7 +116,7 @@ Orca 설정 → 플러그인 → Looknme Dam
 ## 설치
 
 1. Orca 설정 → 플러그인에서 플러그인 기능을 켭니다("Turn on plugins").
-2. 플러그인 목록에서 `Looknme Dam`을 찾아 설치합니다. 또는 Add plugin → From a Git URL…에 `https://github.com/meteorpark/looknmedam`을 넣습니다.
+2. [Orca 플러그인 목록의 Looknme Dam 페이지](https://orca.dev/plugins/meteorpark.looknmedam?catalog=community)에서 **Open in Orca**를 누르고, Orca에 뜨는 페이지에서 설치합니다. 설정 → 플러그인에서 `Looknme Dam`을 직접 찾아도 되고, Add plugin → From a Git URL…에 `https://github.com/meteorpark/looknmedam`을 넣어도 됩니다.
 3. Orca가 보여 주는 권한 목록을 확인하고 승인합니다.
 
 | 권한 | 쓰는 곳 |

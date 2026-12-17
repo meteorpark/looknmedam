@@ -9,6 +9,7 @@
 <p align="center"><img src="assets/screenshot-light.png" alt="Looknme Dam 面板：汇集各工作区待批准、已完成、进行中的会话" width="900" /></p>
 
 <p align="center">
+  <a href="https://orca.dev/plugins/meteorpark.looknmedam?catalog=community"><strong>在 Orca 中打开</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>安装</strong></a> &nbsp;·&nbsp;
   <a href="README.md"><strong>English</strong></a> &nbsp;·&nbsp;
   <a href="README.ko.md"><strong>한국어</strong></a> &nbsp;·&nbsp;
@@ -18,13 +19,15 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.15.0-0891b2?style=flat-square" alt="Version 0.15.0" />
+  <img src="https://img.shields.io/badge/version-0.15.1-0891b2?style=flat-square" alt="Version 0.15.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="无网络请求" />
 </p>
 
 "Look and me, Dam" —— 看看 Dam 吧。名字和角色都来自一个叫 Dam 的小男孩。
 
 一个 Orca 插件：一眼看出所有 Orca 工作区里，哪些智能体会话（Claude Code 等）**正在等待你批准，或刚刚完成**。
+
+如果它对你有帮助，欢迎在 [GitHub 上点个 Star](https://github.com/meteorpark/looknmedam)，让更多 Orca 用户找到它。
 
 ## 在哪里打开？
 
@@ -113,7 +116,7 @@ Orca 设置 → 插件 → Looknme Dam
 ## 安装
 
 1. 在 Orca 设置 → 插件中开启插件功能（"Turn on plugins"）。
-2. 在插件目录中找到 `Looknme Dam` 并安装；或者用 Add plugin → From a Git URL… 填入 `https://github.com/meteorpark/looknmedam`。
+2. 打开 [Orca 插件目录中的 Looknme Dam 页面](https://orca.dev/plugins/meteorpark.looknmedam?catalog=community)，点击 **Open in Orca**，然后在 Orca 打开的页面中安装。也可以在设置 → 插件中自行搜索 `Looknme Dam`，或者用 Add plugin → From a Git URL… 填入 `https://github.com/meteorpark/looknmedam`。
 3. 查看 Orca 显示的权限列表并批准。
 
 | 权限 | 用途 |
