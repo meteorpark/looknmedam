@@ -42,8 +42,9 @@ export function subHtml(row: Row, now: number, lang: Lang): string {
   const pj = project && project !== workspace
     ? `<span class="ph${tail ? '' : ' short'}">${esc(head)}</span>${tail ? `<span class="pt">${esc(tail)}</span>` : ''}<span class="sep">›</span>`
     : ''
-  // 보고 있는 곳: 눈 아이콘은 aria-hidden 이라 화면 낭독기에는 워크스페이스 이름 뒤에 글자로 알린다 (화면에는 안 보임)
-  const viewing = row.here ? `<span class="sr"> (${esc(m.viewing)})</span>` : ''
+  // 보고 있는 곳: 눈 아이콘은 aria-hidden 이라 화면 낭독기에는 워크스페이스 이름 뒤에 글자로 알린다 (화면에는 안 보임).
+  // 다른 터미널 탭 뒤에 있는 세션(behind)은 '다른 탭'으로 알린다
+  const viewing = row.here ? `<span class="sr"> (${esc(row.behind ? m.viewingOther : m.viewing)})</span>` : ''
   return `<span class="sub">${pj}<span class="ws">${esc(workspace)}</span>${viewing}<span class="rest">&nbsp;· ${row.chat ? `${esc(m.chat)} · ` : ''}${ago(row.since, now, lang)}</span></span>`
 }
 
@@ -62,7 +63,10 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
   const look = bg ? 'bg' : cat
   const picture = bg ? art.idle : art[cat]
   const place = row.project && row.project !== workspace ? `${row.project} › ${workspace}` : workspace
-  const tip = esc(`${title}\n${place} · ${label} · ${ago(row.since, now, lang)}\n${row.here ? `${m.viewing}\n` : ''}${row.chat ? m.openWorkspace : m.openTerminal}`)
+  // 보고 있는 워크스페이스인데 다른 터미널 탭 뒤에 있다: 물들임·눈 없이 워크스페이스 이름만 강조한다 (패널 CSS 의 .here.behind)
+  const behind = !!row.here && !!row.behind
+  const where = row.here ? `${behind ? m.viewingOther : m.viewing}\n` : ''
+  const tip = esc(`${title}\n${place} · ${label} · ${ago(row.since, now, lang)}\n${where}${row.chat ? m.openWorkspace : m.openTerminal}`)
   // 완료·멈춤: ✓(확인함으로) · 완료·멈춤·확인함: ×(목록에서 지우기)
   const finished = cat === 'done' || cat === 'stopped'
   const actions =
@@ -72,9 +76,9 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
     ? `<span class="pv">${row.preview.map((l) => `<span>${esc(cut(l, 80))}</span>`).join('')}</span>`
     : ''
   return (
-    `<div class="chip st-${look}${row.here ? ' here' : ''}" data-open="${key}" role="button" tabindex="0" title="${tip}">` +
+    `<div class="chip st-${look}${row.here ? ' here' : ''}${behind ? ' behind' : ''}" data-open="${key}" role="button" tabindex="0" title="${tip}">` +
     `<span class="art${picture.startsWith('<img') ? ' badge' : ''}">${picture}</span>` +
-    `<span class="body"><span class="line">${row.here ? `<span class="eye" aria-hidden="true">${EYE}</span>` : ''}<span class="name">${esc(cut(title, 40))}</span></span>` +
+    `<span class="body"><span class="line">${row.here && !behind ? `<span class="eye" aria-hidden="true">${EYE}</span>` : ''}<span class="name">${esc(cut(title, 40))}</span></span>` +
     subHtml(row, now, lang) +
     preview +
     `</span>` +

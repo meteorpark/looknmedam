@@ -25,6 +25,8 @@ type Messages = {
   agentChat: (agent: string) => string
   currentWorkspace: string
   viewing: string
+  /** 보고 있는 워크스페이스인데 다른 터미널 탭 뒤에 있는 세션 */
+  viewingOther: string
   openTerminal: string
   openWorkspace: string
   markSeen: string
@@ -103,6 +105,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agentChat: (a) => `${a} chat`,
     currentWorkspace: 'Current workspace',
     viewing: "The workspace you're viewing",
+    viewingOther: "Another tab in the workspace you're viewing",
     openTerminal: 'Click to go to this terminal',
     openWorkspace: 'Click to open this workspace',
     markSeen: 'Mark as seen',
@@ -170,6 +173,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agentChat: (a) => `${a} 채팅`,
     currentWorkspace: '현재 워크스페이스',
     viewing: '지금 보고 있는 워크스페이스',
+    viewingOther: '보고 있는 워크스페이스의 다른 탭',
     openTerminal: '누르면 이 터미널로 이동',
     openWorkspace: '누르면 이 워크스페이스를 엶',
     markSeen: '읽음 처리 (확인함으로 옮기기)',
@@ -237,6 +241,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agentChat: (a) => `${a} 聊天`,
     currentWorkspace: '当前工作区',
     viewing: '正在查看的工作区',
+    viewingOther: '正在查看的工作区中的其他标签页',
     openTerminal: '点击跳转到此终端',
     openWorkspace: '点击打开此工作区',
     markSeen: '标记为已查看',
@@ -304,6 +309,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     agentChat: (a) => `${a} チャット`,
     currentWorkspace: '現在のワークスペース',
     viewing: 'いま表示しているワークスペース',
+    viewingOther: '表示中のワークスペースの別のタブ',
     openTerminal: 'クリックでこのターミナルへ移動',
     openWorkspace: 'クリックでこのワークスペースを開く',
     markSeen: '確認済みにする',

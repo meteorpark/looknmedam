@@ -6,6 +6,7 @@
 //  - 전체 다시 읽기(sync)는 한 번에 하나만 돌고, 도는 중에 들어온 요청은 끝난 뒤 한 번으로 합친다
 //  - 패널·상태 표시줄·저장은 바뀐 것만, 1초씩 모아서 보낸다
 import type { OrcaWorkerApi } from 'orca/worker'
+import { runOrca } from './cli'
 import { langOf, t, type Lang } from './i18n'
 import type { Snapshot } from './protocol'
 import {
@@ -29,6 +30,7 @@ import {
   type Focus,
   type Row
 } from './sessions'
+import { parseChatNames, parseFolders, parseLayout, remember, sameFront, sameName, tabName, tabNames, unknownFolders, type Folders, type Layout, type Seen } from './tabs'
 
 const STATUS_ITEM = 'status'
 /** 완료를 확인한 세션: key → 확인한 시각 (0.12.0 까지는 key 배열로 저장했다) */
@@ -40,6 +42,8 @@ const HIDDEN = 'hidden'
 const STOPPED = 'stopped'
 /** 패널이 알려 준 Orca UI 언어 (워커에는 언어 정보가 없다) */
 const LOCALE = 'locale'
+/** 채팅 행 key → Orca 의 paneKey (이벤트로만 알 수 있다). 워커가 다시 시작해도 채팅 이름이 바로 붙게 저장한다 */
+const PANES = 'panes'
 const DAY_MS = 86_400_000
 const DEFAULT_KEEP_DAYS = 7
 /** 터미널이 닫혀 에이전트가 사라진 것을 거두는 주기. 상태 변화 자체는 이벤트로 바로 온다 */
@@ -70,8 +74,32 @@ export const TIMING = {
   /** 작업 중으로 바꾼 지 이 시간이 안 돼 승인 창이 다시 뜨면 알림은 다시 띄우지 않는다 (방금 허용을 누른 사람이 보고 있다) */
   renotifyAfter: 10_000,
   /** 작업 중으로 바꿔 둔 줄에 Orca 가 승인 대기를 다시 알릴 때, 목록을 다시 읽는 최소 간격 */
-  waitResync: 15_000
+  waitResync: 15_000,
+  /** 앞에 있는 탭을 빠르게 확인하는 간격. 결과가 frontIdleAfter 번 내리 같으면 frontIdle 간격으로 늦춘다 */
+  front: 2_500,
+  frontIdle: 6_000,
+  frontIdleAfter: 8,
+  /** orca 명령이 실패하면 이만큼 다시 실행하지 않는다 */
+  cliRetry: 60_000,
+  /** 다시 읽기(sync) 때 배치 정보가 이보다 오래됐으면 먼저 읽는다 */
+  layoutFresh: 10_000,
+  /** 채팅 탭 이름(orca agent list)을 다시 읽는 최소 간격 */
+  chatNames: 60_000,
+  /** 배치 정보를 못 읽는 일이 이어져도 마지막으로 읽은 탭 이름을 이만큼은 쓴다 */
+  namesKeep: 10 * 60_000,
+  /** 탭 이름이 바뀌어 다시 읽기(sync)를 앞당기는 것은 이 간격에 한 번만 (그 사이 바뀐 것은 20초마다 도는 sync 가 맞춘다) */
+  renameSync: 10_000,
+  /** 워크스페이스를 바꾸거나 칩으로 터미널을 연 뒤, Orca 가 탭 전환을 반영할 때까지 기다렸다 읽는다 */
+  focusSettle: 300,
+  /** 느린 간격(frontIdle)으로 이만큼 내리 같으면(약 10분) 빠른 확인을 멈추고 20초마다 도는 sync 의 읽기에만 맡긴다 */
+  frontStopAfter: 100
 }
+/** orca 명령 실행. 테스트가 바꿔 낀다 */
+export const CLI = { run: runOrca }
+const LAYOUT_ARGS = ['terminal', 'list', '--include-visual-layouts', '--json', '--limit', '100'] as const
+const CHAT_ARGS = ['agent', 'list', '--json'] as const
+/** 폴더 워크스페이스의 폴더 이름 (배치 응답에는 경로가 비어 온다) */
+const FOLDER_ARGS = ['worktree', 'ps', '--json', '--limit', '1000'] as const
 /** 작업 중이 이만큼 이어진 터미널부터, 이 간격으로 맨 아래 줄을 읽어 백그라운드 셸만 도는지 본다 */
 const BG_MIN_MS = 60_000
 const BG_CHECK_MS = 60_000
@@ -136,6 +164,34 @@ export default function activate(orca: OrcaWorkerApi): void {
   const uncheckedStops = new Set<string>()
   /** 지금 Orca 에서 보고 있는 워크스페이스 (workspace.changed). 칩에 눈 표시를 붙일 때만 쓴다 */
   let focus: Focus = null
+  /** 패널이 화면에 보이는지 (panel.alive 의 visible. 알려 주지 않으면 보이는 것으로 본다) */
+  let panelVisible = true
+
+  // orca 명령으로 읽은 탭 줄 정보 (아래 '탭 이름·앞에 있는 탭')
+  /** 터미널 id → 탭 자리 (앞/뒤를 볼 때만 쓴다). 못 읽었거나 실패하면 null (= behind 를 붙이지 않는다) */
+  let layout: Layout | null = null
+  let layoutAt = 0
+  /** 마지막으로 읽어 낸 배치 정보 (탭 이름을 찾을 때 쓴다). 실패해도 TIMING.namesKeep 동안은 둔다 */
+  let nameLayout: Layout | null = null
+  let nameLayoutAt = 0
+  /** 터미널 id → 전에 본 터미널 제목. 탭 title 이 옛 자동 이름에 머문 것을 거르는 데 쓴다 (src/tabs.ts, 저장하지 않는다) */
+  const seenTitles: Seen = new Map()
+  /** paneKey → 채팅 탭 이름 (실패해도 마지막으로 읽은 값을 둔다) */
+  let chatNames = new Map<string, string>()
+  let chatNamesAt = 0
+  /** 채팅 이름 읽기가 실패한 뒤 이 시각까지는 다시 읽지 않는다 (배치 정보와 따로) */
+  let chatRetryAt = 0
+  let chatFailing = false
+  /** worktreeId → 폴더 이름 (orca worktree ps, 경로의 마지막 마디만 메모리에 둔다). 읽기 실패는 배치 정보·진단과 따로 */
+  const folders: Folders = new Map()
+  let foldersRetryAt = 0
+  let foldersFailing = false
+  /** 채팅 행 key → paneKey (storage 'panes') */
+  const chatPanes = new Map<string, string>()
+  /** 마지막 배치 정보 읽기(orca terminal list) 결과. null = 아직 한 번도 안 읽음. 진단 정보의 tabs */
+  let cliState: 'ok' | 'none' | 'error' | null = null
+  /** 실패한 뒤 이 시각까지는 다시 실행하지 않는다 */
+  let cliRetryAt = 0
 
   const minor = () => (orca.api.major > 1 ? 99 : orca.api.minor)
   const retryAfter = (e: unknown) => (e as { retryAfterMs?: number })?.retryAfterMs ?? 2_000
@@ -147,7 +203,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const snapshot = (): Snapshot => {
     const list = sortRows(visible())
     const here = focusedKeys(list, focus)
-    return { rev: ++rev, rows: here.size ? list.map((r) => (here.has(r.key) ? { ...r, here: true } : r)) : list, counts: countByCategory(list) }
+    // 보고 있는 워크스페이스의 터미널 행인데 그 탭이 다른 터미널 탭 뒤에 있는 것이 확실하면 behind (배치 정보에 없으면 붙이지 않는다)
+    const behind = (r: Row) => !!r.terminalId && layout?.get(r.terminalId)?.front === false
+    return {
+      rev: ++rev,
+      rows: here.size ? list.map((r) => (here.has(r.key) ? { ...r, here: true, ...(behind(r) ? { behind: true } : {}) } : r)) : list,
+      counts: countByCategory(list)
+    }
   }
 
   // ── 패널·상태 표시줄 갱신 ──────────────────────────────────────────────
@@ -228,6 +290,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
   }
 
+  let lastPanes = ''
+  const panesObj = () => Object.fromEntries([...chatPanes].sort(([a], [b]) => a.localeCompare(b)))
+  /** prune: saveHidden 과 같다 (모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 행의 paneKey 를 버린다) */
+  const savePanes = (prune = false) => {
+    if (prune) for (const key of [...chatPanes.keys()]) if (!rows.has(key)) chatPanes.delete(key)
+    const obj = panesObj()
+    const sig = JSON.stringify(obj)
+    if (sig === lastPanes) return
+    lastPanes = sig
+    orca.storage.set(PANES, obj).catch(() => {
+      if (lastPanes === sig) lastPanes = ''
+    })
+  }
+
   /** 보관 기간 설정 (일, 정수). 0 이하 = 계속 보관, 숫자가 아니면 기본 7일 */
   const loadKeep = async () => {
     const v = await orca.settings.get('keepDays').catch(() => undefined)
@@ -298,6 +374,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   const forget = (key: string) => {
+    // 에이전트만 끝나고 터미널(탭)은 열려 있을 수 있다 → 배치 정보에 남은 터미널의 기억은 둔다 (sync 끝의 정리와 같은 기준)
+    const terminalId = rows.get(key)?.terminalId
+    if (terminalId && !layout?.has(terminalId) && !nameLayout?.has(terminalId)) seenTitles.delete(terminalId)
     rows.delete(key)
     touchedGen.delete(key)
     previewed.delete(key)
@@ -307,6 +386,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     bgCheckedAt.delete(key)
     for (const [k, v] of paneAlias) if (v === key) paneAlias.delete(k)
     for (const [k, v] of sessionAlias) if (v === key) sessionAlias.delete(k)
+    chatPanes.delete(key)
   }
 
   /**
@@ -413,6 +493,174 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
       if (changed) publish()
     })()
+  }
+
+  // ── 탭 이름·앞에 있는 탭 (orca 명령) ───────────────────────────────────
+  // 플러그인 API 에는 탭 이름도, 어느 탭이 앞인지도 없다. 이 컴퓨터의 orca 명령을 실행해 읽는다 (src/cli.ts, 해석은 src/tabs.ts).
+  // 명령을 못 쓰면 layout 이 null 로 남아 0.15.1 과 똑같이 보인다. 실패하면 TIMING.cliRetry 동안 다시 실행하지 않는다.
+  // 탭 이름은 앞/뒤와 따로 마지막으로 읽어 낸 값(nameLayout)을 쓴다 → 한 번 실패해도 제목이 흔들리지 않는다
+  const cliWaiting = () => Date.now() < cliRetryAt
+  /** 배치 정보 읽기 실패: 앞/뒤를 버리고(behind 없음) 잠시 쉰다. 오류 로그는 상태가 바뀐 때만 한 번. 탭 이름은 둔다 */
+  const cliFailed = (state: 'none' | 'error', message: string) => {
+    const hadBehind = !!layout && [...layout.values()].some((p) => !p.front)
+    layout = null
+    layoutAt = 0
+    cliRetryAt = Date.now() + TIMING.cliRetry
+    if (cliState !== state) {
+      cliState = state
+      logError(`탭 정보를 읽지 못함 (orca 명령): ${message}`)
+    }
+    if (hadBehind) {
+      wakeFront()
+      if (ready) publish(0)
+    }
+  }
+  /** 폴더 이름을 모르는 워크스페이스가 있으면 orca worktree ps 로 한 번 읽는다 (배치 읽기 안에서 이어서).
+   *  응답에 없는 id 는 '' 로 넣어 다시 묻지 않는다. 실패하면 TIMING.cliRetry 동안 묻지 않고, 배치 정보·cliState·진단은 건드리지 않는다 */
+  const loadFolders = async (next: Layout) => {
+    const missing = unknownFolders(next, folders)
+    if (!missing.length || Date.now() < foldersRetryAt) return
+    let res
+    try {
+      res = await CLI.run(FOLDER_ARGS)
+    } catch {
+      res = { ok: false as const, reason: 'error' as const, message: '실행하지 못함' }
+    }
+    if (stopped) return
+    const got = res.ok ? parseFolders(res.json) : null
+    if (!got) {
+      foldersRetryAt = Date.now() + TIMING.cliRetry
+      if (!foldersFailing) logError(`폴더 이름을 읽지 못함 (orca 명령): ${res.ok ? '응답 모양이 다름' : res.message}`)
+      foldersFailing = true
+      return
+    }
+    foldersFailing = false
+    for (const id of missing) folders.set(id, got.get(id) ?? '')
+  }
+  /** 마지막으로 sync 를 앞당긴 시각 (TIMING.renameSync) */
+  let renameSyncAt = 0
+  let layoutRun: Promise<'changed' | 'same' | false> | null = null
+  /** 배치 정보를 읽는다. 한 번에 하나만 돌고, 겹친 요청은 같은 결과를 기다린다. 앞/뒤나 탭 이름이 바뀌었으면 'changed'.
+   *  quiet: 다시 읽기(sync)가 부른 것 → 그 sync 가 제목을 맞추고 패널에 보내므로 여기서는 알리지 않는다 */
+  const refreshLayout = (quiet = false): Promise<'changed' | 'same' | false> => {
+    layoutRun ??= (async () => {
+      let res
+      try {
+        res = await CLI.run(LAYOUT_ARGS)
+      } catch {
+        res = { ok: false as const, reason: 'error' as const, message: '실행하지 못함' }
+      }
+      if (stopped) return false
+      const next = res.ok ? parseLayout(res.json) : null
+      if (!next) {
+        cliFailed(res.ok ? 'error' : res.reason, res.ok ? '응답 모양이 다름' : res.message)
+        return false
+      }
+      const prevNames = tabNames(nameLayout, seenTitles, folders)
+      await loadFolders(next)
+      if (stopped) return false
+      // 전에 본 터미널 제목: 배치 정보에서 사라진 터미널은 잊고, 지금 창 제목을 기억한다
+      for (const id of [...seenTitles.keys()]) if (!next.has(id)) seenTitles.delete(id)
+      for (const [id, p] of next) remember(seenTitles, id, p.liveTitle)
+      const nextNames = tabNames(next, seenTitles, folders)
+      const frontChanged = !sameFront(layout, next)
+      const renamed = [...rows.values()].some((r) => r.terminalId && !sameName(prevNames.get(r.terminalId), nextNames.get(r.terminalId)))
+      layout = next
+      layoutAt = Date.now()
+      nameLayout = next
+      nameLayoutAt = layoutAt
+      cliState = 'ok'
+      if (!frontChanged && !renamed) return 'same'
+      wakeFront()
+      if (!quiet && ready) {
+        // 탭 이름이 바뀐 행이 있으면 다시 읽어 제목을 맞추고(TIMING.renameSync 에 한 번), 앞/뒤만 바뀌었으면 바로 보낸다
+        if (renamed && Date.now() - renameSyncAt >= TIMING.renameSync) {
+          renameSyncAt = Date.now()
+          syncSoon()
+        }
+        if (frontChanged) publish(0)
+      }
+      return 'changed'
+    })().finally(() => {
+      layoutRun = null
+    })
+    return layoutRun
+  }
+  /** 채팅 탭 이름을 읽는다 (paneKey 를 아는 채팅 행이 있을 때만 부른다).
+   *  실패해도 배치 정보·진단 상태는 건드리지 않고 이전 이름을 둔다. 자기 재시도 시각만 둔다 */
+  const refreshChatNames = async () => {
+    chatNamesAt = Date.now()
+    let res
+    try {
+      res = await CLI.run(CHAT_ARGS)
+    } catch {
+      res = { ok: false as const, reason: 'error' as const, message: '실행하지 못함' }
+    }
+    if (stopped) return
+    const next = res.ok ? parseChatNames(res.json) : null
+    if (next) {
+      chatNames = next
+      chatFailing = false
+      return
+    }
+    chatRetryAt = Date.now() + TIMING.cliRetry
+    if (!chatFailing) logError(`채팅 탭 이름을 읽지 못함 (orca 명령): ${res.ok ? '응답 모양이 다름' : res.message}`)
+    chatFailing = true
+  }
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
+  /** 보고 있는 워크스페이스가 바뀌었거나 칩으로 터미널을 연 때: 앞에 있는 탭이 바뀌었을 수 있으니
+   *  Orca 가 탭 전환을 반영할 시간(TIMING.focusSettle)을 둔 뒤 한 번 읽는다. 겹친 호출은 하나로 */
+  const layoutNow = () => {
+    if (stopped) return
+    wakeFront()
+    if (cliWaiting() || settleTimer) return
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      if (!stopped && !cliWaiting()) void refreshLayout()
+    }, TIMING.focusSettle)
+    ;(settleTimer as { unref?: () => void }).unref?.()
+  }
+
+  // 앞 탭 빠른 확인: 패널이 살아 있고 보이며, 보고 있는 워크스페이스에 터미널 행이 둘 이상일 때만 돈다.
+  // 그때만 앞/뒤 구분이 칩에 드러나기 때문이다. 패널의 '살아 있음' 신호(3초마다)가 멈춘 타이머를 다시 깨운다.
+  // 간격은 세 단계: front → (frontIdleAfter 번 같으면) frontIdle → (그 뒤 frontStopAfter 번 같으면) 멈춤 (sync 의 읽기에만 맡긴다)
+  let frontTimer: ReturnType<typeof setTimeout> | null = null
+  /** 결과가 내리 같았던 횟수. 앞/뒤나 이름이 바뀌면 어느 경로로 읽었든 0 */
+  let frontSame = 0
+  /** 세 번째 단계로 멈췄는가. 패널 신호·sync 로는 다시 깨우지 않고 wakeFront 로만 깨운다 */
+  let frontStopped = false
+  const frontWanted = () => {
+    if (stopped || cliWaiting() || !panelVisible || Date.now() - panelAliveAt >= PANEL_STALE_MS) return false
+    const list = visible()
+    const here = focusedKeys(list, focus)
+    return list.filter((r) => r.terminalId && here.has(r.key)).length >= 2
+  }
+  /** 다음 빠른 확인을 예약한다 (돌고 있으면 그대로) */
+  const scheduleFront = () => {
+    if (frontTimer || !frontWanted()) return
+    frontTimer = setTimeout(async () => {
+      try {
+        if (frontWanted() && (await refreshLayout()) === 'same') frontSame++
+      } finally {
+        // 예외가 나도 다음 예약은 한다
+        frontTimer = null
+        if (frontSame >= TIMING.frontIdleAfter + TIMING.frontStopAfter) frontStopped = true
+        else scheduleFront()
+      }
+    }, frontSame >= TIMING.frontIdleAfter ? TIMING.frontIdle : TIMING.front)
+    ;(frontTimer as { unref?: () => void }).unref?.()
+  }
+  /** 멈춰 있던 빠른 확인을 (조건이 맞으면) 다시 시작한다. 다시 시작할 때는 빠른 간격부터 */
+  const watchFront = () => {
+    if (frontTimer || frontStopped || !frontWanted()) return
+    frontSame = 0
+    scheduleFront()
+  }
+  /** 처음 간격부터 다시 돈다: 앞/뒤나 이름이 바뀜, 보고 있는 워크스페이스가 바뀜, 칩으로 터미널을 엶, 패널이 가려졌다 다시 보임 */
+  function wakeFront() {
+    frontSame = 0
+    frontStopped = false
+    watchFront()
   }
 
   // ── 승인 대기 미리보기 ─────────────────────────────────────────────────
@@ -623,6 +871,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   // ── 전체 다시 읽기 ─────────────────────────────────────────────────────
   /** 모든 워크스페이스를 다시 읽어 목록을 맞춘다. 닫힌 터미널은 빠진다 */
   const syncOnce = async () => {
+    // 탭 이름을 제목에 쓰려고 배치 정보를 먼저 읽는다 (보통 0.2초, 길어야 5초). 채팅 이름은 paneKey 를 아는 채팅 행이 있을 때만
+    const now = Date.now()
+    await Promise.all([
+      now - layoutAt >= TIMING.layoutFresh && !cliWaiting() ? refreshLayout(true) : null,
+      chatPanes.size && now - chatNamesAt >= TIMING.chatNames && now >= chatRetryAt ? refreshChatNames() : null
+    ])
+    if (stopped) return
+    // 배치 정보를 못 읽는 일이 TIMING.namesKeep 넘게 이어지면 탭 이름도 버린다 (영영 옛 이름에 묶이지 않게)
+    if (nameLayout && !layout && Date.now() - nameLayoutAt >= TIMING.namesKeep) nameLayout = null
+    // 이벤트를 "이번 sync 중에 건드림"으로 보는 구간은 명령 읽기 뒤부터 (0.15.1 과 같게)
     const myGen = ++gen
     let workspaces: Workspace[]
     try {
@@ -688,15 +946,22 @@ export default function activate(orca: OrcaWorkerApi): void {
         // 상태와 상관없는 정보(이름·제목·에이전트 종류): 이벤트는 이것을 모르므로 조회 결과로 채운다
         // 옛 Orca(host API 1.10 전)는 워크스페이스를 지정하지 않고 읽으므로, 이벤트로 알게 된 워크스페이스 id 로 이름을 찾는다
         const wsId = workspaceId ?? prev?.workspaceId ?? null
+        // Orca 탭 줄에 보이는 이름 (사람이 바꾼 탭 이름 포함). 터미널은 배치 정보에서, 채팅은 이벤트로 알게 된 paneKey 로 찾는다.
+        // 못 읽었거나 paneKey 를 모르면 '' → 아래 순서대로 0.15.1 과 같은 제목
+        if (a.terminalId) remember(seenTitles, a.terminalId, a.title)
+        const tabTitle = a.terminalId
+          ? goodTitle(nameLayout ? tabName(nameLayout, seenTitles, a.terminalId, folders) : '', a.agent ?? null)
+          : goodTitle(chatNames.get(chatPanes.get(key) ?? key), a.agent ?? null)
         const meta = {
           // 이름·제목을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 (displayTitle)
           workspaceName: (wsId && names.get(wsId)) || prev?.workspaceName || '',
           project: (wsId && projects.get(wsId)) || prev?.project || '',
           title:
             a.task?.title ||
+            tabTitle ||
             // 세션 기록 제목은 채팅 창 에이전트에만 (터미널 줄은 터미널 제목이 더 정확하다)
             (chat && a.sessionId && goodTitle(sessionTitles.get(a.sessionId), a.agent ?? null)) ||
-            // 탭 제목(Orca 가 지금 보여 주는 이름)이 우선. 탭 이름을 바꾸면 다음 다시 읽기에 따라간다
+            // 터미널 제목(agents.list 의 title). 손으로 바꾼 탭 이름은 위의 tabTitle 이 맡는다
             goodTitle(a.title, a.agent ?? null) ||
             // 탭 제목이 "Claude Code" 같은 기본값이면 세션 기록 제목(대화 이름·첫 메시지)으로 채운다
             (a.sessionId && goodTitle(sessionTitles.get(a.sessionId), a.agent ?? null)) ||
@@ -748,7 +1013,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     saveDismissed()
     saveHidden(failed.size === 0)
     saveStops()
+    savePanes(failed.size === 0)
+    // 전에 본 터미널 제목도 모두 읽어 낸 때에만 거른다: 배치 정보에도 없고 어느 행의 터미널도 아닌 것 (명령을 못 써도 커지지 않게)
+    if (failed.size === 0) {
+      const live = new Set([...rows.values()].map((r) => r.terminalId))
+      for (const id of [...seenTitles.keys()]) if (!live.has(id) && !layout?.has(id) && !nameLayout?.has(id)) seenTitles.delete(id)
+    }
     publish()
+    watchFront()
   }
 
   /** 0.12.0 까지의 저장값인가: 확인함이 key 배열이고(확인한 시각이 없다), × 에는 그 완료를 처음 안 시각이 적혀 있다 */
@@ -779,6 +1051,12 @@ export default function activate(orca: OrcaWorkerApi): void {
         stops = new Map(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
       }
       lastStops = JSON.stringify(byKey(stops))
+    }),
+    orca.storage.get(PANES).then((v) => {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        for (const [k, p] of Object.entries(v)) if (typeof p === 'string' && p && p !== k) chatPanes.set(k, p)
+      }
+      lastPanes = JSON.stringify(panesObj())
     }),
     orca.storage.get(LOCALE).then((v) => {
       if (typeof v !== 'string') return
@@ -844,13 +1122,21 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.events.on('agent.status.changed', function onStatus(e): void {
     if (stopped) return
     if (early) return void early.push(() => onStatus(e))
-    if (e.terminalId) paneAlias.set(e.paneKey, e.terminalId)
+    if (e.terminalId) {
+      paneAlias.set(e.paneKey, e.terminalId)
+      remember(seenTitles, e.terminalId, e.title) // 탭 title 이 이 옛 제목에 머물러 있으면 자동 이름으로 본다
+    }
     const key =
       e.terminalId ??
       paneAlias.get(e.paneKey) ??
       (e.sessionId ? sessionAlias.get(e.sessionId) ?? `s:${e.sessionId}` : undefined) ??
       e.paneKey
     if (e.sessionId) sessionAlias.set(e.sessionId, key)
+    // 터미널 id 없이 온 이벤트(채팅)로만 행 key 와 Orca 의 paneKey 를 정확히 이을 수 있다 → 채팅 탭 이름을 찾을 때 쓴다
+    if (!e.terminalId && !paneAlias.has(e.paneKey) && !rows.get(key)?.terminalId && key !== e.paneKey && chatPanes.get(key) !== e.paneKey) {
+      chatPanes.set(key, e.paneKey)
+      savePanes()
+    }
     touchedGen.set(key, gen)
     const workspaceId = e.workspaceListId ?? e.workspaceId
     const prev = rows.get(key)
@@ -903,6 +1189,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (sig(next) === sig(focus)) return
     focus = next
     if (ready) publish(0) // 첫 sync 전에는 목록이 비어 있다. 그 뒤의 publish() 가 focus 를 읽어 here 를 붙인다
+    layoutNow() // 새로 본 워크스페이스의 앞 탭
+    watchFront()
   })
   orca.events.on('workspace.created', syncSoon)
   orca.events.on('workspace.removed', syncSoon)
@@ -931,6 +1219,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     let opened = false
     try {
       if (row.terminalId) opened = (await orca.host.call('terminal.focus', { terminalId: row.terminalId })).focused
+      if (opened) layoutNow() // 그 탭이 앞으로 왔다
       if (!opened && row.workspaceId) {
         await orca.host.call('workspace.open', { workspaceId: row.workspaceId })
         opened = true
@@ -1016,8 +1305,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: true as const }
   })
   /** 패널이 살아 있다고 알린다 (언제 시작한 패널인지와 함께) */
-  orca.panels.handle('panel.alive', async ({ id, mountedAt }) => {
+  orca.panels.handle('panel.alive', async ({ id, mountedAt, visible: shown }) => {
+    // 패널이 가려졌다(또는 신호가 끊겼다) 다시 보이면 빠른 확인을 처음 간격부터
+    const back = (!panelVisible || Date.now() - panelAliveAt >= PANEL_STALE_MS) && shown !== false
     panelAliveAt = Date.now()
+    panelVisible = shown !== false
+    if (back) wakeFront()
+    else watchFront()
     // 가장 나중에 시작한 패널을 기억한다 (닫힌 옛 패널의 늦은 신호는 무시)
     if (id !== panelLatest.id && Number.isFinite(mountedAt) && mountedAt >= panelLatest.mountedAt) panelLatest = { id, mountedAt }
     return { ok: true as const }
@@ -1057,7 +1351,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         notifyWaiting: settings.notifyWaiting !== false,
         notifyDone: settings.notifyDone === true
       },
-      errors: [...recentErrors]
+      errors: [...recentErrors],
+      tabs: cliState ?? 'none'
     }
   })
   orca.panels.handle('sessions.dismissDone', async () => {
@@ -1098,6 +1393,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (syncTimer) clearTimeout(syncTimer)
     if (previewRetry) clearTimeout(previewRetry)
     if (waitTimer) clearTimeout(waitTimer)
+    if (frontTimer) clearTimeout(frontTimer)
+    if (settleTimer) clearTimeout(settleTimer)
   }
 }
 

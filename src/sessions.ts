@@ -43,9 +43,12 @@ export type Row = {
   background?: number
   /** 지금 Orca 에서 보고 있는 워크스페이스의 행. 워커가 스냅샷을 만들 때만 붙이고 저장하지 않는다 */
   here?: boolean
+  /** 보고 있는 워크스페이스의 터미널 행인데 그 탭이 다른 터미널 탭 뒤에 있다. 워커가 스냅샷을 만들 때만 붙이고 저장하지 않는다 */
+  behind?: boolean
 }
 
-/** Orca 가 알려 주는 지금 보고 있는 워크스페이스: 워크스페이스 id 와 그 터미널 id (어느 탭이 앞인지는 모른다). 없으면 null */
+/** Orca 가 알려 주는 지금 보고 있는 워크스페이스: 워크스페이스 id 와 그 터미널 id. 없으면 null.
+ *  어느 탭이 앞인지는 여기에 없다 (워커가 orca 명령으로 따로 읽어 behind 를 붙인다) */
 export type Focus = { workspaceId?: string; terminals: readonly { id: string }[] } | null
 
 /** 보고 있는 워크스페이스의 행 key 들.

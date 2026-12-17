@@ -3,7 +3,7 @@
 import type { Lang } from './i18n'
 
 /** orca-plugin.json 의 version 과 같아야 한다 (report.test.ts 가 확인) */
-export const PLUGIN_VERSION = '0.15.1'
+export const PLUGIN_VERSION = '0.16.0'
 export const ISSUE_NEW_URL = 'https://github.com/meteorpark/looknmedam/issues/new'
 /** 브라우저·GitHub 가 받는 주소 길이에 여유를 둔 한도 */
 export const MAX_URL = 7000
@@ -21,6 +21,8 @@ export type Diagnostics = {
   settings: { keepDays: number; notifyWaiting: boolean; notifyDone: boolean }
   /** 최근 오류 (오래된 것부터, 최대 5줄) */
   errors: string[]
+  /** orca 명령으로 탭 정보를 읽었는지: ok = 마지막 읽기 성공, none = 명령을 못 찾음·아직 안 읽음, error = 실행·해석 실패 */
+  tabs: 'ok' | 'none' | 'error'
 }
 
 /** 패널에서 아는 것: OS 와 화면 언어 */
@@ -54,6 +56,7 @@ type Words = {
   labels: { workspaces: string; agents: string; sync: string; settings: string }
   lastSync: (sec: number | null, failed: number) => string
   settings: (s: Diagnostics['settings']) => string
+  tabs: { label: string } & Record<Diagnostics['tabs'], string>
   errors: string
   noErrors: string
 }
@@ -80,6 +83,7 @@ export const WORDS: Record<Lang, Words> = {
     labels: { workspaces: 'Workspaces', agents: 'Agents', sync: 'Last sync', settings: 'Settings' },
     lastSync: (s, f) => `${s === null ? 'not yet' : `${s}s ago`} · ${f} workspace(s) failed`,
     settings: (s) => `keep ${s.keepDays} days · approval alert ${onOff(s.notifyWaiting, 'on', 'off')} · done alert ${onOff(s.notifyDone, 'on', 'off')}`,
+    tabs: { label: 'Tab info (orca command)', ok: 'ok', none: 'not found', error: 'failed' },
     errors: 'Recent errors (up to 5 lines)',
     noErrors: '(none)'
   },
@@ -103,6 +107,7 @@ export const WORDS: Record<Lang, Words> = {
     labels: { workspaces: '워크스페이스', agents: '에이전트', sync: '마지막 다시 읽기', settings: '설정' },
     lastSync: (s, f) => `${s === null ? '아직 없음' : `${s}초 전`} · 실패한 워크스페이스 ${f}`,
     settings: (s) => `보관 ${s.keepDays}일 · 승인 알림 ${onOff(s.notifyWaiting, '켬', '끔')} · 완료 알림 ${onOff(s.notifyDone, '켬', '끔')}`,
+    tabs: { label: '탭 정보 (orca 명령)', ok: '읽음', none: '못 찾음', error: '실패' },
     errors: '최근 오류 (최대 5줄)',
     noErrors: '(없음)'
   },
@@ -126,6 +131,7 @@ export const WORDS: Record<Lang, Words> = {
     labels: { workspaces: '工作区', agents: '智能体', sync: '上次同步', settings: '设置' },
     lastSync: (s, f) => `${s === null ? '尚未' : `${s} 秒前`} · 失败的工作区 ${f}`,
     settings: (s) => `保留 ${s.keepDays} 天 · 批准提醒${onOff(s.notifyWaiting, '开', '关')} · 完成提醒${onOff(s.notifyDone, '开', '关')}`,
+    tabs: { label: '标签页信息（orca 命令）', ok: '正常', none: '未找到', error: '失败' },
     errors: '最近的错误（最多 5 行）',
     noErrors: '（无）'
   },
@@ -149,6 +155,7 @@ export const WORDS: Record<Lang, Words> = {
     labels: { workspaces: 'ワークスペース', agents: 'エージェント', sync: '前回の同期', settings: '設定' },
     lastSync: (s, f) => `${s === null ? 'まだ' : `${s} 秒前`} · 失敗したワークスペース ${f}`,
     settings: (s) => `保持 ${s.keepDays} 日 · 承認通知 ${onOff(s.notifyWaiting, 'オン', 'オフ')} · 完了通知 ${onOff(s.notifyDone, 'オン', 'オフ')}`,
+    tabs: { label: 'タブ情報（orca コマンド）', ok: 'OK', none: '見つからない', error: '失敗' },
     errors: '最近のエラー（最大 5 行）',
     noErrors: '（なし）'
   }
@@ -169,7 +176,8 @@ export function issueBody(d: Diagnostics, env: Env, errors = d.errors): string {
     [w.labels.agents, w.agents(d.agents)],
     [w.untitled, String(d.untitled)],
     [w.labels.sync, w.lastSync(d.lastSyncSec, d.failed)],
-    [w.labels.settings, w.settings(d.settings)]
+    [w.labels.settings, w.settings(d.settings)],
+    [w.tabs.label, w.tabs[d.tabs] ?? String(d.tabs)]
   ]
   return [
     `### ${w.what}`, '', w.whatHint, '',

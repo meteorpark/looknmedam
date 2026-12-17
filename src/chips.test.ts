@@ -372,6 +372,30 @@ test('칩: 보고 있지 않으면 here 클래스·눈·낭독기 글자·툴팁
   }
 })
 
+test('칩: 보고 있는 워크스페이스의 다른 탭 뒤에 있으면 here behind 클래스, 눈 없음, 낭독기·툴팁은 "다른 탭"', () => {
+  const html = chip({ ...row('t1', 'done', '정리'), here: true, behind: true }, 'ko')
+  assert.ok(html.includes('class="chip st-done here behind"'), html)
+  const cls = classesIn(html)
+  assert.ok(!cls.includes('eye'), html)
+  assert.ok(html.includes('<span class="line"><span class="name">'))
+  assert.ok(html.includes('<span class="ws">홈페이지</span><span class="sr"> (보고 있는 워크스페이스의 다른 탭)</span><span class="rest">'), html)
+  assert.match(chipAttrs(html), /title="정리\n홈페이지 · 완료 · 10분 전\n보고 있는 워크스페이스의 다른 탭\n[^\n"]+"/)
+  assert.ok(!html.includes('지금 보고 있는 워크스페이스'))
+  const en = chip({ ...row('t1', 'done', '정리'), here: true, behind: true }, 'en')
+  assert.ok(en.includes(`\nAnother tab in the workspace you&#39;re viewing\n`), en)
+  assert.ok(en.includes('<span class="sr"> (Another tab in the workspace you&#39;re viewing)</span>'), en)
+  // here 가 없으면 behind 가 와도 아무 표시도 없다
+  const away = chip({ ...row('t1', 'done', '정리'), behind: true }, 'ko')
+  assert.ok(!classesIn(away).includes('behind') && !classesIn(away).includes('sr'), away)
+})
+
+test('다른 탭 문구는 네 언어 모두 있다', () => {
+  assert.equal(t('en').viewingOther, "Another tab in the workspace you're viewing")
+  assert.equal(t('ko').viewingOther, '보고 있는 워크스페이스의 다른 탭')
+  assert.equal(t('zh').viewingOther, '正在查看的工作区中的其他标签页')
+  assert.equal(t('ja').viewingOther, '表示中のワークスペースの別のタブ')
+})
+
 test('목록 조각: 칩마다 하나, 빈 안내도 하나. listHtml 은 이어 붙인 것', () => {
   const rows = [row('t1', 'working', '빌드'), row('t2', 'done', '정리')]
   const c = countByCategory(rows)

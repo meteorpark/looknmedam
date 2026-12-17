@@ -25,7 +25,7 @@ const rows = (lang) => {
     r('b', 'done', ko ? '결제 화면 테스트 추가' : 'Add checkout tests', ko ? '홈페이지' : 'website', 5 * MIN),
     r('c', 'working', ko ? '로컬 미리보기 서버' : 'Local preview server', ko ? '문서' : 'docs', 40 * MIN, { background: 1 }),
     r('d', 'working', ko ? '푸시 알림 리팩터링' : 'Refactor push notifications', ko ? '모바일 앱' : 'mobile-app', 12 * MIN, { here: true }), // 보고 있는 워크스페이스 (물든 칩 + 눈)
-    r('e', 'done', ko ? '빌드 경고 정리' : 'Clean up build warnings', ko ? '모바일 앱' : 'mobile-app', 60 * MIN, { dismissed: true, here: true }), // 보고 있는 곳이면 확인함도 흐리지 않는다
+    r('e', 'done', ko ? '빌드 경고 정리' : 'Clean up build warnings', ko ? '모바일 앱' : 'mobile-app', 60 * MIN, { dismissed: true, here: true, behind: true }), // 보고 있는 워크스페이스의 다른 탭 뒤 (물들임·눈 없이 이름만, 확인함은 흐리게)
   ]
 }
 

@@ -13,7 +13,8 @@ const D: Diagnostics = {
   lastSyncSec: 12,
   failed: 0,
   settings: { keepDays: 7, notifyWaiting: true, notifyDone: false },
-  errors: ['14:02:11 세션 제목을 읽지 못함: timeout']
+  errors: ['14:02:11 세션 제목을 읽지 못함: timeout'],
+  tabs: 'ok'
 }
 
 test('플러그인 버전은 orca-plugin.json 과 같다', () => {
@@ -41,6 +42,18 @@ test('본문: 양식 칸과 진단 표를 언어에 맞게 채운다', () => {
   for (const lang of ['en', 'zh', 'ja'] as const) assert.ok(issueBody(D, { os: 'macOS', lang }).includes(`### ${WORDS[lang].what}`))
   // 오류가 없으면 (없음)
   assert.ok(issueBody({ ...D, errors: [] }, { os: 'macOS', lang: 'ko' }).includes('(없음)'))
+})
+
+test('본문: orca 명령으로 탭 정보를 읽었는지 한 줄 (네 언어, 세 값)', () => {
+  assert.ok(issueBody(D, { os: 'macOS', lang: 'en' }).includes('| Tab info (orca command) | ok |'))
+  assert.ok(issueBody({ ...D, tabs: 'none' }, { os: 'macOS', lang: 'en' }).includes('| Tab info (orca command) | not found |'))
+  assert.ok(issueBody({ ...D, tabs: 'error' }, { os: 'macOS', lang: 'en' }).includes('| Tab info (orca command) | failed |'))
+  assert.ok(issueBody({ ...D, tabs: 'none' }, { os: 'Windows', lang: 'ko' }).includes('| 탭 정보 (orca 명령) | 못 찾음 |'))
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) {
+    const w = WORDS[lang].tabs
+    assert.ok(w.label && w.ok && w.none && w.error, lang)
+    assert.ok(issueBody({ ...D, tabs: 'error' }, { os: 'Linux', lang }).includes(`| ${w.label} | ${w.error} |`), lang)
+  }
 })
 
 test('주소: 새 이슈 화면에 제목·본문을 담고, 길면 오래된 오류부터 뺀다', () => {

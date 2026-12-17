@@ -50,16 +50,17 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .chip { position:relative; display:flex; align-items:center; gap:8px; padding:4px 10px 4px 5px; border-radius:18px; background:var(--chip); color:var(--chip-fg);
   border:1.5px solid var(--chip-border); box-shadow:var(--shadow); cursor:pointer; outline:none; }
 .chip:hover { background:var(--chip-hover); } .chip { transition:transform .08s, opacity .12s; } .chip:active { transform:scale(.98); }
-/* 지금 Orca 에서 보고 있는 워크스페이스의 칩: 배경을 옅게 물들이고 제목 앞에 눈 아이콘. 상태 테두리 색은 그대로 둔다 */
+/* 지금 Orca 에서 보고 있는 워크스페이스의 칩: 배경을 옅게 물들이고 제목 앞에 눈 아이콘. 상태 테두리 색은 그대로 둔다.
+   그 가운데 다른 터미널 탭 뒤에 있는 칩(.behind)은 물들임·눈 없이 워크스페이스 이름만 청록색 굵은 글씨로 남긴다 */
 .eye { flex:none; align-self:center; margin-right:-3px; color:var(--view-fg); } .eye svg { display:block; }
-.chip.here { --chip-here:color-mix(in srgb, var(--chip), var(--view) var(--view-mix)); background:var(--chip-here); }
-.chip.here:hover { --chip-here:color-mix(in srgb, var(--chip-hover), var(--view) var(--view-mix)); }
-.chip.here .art.badge::after { box-shadow:0 0 0 1.5px var(--chip-here); } .chip.here .rm:not(:hover) { background:var(--chip-here); }
+.chip.here:not(.behind) { --chip-here:color-mix(in srgb, var(--chip), var(--view) var(--view-mix)); background:var(--chip-here); }
+.chip.here:not(.behind):hover { --chip-here:color-mix(in srgb, var(--chip-hover), var(--view) var(--view-mix)); }
+.chip.here:not(.behind) .art.badge::after { box-shadow:0 0 0 1.5px var(--chip-here); } .chip.here:not(.behind) .rm:not(:hover) { background:var(--chip-here); }
 /* 물든 배경 위에서도 글자 대비가 다른 칩과 같게 한다 (밝은 테마는 글자색을 살짝 진하게, 어두운 테마는 물을 14% 로 옅게 들여 맞춘다) */
-html:not(.dark) .chip.here { --muted:#767D84; --wait-fg:#BF3F0D; --done-fg:#267937; --work-fg:#3956CC; --stop-fg:#AD2424; }
+html:not(.dark) .chip.here:not(.behind) { --muted:#767D84; --wait-fg:#BF3F0D; --done-fg:#267937; --work-fg:#3956CC; --stop-fg:#AD2424; }
 .chip.here .ws { color:var(--view-fg); font-weight:700; }
-/* 보고 있는 곳이면 확인함 칩도 흐리게 하지 않는다 */
-.chip.here.st-idle:not(.opening) { opacity:1; }
+/* 보고 있는 곳이면 확인함 칩도 흐리게 하지 않는다 (다른 탭 뒤에 있는 것은 다른 확인함 칩처럼 흐리게 둔다) */
+.chip.here:not(.behind).st-idle:not(.opening) { opacity:1; }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
 /* 캐릭터 크기는 ⚙ 에서 고른다 (--art, 내 그림의 상태 표시는 --badge·--badge-font). 기본은 28px */
 .art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:2px; } .art svg { width:100%; height:100%; display:block; }
@@ -717,7 +718,8 @@ orca.plugin.on('sessions.changed', apply)
 // 워커는 상태 표시줄을 눌렀을 때 사이드바를 닫았다 열어 패널을 다시 띄운다
 const mountedAt = Date.now()
 const panelId = `${mountedAt}-${Math.random().toString(36).slice(2)}`
-const alive = () => void orca.plugin.request('panel.alive', { id: panelId, mountedAt }).catch(() => {})
+// 화면에 보이는지도 알린다: 안 보이면 워커가 앞 탭 빠른 확인(orca 명령)을 쉰다
+const alive = () => void orca.plugin.request('panel.alive', { id: panelId, mountedAt, visible: document.visibilityState === 'visible' }).catch(() => {})
 alive()
 setInterval(alive, ALIVE_MS)
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
