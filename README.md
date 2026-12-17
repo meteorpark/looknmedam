@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.14.0-0891b2?style=flat-square" alt="Version 0.14.0" />
+  <img src="https://img.shields.io/badge/version-0.15.0-0891b2?style=flat-square" alt="Version 0.15.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -67,11 +67,11 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - The chips of the workspace you are viewing in Orca get a light teal background, an eye icon before the title and a bold workspace name, so you can tell which chips belong to what is on screen. If that workspace has several sessions, all of them are marked (Orca does not tell plugins which terminal tab is in front). A `Seen` chip is not dimmed while its workspace is on screen. If Orca does not pass the id of the workspace on screen to plugins, it is found through its terminals, so a workspace that only has chat agents is not marked.
   - Colors follow your Orca theme (light or dark).
 - **Dam**: raises a hand when approval is needed, squeezes his eyes shut when stopped, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, red ■, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
-- **My character**: open **⚙ Settings** at the bottom of the panel to use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
+- **My character**: press **⚙** at the bottom of the panel and the whole panel becomes the settings screen; **←** at the top takes you back to the list. In these **⚙ Settings** you can use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
 - **Character size**: in the same **⚙ Settings**, choose Normal, Large or Extra large for the character on each chip. Normal is the size it has always been; the chips grow a little with the larger sizes.
 - **Order**: in the same **⚙ Settings**, move Approval, Stopped, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back. An order you set in an earlier version is kept, with Stopped placed right after Approval.
 - **Notifications**: a desktop notification when an agent starts waiting for approval or stops on a failure. Done notifications are off by default.
-- **Report a problem**: the bug button next to ⚙ at the bottom of the panel opens a new GitHub issue with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
+- **Send feedback or report a problem**: the speech bubble button next to ⚙ at the bottom of the panel opens a new GitHub issue. Ideas for making it better are as welcome as problems. The issue comes with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
 - Covers every workspace, not just the one you are looking at.
 - **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
 
@@ -93,6 +93,8 @@ Done / Stopped / Seen ──(new instructions)──▶ Working
 
 Orca Settings → Plugins → Looknme Dam
 
+The three values below (how long to keep sessions, the approval alert and the done alert) can also be changed on the panel's ⚙ settings screen. Either place changes the same value.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `Keep finished sessions (days)` | 7 | How long done, stopped and seen sessions stay. 0 or less keeps them until the terminal closes |
@@ -104,7 +106,7 @@ Orca Settings → Plugins → Looknme Dam
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
 - Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, the language, your character pictures, the character size and your order.
-- The report button only opens a prefilled GitHub issue page in your browser. Nothing leaves your computer until you submit it yourself.
+- The feedback button only opens a prefilled GitHub issue page in your browser. Nothing leaves your computer until you submit it yourself.
 
 <a id="install"></a>
 

@@ -1,7 +1,8 @@
-// 문제 제보 주소·본문 (순수 함수)
+// 의견·문제 보내기 주소·본문 (순수 함수)
 // @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
+import { t } from './i18n'
 import { ISSUE_NEW_URL, issueBody, issueUrl, MAX_URL, osOf, PLUGIN_VERSION, WORDS, type Diagnostics } from './report'
 
 const D: Diagnostics = {
@@ -29,7 +30,9 @@ test('OS 이름', () => {
 
 test('본문: 양식 칸과 진단 표를 언어에 맞게 채운다', () => {
   const body = issueBody(D, { os: 'Windows', lang: 'ko' })
-  assert.ok(body.includes('### 무슨 일이 있었나요?'))
+  assert.ok(body.includes('### 어떤 이야기인가요?'))
+  assert.ok(body.includes('문제든 제안이든 좋아요'))
+  assert.ok(body.includes('### 어떻게 되면 좋을까요?'))
   assert.ok(body.includes(`| 플러그인 | Looknme Dam ${PLUGIN_VERSION} |`))
   assert.ok(body.includes('| OS | Windows |'))
   assert.ok(body.includes('전체 71 · 이번에 읽음 6 · 쉬는 곳 65'))
@@ -43,7 +46,8 @@ test('본문: 양식 칸과 진단 표를 언어에 맞게 채운다', () => {
 test('주소: 새 이슈 화면에 제목·본문을 담고, 길면 오래된 오류부터 뺀다', () => {
   const url = new URL(issueUrl(D, { os: 'Windows', lang: 'ko' }))
   assert.equal(`${url.origin}${url.pathname}`, ISSUE_NEW_URL)
-  assert.equal(url.searchParams.get('title'), '[제보] ')
+  assert.equal(url.searchParams.get('title'), '[의견] ')
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) assert.ok(issueUrl(D, { os: 'Windows', lang }).length <= MAX_URL, lang)
   assert.ok(url.searchParams.get('body')?.includes('id 없음 2'))
   const long = { ...D, errors: Array.from({ length: 5 }, (_, i) => `오류${i} ` + 'x'.repeat(2000)) }
   const cut = issueUrl(long, { os: 'Windows', lang: 'ko' })
@@ -62,4 +66,12 @@ test('상태 표시줄 항목의 기본 아이콘은 사이드바 패널과 같�
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   assert.equal(manifest.contributes.statusBarItems[0].icon, 'bell')
   assert.equal(manifest.contributes.statusBarItems[0].icon, manifest.contributes.panels[0].icon)
+})
+
+test('의견 버튼 글자: 문제와 제안 둘 다 받는다고 읽힌다', () => {
+  assert.equal(t('ko').feedback, '의견·문제 보내기 (GitHub)')
+  assert.equal(t('en').feedback, 'Send feedback or report a problem (GitHub)')
+  assert.equal(t('zh').feedback, '发送意见或反馈问题 (GitHub)')
+  assert.equal(t('ja').feedback, '意見・問題を送る (GitHub)')
+  assert.ok(!('reportIssue' in t('ko')))
 })

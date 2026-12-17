@@ -4,7 +4,7 @@
 import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { changedAt, esc, firstFit, listItems, tabsHtml } from './chips'
-import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, type CustomArt, type Size, type Slot } from './custom'
+import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -75,9 +75,13 @@ html:not(.dark) .chip.here { --muted:#767D84; --wait-fg:#BF3F0D; --done-fg:#2679
 .st-idle .art.badge::after, .st-bg .art.badge::after { content:'z'; background:var(--idle); }
 #set { display:none; margin-bottom:10px; padding:8px 10px 10px; border-radius:12px; background:var(--chip); color:var(--chip-fg); border:1px solid var(--chip-border); }
 #set.open { display:block; }
-.set-head { display:flex; align-items:center; justify-content:space-between; font-size:13px; }
-#set h4 { margin:10px 0 0; font-size:12px; }
-#set section + section { border-top:1px solid var(--chip-border); margin-top:10px; }
+/* ⚙ 를 누르면 패널 전체가 설정 화면이 된다: 탭·목록·아래 바를 숨기고, 설정은 카드 없이 패널 바탕 위에 바로 그린다.
+   #err 는 글자를 띄울 때 style 로 display 를 바꾸므로 !important 로 숨긴다 */
+body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #foot { display:none !important; }
+body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:none; color:inherit; }
+.set-head { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; }
+#set h4 { margin:12px 0 0; font-size:12px; }
+#set section + section { border-top:1px solid var(--chip-border); margin-top:12px; }
 #set p { margin:2px 0 8px; color:var(--muted); font-size:11px; line-height:1.45; }
 .slots { display:grid; grid-template-columns:repeat(auto-fill, minmax(78px, 1fr)); gap:6px; }
 .slot { display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:10px; border:1.5px dashed var(--idle); }
@@ -88,7 +92,9 @@ html:not(.dark) .chip.here { --muted:#767D84; --wait-fg:#BF3F0D; --done-fg:#2679
 #set button:hover { background:var(--tab-hover); color:var(--chip-fg); }
 #set button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 #set .clr { color:var(--orca-destructive, #e03131); }
-#setClose { font-size:15px !important; line-height:1; }
+/* ← (목록으로): 24px 동그란 버튼 */
+#set #setClose { box-sizing:border-box; width:24px; height:24px; padding:0; border-radius:12px; line-height:22px; font-size:15px; color:var(--bar-fg); background:var(--bar); }
+#set #setClose:hover { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); }
 #set button:disabled { opacity:.3; cursor:default; background:none; }
 .ord { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; }
 .ord li { display:flex; align-items:center; gap:6px; padding:3px 4px 3px 8px; border-radius:8px; background:var(--tab-hover); }
@@ -99,9 +105,22 @@ html:not(.dark) .chip.here { --muted:#767D84; --wait-fg:#BF3F0D; --done-fg:#2679
 .sizes { display:flex; gap:2px; margin-top:6px; padding:2px; border-radius:9px; background:var(--tab-hover); }
 #set .sizes button { flex:1; padding:4px 6px; border-radius:7px; font-size:11px; color:var(--chip-fg); }
 #set .sizes button[aria-pressed="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); font-weight:600; }
+/* 보관·알림 줄. 알림 줄은 줄 전체가 <button> 이라 #set button 의 작은 글자·가운데 정렬에 눌리지 않게 #set .opt 로 우선순위를 높인다 */
+#set .opt { box-sizing:border-box; width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:var(--tab-hover); margin-top:4px;
+  font-size:12px; text-align:start; color:inherit; }
+#set .opt:hover { background:var(--tab-hover); color:inherit; }
+#set .tx { flex:1; min-width:0; } #set .tx b { display:block; font-size:12px; font-weight:600; }
+#set .tx small { display:block; font-size:10.5px; line-height:1.4; color:var(--muted); }
+/* 스위치 모양 (읽는 값은 버튼의 aria-checked): 꺼짐 회색, 켜짐 초록, 손잡이 흰색 */
+#set .sw { flex:none; position:relative; width:30px; height:18px; border-radius:9px; background:var(--idle); }
+#set .sw::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.2); }
+#set .opt[aria-checked="true"] .sw { background:var(--done); } #set .opt[aria-checked="true"] .sw::after { left:14px; }
+/* 보관 기간: − 숫자 + 일 */
+#set .num { flex:none; display:flex; align-items:center; gap:3px; font-size:11px; color:var(--muted); }
+#set .num button { width:20px; height:20px; padding:0; border-radius:6px; line-height:19px; font-size:13px; color:var(--bar-fg); }
+#set .num output { min-width:22px; padding:2px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
 #foot #setBtn, #foot #reportBtn { padding:0 8px; } #foot #setBtn svg, #foot #reportBtn svg { display:block; }
 #foot #reportBtn { margin-right:auto; }
-#foot #setBtn[aria-expanded="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); }
 #charErr { color:var(--orca-destructive, #e03131); font-size:11px; margin-top:6px; } #charErr:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
 .body { flex:1; min-width:0; display:flex; flex-direction:column; }
@@ -164,6 +183,10 @@ let rows: Row[] = []
 let custom: CustomArt | null = null
 let art: Art = DAM
 let setOpen = false
+/** 설정 화면을 열 때의 목록 스크롤 위치 (닫으면 되돌린다) */
+let setScroll = 0
+/** 보관·알림 (Orca 설정과 같은 값). 옛 Orca 라 설정을 못 읽으면 null 이고, 설정 화면에서 그 두 부분만 빠진다 */
+let prefs: Prefs | null = null
 /** 분류 순서 (사용자가 ⚙ 에서 바꿈) */
 let order: Kind[] = [...DEFAULT_ORDER]
 /** 칩의 캐릭터 크기 (사용자가 ⚙ 에서 고름). 저장소를 읽기 전에도 지난번 크기로 그리도록 localStorage 에도 둔다 */
@@ -187,7 +210,7 @@ try {
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
 document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div>
-<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.reportIssue)}" title="${esc(m.reportIssue)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
+<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.feedback)}" title="${esc(m.feedback)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 // 내용이 그대로면 DOM(Document Object Model)을 다시 만들지 않는다. 다시 만들면 그림·애니메이션이 깜빡인다
@@ -260,7 +283,11 @@ function render(): void {
             ? `[data-down="${CSS.escape(active.dataset.down)}"]`
             : active?.dataset.size !== undefined
               ? `[data-size="${CSS.escape(active.dataset.size)}"]`
-              : active?.id ? `#${CSS.escape(active.id)}` : null
+              : active?.dataset.keep !== undefined
+                ? `[data-keep="${CSS.escape(active.dataset.keep)}"]`
+                : active?.dataset.toggle !== undefined
+                  ? `[data-toggle="${CSS.escape(active.dataset.toggle)}"]`
+                  : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded) setList(listItems(sortRows(rows, order), counts, filter, Date.now(), art, lang))
@@ -279,7 +306,7 @@ function apply(snap: Snapshot): void {
   render()
 }
 
-/** 문제 제보: 진단 정보(개수·버전)를 붙인 GitHub 새 이슈 화면을 기본 브라우저로 연다 */
+/** 의견·문제 보내기: 진단 정보(개수·버전)를 붙인 GitHub 새 이슈 화면을 기본 브라우저로 연다 */
 async function report(): Promise<void> {
   try {
     const diag = await orca.plugin.request('report.diagnostics')
@@ -331,19 +358,84 @@ let charShown = ''
 function renderChar(): void {
   const box = $('set')
   box.classList.toggle('open', setOpen)
+  document.body.classList.toggle('set-open', setOpen) // 패널 전체가 설정 화면 (탭·목록·아래 바는 숨김)
   $('setBtn').setAttribute('aria-expanded', String(setOpen))
   if (!setOpen) return
-  const html = settingsHtml(custom, order, size, lang)
+  const html = settingsHtml(custom, order, size, prefs, lang)
   if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
   box.innerHTML = html
   charShown = html
+}
+
+function openChar(): void {
+  setScroll = window.scrollY
+  setOpen = true
+  render()
+  window.scrollTo(0, 0)
+  document.querySelector<HTMLElement>('#setClose')?.focus()
 }
 
 function closeChar(focusButton: boolean): void {
   setOpen = false
   charError('')
   render()
-  if (focusButton) $('setBtn').focus()
+  // 숨어 있는 동안 fitTabs 는 높이 0 으로 재므로, 탭이 다시 보이는 이 작업 안에서 다시 잰다 (깜빡이지 않게)
+  fitTabs()
+  window.scrollTo(0, setScroll)
+  if (focusButton) $('setBtn').focus({ preventScroll: true })
+}
+
+// ── 보관·알림 (Orca 설정 → 플러그인 → Looknme Dam 과 같은 값) ──────────────────
+/** 패널의 orca.settings 는 host API(Application Programming Interface) 1.2 부터 있다 (orca-host 타입 정의: "panels and editors: 1.2"). 타입에는 늘 있지만
+ *  옛 Orca 에서는 없을 수 있어 여기 한 곳에서 좁힌다 */
+function settingsApi(): Partial<typeof orca.settings> | undefined {
+  return (orca as { settings?: Partial<typeof orca.settings> }).settings
+}
+
+/** 저장 중인 값 수. 그 사이 읽은 값은 옛 값일 수 있어 버리고, 마지막 저장이 끝나면 다시 읽는다 */
+let prefSaving = 0
+/** 읽기·저장을 시작할 때마다 오른다. 읽기가 끝났을 때 번호가 달라져 있으면 그 사이 더 새로운 읽기·저장이 시작된 것이라 버린다
+ *  (늦게 도착한 옛 값이 화면을 덮지 않게) */
+let prefGen = 0
+/** 마지막으로 읽어 온 값. 그 뒤의 읽기가 한 번 실패해도 이 값으로 그린다 (처음부터 못 읽으면 null) */
+let prefsRead: Prefs | null = null
+async function loadPrefs(): Promise<void> {
+  const gen = ++prefGen
+  let got: unknown
+  let ok = true
+  try {
+    const api = settingsApi()
+    if (!api?.get) throw new Error('settings unavailable')
+    got = await api.get()
+  } catch {
+    ok = false
+  }
+  if (gen !== prefGen || prefSaving) return
+  // 못 읽으면 마지막으로 읽은 값으로 (바꾼 척한 값을 남기지 않는다). 한 번도 못 읽었으면 null 이라 보관·알림만 빠진다
+  if (ok) prefsRead = parsePrefs(got)
+  prefs = prefsRead
+  render()
+}
+
+/** 값 하나를 바꾸고 저장한다. 화면은 먼저 바꾸고, 저장이 안 되면 저장된 값으로 되돌린다 */
+async function savePref(key: (typeof PREF_KEYS)[number], value: number | boolean): Promise<void> {
+  if (!prefs) return
+  prefs = { ...prefs, [key]: value }
+  render()
+  prefGen++ // 지금 읽는 중인 값은 이 저장보다 옛 값이다
+  prefSaving++
+  try {
+    const api = settingsApi()
+    if (!api?.set) throw new Error('settings unavailable')
+    await api.set(key, value) // keepDays 는 정수로 보낸다 (선언된 설정은 타입이 다르면 action_failed)
+    // 저장된 값은 이제 이것이다. 뒤이은 읽기가 실패해도 화면이 저장 전 값으로 돌아가지 않게 한다
+    if (prefsRead) prefsRead = { ...prefsRead, [key]: value }
+  } catch (e) {
+    console.warn('looknmedam: could not save setting', key, e)
+  } finally {
+    prefSaving--
+  }
+  if (!prefSaving) await loadPrefs()
 }
 
 // ── 순서 ──────────────────────────────────────────────
@@ -500,16 +592,30 @@ $('set').addEventListener('drop', (ev) => {
   void putPicture(s.dataset.slot as Slot, ev.dataTransfer?.files?.[0])
 })
 
-/** ⚙ 설정 칸의 누름. 처리했으면 true */
+/** ⚙ 와 설정 화면의 누름. 처리했으면 true */
 function charClick(t: HTMLElement): boolean {
   if (t.closest('#setBtn')) {
-    if (setOpen) {
-      closeChar(false)
-      return true
-    }
-    setOpen = true
-    render()
-    document.querySelector<HTMLElement>('#setClose')?.focus()
+    if (setOpen) closeChar(false)
+    else openChar()
+    return true
+  }
+  const keep = t.closest<HTMLElement>('[data-keep]')
+  if (keep) {
+    if (!prefs) return true
+    const delta = keep.dataset.keep === '-1' ? -1 : 1
+    void savePref('keepDays', stepKeep(prefs.keepDays, delta))
+    // 다시 그린 뒤 누른 쪽 버튼에 포커스, 0 에 닿아 못 누르면 반대쪽 버튼
+    const same = document.querySelector<HTMLButtonElement>(`[data-keep="${delta}"]`)
+    const other = document.querySelector<HTMLButtonElement>(`[data-keep="${-delta}"]`)
+    ;(same && !same.disabled ? same : other)?.focus()
+    return true
+  }
+  const toggle = t.closest<HTMLElement>('[data-toggle]')
+  if (toggle) {
+    const key = toggle.dataset.toggle
+    if (!prefs || (key !== 'notifyWaiting' && key !== 'notifyDone')) return true
+    void savePref(key, !prefs[key])
+    document.querySelector<HTMLElement>(`[data-toggle="${key}"]`)?.focus()
     return true
   }
   const up = t.closest<HTMLElement>('[data-up]')
@@ -556,8 +662,8 @@ function charClick(t: HTMLElement): boolean {
   return false
 }
 document.addEventListener('keydown', (ev) => {
-  // 설정 칸 안에서 누른 Escape 만 칸을 닫는다
-  if (ev.key === 'Escape' && setOpen && $('set').contains(ev.target as Node)) {
+  // 설정 화면이 열려 있으면 포커스가 어디 있든 Escape 로 닫는다
+  if (ev.key === 'Escape' && setOpen) {
     ev.preventDefault()
     closeChar(true)
   }
@@ -620,6 +726,11 @@ void loadCustom()
 // 다른 패널·창에서 바꾼 캐릭터도 따라간다
 void loadOrder()
 void loadSize()
+// 보관·알림: Orca 설정 화면에서 바꾼 값도 열린 패널이 따라간다
+void loadPrefs()
+try {
+  settingsApi()?.onDidChange?.(() => void loadPrefs())
+} catch {} // 여기서 막히면 아래의 저장소 따라가기·30초 다시 그리기까지 안 돈다
 orca.storage.onDidChange(({ key }) => {
   if (isCharacterKey(key)) void loadCustom()
   if (key === ORDER_KEY) void loadOrder()

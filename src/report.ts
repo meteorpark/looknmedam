@@ -1,9 +1,9 @@
-// 문제 제보: 패널의 벌레 버튼이 여는 GitHub 이슈 주소를 만든다 (순수 함수).
+// 의견·문제 보내기: 패널의 말풍선 버튼이 여는 GitHub 이슈 주소를 만든다 (순수 함수).
 // 진단 정보에는 개수·버전만 넣는다. 워크스페이스 이름·경로·세션 제목·터미널 내용은 넣지 않는다.
 import type { Lang } from './i18n'
 
 /** orca-plugin.json 의 version 과 같아야 한다 (report.test.ts 가 확인) */
-export const PLUGIN_VERSION = '0.14.0'
+export const PLUGIN_VERSION = '0.15.0'
 export const ISSUE_NEW_URL = 'https://github.com/meteorpark/looknmedam/issues/new'
 /** 브라우저·GitHub 가 받는 주소 길이에 여유를 둔 한도 */
 export const MAX_URL = 7000
@@ -61,10 +61,10 @@ const onOff = (on: boolean, yes: string, no: string) => (on ? yes : no)
 
 export const WORDS: Record<Lang, Words> = {
   en: {
-    title: '[Report] ',
-    what: 'What happened?',
-    whatHint: '(e.g. I run Claude in an Orca chat pane, but the panel shows nothing)',
-    expected: 'What did you expect?',
+    title: '[Feedback] ',
+    what: 'What would you like to tell us?',
+    whatHint: '(A problem or an idea, either is welcome. e.g. I run Claude in an Orca chat pane, but the panel shows nothing / I would like to group chips by project)',
+    expected: 'What would you like to happen?',
     expectedHint: '(e.g. the chat session should show as done)',
     shot: 'Screenshot (if any)',
     shotHint: '(drag an image here)',
@@ -84,10 +84,10 @@ export const WORDS: Record<Lang, Words> = {
     noErrors: '(none)'
   },
   ko: {
-    title: '[제보] ',
-    what: '무슨 일이 있었나요?',
-    whatHint: '(예: Orca 채팅 창에서 Claude 를 돌리는데 패널에 아무것도 안 나와요)',
-    expected: '기대한 것',
+    title: '[의견] ',
+    what: '어떤 이야기인가요?',
+    whatHint: '(문제든 제안이든 좋아요. 예: Orca 채팅 창에서 Claude 를 돌리는데 패널에 아무것도 안 나와요 / 칩을 프로젝트별로 묶어 보고 싶어요)',
+    expected: '어떻게 되면 좋을까요?',
     expectedHint: '(예: 채팅 세션이 완료로 보여야 해요)',
     shot: '스크린샷 (있으면)',
     shotHint: '(이미지를 여기로 끌어다 놓으세요)',
@@ -108,9 +108,9 @@ export const WORDS: Record<Lang, Words> = {
   },
   zh: {
     title: '[反馈] ',
-    what: '发生了什么？',
-    whatHint: '（例：在 Orca 聊天窗口运行 Claude，但面板什么都不显示）',
-    expected: '期望的结果',
+    what: '想告诉我们什么？',
+    whatHint: '（问题或建议都欢迎。例：在 Orca 聊天窗口运行 Claude，但面板什么都不显示 / 希望能按项目把会话分组）',
+    expected: '希望变成什么样？',
     expectedHint: '（例：聊天会话应显示为已完成）',
     shot: '截图（如有）',
     shotHint: '（把图片拖到这里）',
@@ -130,10 +130,10 @@ export const WORDS: Record<Lang, Words> = {
     noErrors: '（无）'
   },
   ja: {
-    title: '[報告] ',
-    what: '何が起きましたか？',
-    whatHint: '（例：Orca のチャットで Claude を動かしているのにパネルに何も出ない）',
-    expected: '期待した動作',
+    title: '[フィードバック] ',
+    what: 'どんな内容ですか？',
+    whatHint: '（不具合でも提案でも歓迎です。例：Orca のチャットで Claude を動かしているのにパネルに何も出ない / チップをプロジェクトごとにまとめたい）',
+    expected: 'どうなるとよいですか？',
     expectedHint: '（例：チャットのセッションが完了として表示されるべき）',
     shot: 'スクリーンショット（あれば）',
     shotHint: '（画像をここにドラッグ）',

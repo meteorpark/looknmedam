@@ -70,7 +70,7 @@ export function sizeVars(size: Size): Record<'--art' | '--badge' | '--badge-font
   return { '--art': `${px}px`, '--badge': `${Math.round((px * 12) / 28)}px`, '--badge-font': `${Math.round((px * 8) / 28)}px` }
 }
 
-/** 설정 칸의 '캐릭터 크기' 부분: 세 단계 중 하나를 고른다 (지금 크기만 눌린 상태) */
+/** 설정 화면의 '캐릭터 크기' 부분: 세 단계 중 하나를 고른다 (지금 크기만 눌린 상태) */
 export function sizeSectionHtml(size: Size, lang: Lang): string {
   const m = t(lang)
   const buttons = SIZES.map((s) => `<button type="button" data-size="${s}" aria-pressed="${s === size}">${esc(m.size[s])}</button>`).join('')
@@ -80,7 +80,7 @@ export function sizeSectionHtml(size: Size, lang: Lang): string {
   )
 }
 
-/** 설정 칸의 '내 캐릭터' 부분. 칸마다 지금 보이는 그림, 고르기, 넣은 그림이면 빼기 */
+/** 설정 화면의 '내 캐릭터' 부분. 칸마다 지금 보이는 그림, 고르기, 넣은 그림이면 빼기 */
 export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
   const m = t(lang)
   const art = artOf(custom)
@@ -105,7 +105,7 @@ export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
   )
 }
 
-/** 설정 칸의 '순서' 부분. 한 줄에 분류 하나, ↑↓ 로 옮긴다 (맨 위의 ↑, 맨 아래의 ↓ 는 못 누름) */
+/** 설정 화면의 '순서' 부분. 한 줄에 분류 하나, ↑↓ 로 옮긴다 (맨 위의 ↑, 맨 아래의 ↓ 는 못 누름) */
 export function orderSectionHtml(order: readonly Kind[], lang: Lang): string {
   const m = t(lang)
   const items = order.map((k, i) => {
@@ -124,13 +124,59 @@ export function orderSectionHtml(order: readonly Kind[], lang: Lang): string {
   )
 }
 
-/** ⚙ 설정 칸 전체: 제목·닫기 + 내 캐릭터 + 캐릭터 크기 + 순서 */
-export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, lang: Lang): string {
+/** 패널 설정 화면의 '보관'·'알림' 값. Orca 설정 화면(contributes.settings)과 같은 값을 orca.settings 로 읽고 쓴다 */
+export type Prefs = { keepDays: number; notifyWaiting: boolean; notifyDone: boolean }
+export const PREF_KEYS = ['keepDays', 'notifyWaiting', 'notifyDone'] as const
+export const DEFAULT_KEEP_DAYS = 7
+
+/** orca.settings.get() 값 검사. src/worker.ts 의 loadKeep·notify 와 같은 규칙:
+ *  보관은 유한한 숫자일 때 0 이상 정수(아니면 7일), 승인 알림은 false 일 때만 끔, 완료 알림은 true 일 때만 켬 */
+export function parsePrefs(v: unknown): Prefs {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+  const keep = o.keepDays
+  return {
+    keepDays: typeof keep === 'number' && Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : DEFAULT_KEEP_DAYS,
+    notifyWaiting: o.notifyWaiting !== false,
+    notifyDone: o.notifyDone === true
+  }
+}
+
+/** 보관 기간을 하루 늘리거나 줄인다. 0 아래로는 내려가지 않고, 위쪽 한도는 두지 않는다 */
+export function stepKeep(days: number, delta: 1 | -1): number {
+  return Math.max(0, Math.floor(days) + delta)
+}
+
+/** 설정 화면의 '보관'·'알림' 부분. 알림 줄은 줄 전체가 스위치(role="switch") 버튼이다.
+ *  화면 낭독기용 연결: −/+ 는 지금 값(keepVal·keepUnit)을 설명으로 읽어, 누를 때마다 바뀐 값이 들린다.
+ *  스위치는 이름(줄 제목)과 설명(힌트)을 따로 읽는다 */
+export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
+  const m = t(lang)
+  const n = prefs.keepDays
+  const toggle = (key: 'notifyWaiting' | 'notifyDone', label: string, hint: string) =>
+    `<button type="button" role="switch" class="opt" data-toggle="${key}" aria-checked="${prefs[key]}" aria-labelledby="${key}L" aria-describedby="${key}H">` +
+    `<span class="tx"><b id="${key}L">${esc(label)}</b><small id="${key}H">${esc(hint)}</small></span><span class="sw" aria-hidden="true"></span></button>`
+  return (
+    `<section aria-labelledby="keepT"><h4 id="keepT">${esc(m.keepTitle)}</h4>` +
+    `<div class="opt"><span class="tx"><b id="keepL">${esc(m.keepLabel)}</b><small>${esc(m.keepHint)}</small></span>` +
+    `<span class="num" role="group" aria-labelledby="keepL"><button type="button" data-keep="-1" aria-label="${esc(m.keepLess)}" aria-describedby="keepVal keepUnit"${n <= 0 ? ' disabled' : ''}>−</button>` +
+    `<output id="keepVal">${n}</output>` +
+    `<button type="button" data-keep="1" aria-label="${esc(m.keepMore)}" aria-describedby="keepVal keepUnit">+</button><span id="keepUnit">${esc(m.keepUnit(n))}</span></span></div></section>` +
+    `<section aria-labelledby="notifyT"><h4 id="notifyT">${esc(m.notifyTitle)}</h4>` +
+    toggle('notifyWaiting', m.notifyWaitingLabel, m.notifyWaitingHint) +
+    toggle('notifyDone', m.notifyDoneLabel, m.notifyDoneHint) +
+    `</section>`
+  )
+}
+
+/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기 + 순서 + 보관 + 알림.
+ *  prefs 가 null 이면(옛 Orca 라 설정을 못 읽음) 보관·알림은 그리지 않는다 */
+export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, prefs: Prefs | null, lang: Lang): string {
   const m = t(lang)
   return (
-    `<div class="set-head"><b id="setT">${esc(m.settings)}</b><button type="button" id="setClose" aria-label="${esc(m.close)}">×</button></div>` +
+    `<div class="set-head"><button type="button" id="setClose" aria-label="${esc(m.back)}" title="${esc(m.back)}">←</button><b id="setT">${esc(m.settings)}</b></div>` +
     charSectionHtml(custom, lang) +
     sizeSectionHtml(size, lang) +
-    orderSectionHtml(order, lang)
+    orderSectionHtml(order, lang) +
+    (prefs ? prefsSectionHtml(prefs, lang) : '')
   )
 }

@@ -36,8 +36,8 @@ type Messages = {
   /** '완료 전체 읽음 처리' 버튼 설명: 몇 개를 어디로 옮기는지 */
   markAllSeenTip: (n: number) => string
   refresh: string
-  /** 패널 아래 벌레 버튼: GitHub 에 문제 제보 */
-  reportIssue: string
+  /** 말풍선 버튼: GitHub 에 의견·문제 보내기 */
+  feedback: string
   loading: string
   loadError: (msg: string) => string
   statusWaiting: (title: string, more: number) => string
@@ -67,11 +67,25 @@ type Messages = {
   choose: string
   clear: string
   resetDam: string
-  close: string
+  /** 설정 화면 머리줄의 ← 버튼: 목록 화면으로 돌아가기 */
+  back: string
   charError: string
   charSaveError: string
   sizeTitle: string
   size: { normal: string; large: string; xlarge: string }
+  /** 설정 화면 '보관' 부분 (Orca 설정의 keepDays 와 같은 값) */
+  keepTitle: string
+  keepLabel: string
+  keepHint: string
+  keepUnit: (n: number) => string
+  keepLess: string
+  keepMore: string
+  /** 설정 화면 '알림' 부분 (Orca 설정의 notifyWaiting·notifyDone 과 같은 값) */
+  notifyTitle: string
+  notifyWaitingLabel: string
+  notifyWaitingHint: string
+  notifyDoneLabel: string
+  notifyDoneHint: string
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
@@ -99,7 +113,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeen: '✓ Mark all done as seen',
     markAllSeenTip: (n) => (n === 1 ? 'Move the done session to Seen' : `Move all ${n} done sessions to Seen`),
     refresh: '↻ Refresh',
-    reportIssue: 'Report a problem (GitHub)',
+    feedback: 'Send feedback or report a problem (GitHub)',
     loading: 'Loading…',
     loadError: (m) => `Could not read sessions: ${m}`,
     statusWaiting: (t, more) => `Approval: ${t}${more ? ` +${more}` : ''}`,
@@ -127,11 +141,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: 'Choose picture',
     clear: 'Remove',
     resetDam: 'Back to Dam',
-    close: 'Close',
+    back: 'Back to the list',
     charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
     charSaveError: 'Could not save the picture. Try a smaller one.',
     sizeTitle: 'Character size',
-    size: { normal: 'Normal', large: 'Large', xlarge: 'Extra large' }
+    size: { normal: 'Normal', large: 'Large', xlarge: 'Extra large' },
+    keepTitle: 'Retention',
+    keepLabel: 'Keep finished sessions',
+    keepHint: 'Done, stopped and seen sessions leave the list after this many days. 0 keeps them until the terminal closes.',
+    keepUnit: (n) => (n === 1 ? 'day' : 'days'),
+    keepLess: 'One day fewer',
+    keepMore: 'One day more',
+    notifyTitle: 'Notifications',
+    notifyWaitingLabel: 'When approval is needed',
+    notifyWaitingHint: 'Also when an agent stops on a failure.',
+    notifyDoneLabel: 'When an agent is done',
+    notifyDoneHint: 'Can be frequent with many sessions.'
   },
   ko: {
     tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
@@ -155,7 +180,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeen: '✓ 완료 전체 읽음 처리',
     markAllSeenTip: (n) => `완료 ${n}개를 모두 확인함으로 옮겨요`,
     refresh: '↻ 새로 고침',
-    reportIssue: '문제 제보 (GitHub)',
+    feedback: '의견·문제 보내기 (GitHub)',
     loading: '불러오는 중…',
     loadError: (m) => `세션을 읽지 못했어요: ${m}`,
     statusWaiting: (t, more) => `승인 대기: ${t}${more ? ` 외 ${more}` : ''}`,
@@ -183,11 +208,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: '그림 고르기',
     clear: '빼기',
     resetDam: '담이로 되돌리기',
-    close: '닫기',
+    back: '목록으로',
     charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
     charSaveError: '그림을 저장하지 못했어요. 더 작은 그림으로 해 보세요.',
     sizeTitle: '캐릭터 크기',
-    size: { normal: '보통', large: '크게', xlarge: '아주 크게' }
+    size: { normal: '보통', large: '크게', xlarge: '아주 크게' },
+    keepTitle: '보관',
+    keepLabel: '끝난 세션 보관',
+    keepHint: '완료·멈춤·확인함은 이 기간이 지나면 목록에서 빠져요. 0이면 터미널을 닫을 때까지 둬요.',
+    keepUnit: () => '일',
+    keepLess: '하루 줄이기',
+    keepMore: '하루 늘리기',
+    notifyTitle: '알림',
+    notifyWaitingLabel: '승인이 필요할 때',
+    notifyWaitingHint: '실패로 멈췄을 때도 알려요.',
+    notifyDoneLabel: '완료했을 때',
+    notifyDoneHint: '세션이 많으면 자주 올 수 있어요.'
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
@@ -211,7 +247,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeen: '✓ 将已完成全部标为已查看',
     markAllSeenTip: (n) => `将 ${n} 个已完成会话全部移到“已查看”`,
     refresh: '↻ 刷新',
-    reportIssue: '反馈问题 (GitHub)',
+    feedback: '发送意见或反馈问题 (GitHub)',
     loading: '加载中…',
     loadError: (m) => `无法读取会话：${m}`,
     statusWaiting: (t, more) => `待批准：${t}${more ? ` 等 ${more + 1} 个` : ''}`,
@@ -239,11 +275,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: '选择图片',
     clear: '移除',
     resetDam: '恢复为 Dam',
-    close: '关闭',
+    back: '返回列表',
     charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
     charSaveError: '无法保存图片，请换一张小一些的。',
     sizeTitle: '角色大小',
-    size: { normal: '标准', large: '大', xlarge: '特大' }
+    size: { normal: '标准', large: '大', xlarge: '特大' },
+    keepTitle: '保留',
+    keepLabel: '保留已结束的会话',
+    keepHint: '已完成、已停止和已查看的会话超过这个天数后会从列表中移除。设为 0 则保留到终端关闭。',
+    keepUnit: () => '天',
+    keepLess: '减少一天',
+    keepMore: '增加一天',
+    notifyTitle: '通知',
+    notifyWaitingLabel: '需要批准时',
+    notifyWaitingHint: '因失败而停止时也会通知。',
+    notifyDoneLabel: '完成时',
+    notifyDoneHint: '会话多时可能会很频繁。'
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
@@ -267,7 +314,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeen: '✓ 完了をすべて確認済みにする',
     markAllSeenTip: (n) => `完了 ${n}件をすべて「確認済み」へ移します`,
     refresh: '↻ 更新',
-    reportIssue: '問題を報告 (GitHub)',
+    feedback: '意見・問題を送る (GitHub)',
     loading: '読み込み中…',
     loadError: (m) => `セッションを読み込めません: ${m}`,
     statusWaiting: (t, more) => `承認待ち: ${t}${more ? ` ほか${more}件` : ''}`,
@@ -295,11 +342,22 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: '画像を選ぶ',
     clear: '外す',
     resetDam: 'Dam に戻す',
-    close: '閉じる',
+    back: '一覧に戻る',
     charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
     charSaveError: '画像を保存できません。小さい画像で試してください。',
     sizeTitle: 'キャラクターの大きさ',
-    size: { normal: '標準', large: '大', xlarge: '特大' }
+    size: { normal: '標準', large: '大', xlarge: '特大' },
+    keepTitle: '保持',
+    keepLabel: '終了したセッションの保持',
+    keepHint: '完了・停止・確認済みのセッションは、この日数を過ぎると一覧から消えます。0 にするとターミナルを閉じるまで残します。',
+    keepUnit: () => '日',
+    keepLess: '1 日減らす',
+    keepMore: '1 日増やす',
+    notifyTitle: '通知',
+    notifyWaitingLabel: '承認が必要なとき',
+    notifyWaitingHint: '失敗で止まったときも通知します。',
+    notifyDoneLabel: '完了したとき',
+    notifyDoneHint: 'セッションが多いと頻繁になることがあります。'
   }
 }
 

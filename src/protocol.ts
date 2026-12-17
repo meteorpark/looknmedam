@@ -23,7 +23,7 @@ declare module 'orca' {
     'sessions.dismissDone': { output: { ok: true } }
     /** 처음부터 다시 읽는다 */
     'sessions.refresh': { output: Snapshot }
-    /** 문제 제보에 붙일 진단 정보 (개수·버전만) */
+    /** 의견·문제 보내기에 붙일 진단 정보 (개수·버전만) */
     'report.diagnostics': { output: Diagnostics }
   }
   interface PluginPanelEvents {
