@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml } from './chips'
-import { artOf, coverCrop, orderSectionHtml, settingsHtml, isCharacterKey, isImageDataUrl, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, stepKeep } from './custom'
+import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, stepKeep } from './custom'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
@@ -65,12 +65,12 @@ test('저장 키: 칸마다 따로', () => {
 })
 
 test('설정 화면: 여섯 칸(모든 상태 + 다섯 상태), 넣은 칸만 빼기 버튼, 그림이 있으면 담이로 되돌리기', () => {
-  const empty = settingsHtml(null, DEFAULT_ORDER, 'normal', null, 'ko')
+  const empty = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko')
   assert.equal((empty.match(/data-pick=/g) ?? []).length, 6)
   assert.match(empty, /data-pick="stopped"/)
   assert.ok(!empty.includes('data-clear') && !empty.includes('resetDam'))
   assert.match(empty, /모든 상태/)
-  const some = settingsHtml({ waiting: PNG }, DEFAULT_ORDER, 'normal', null, 'en')
+  const some = settingsHtml({ waiting: PNG }, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'en')
   assert.equal((some.match(/data-clear=/g) ?? []).length, 1)
   assert.match(some, /data-clear="waiting"/)
   assert.match(some, /id="resetDam"/)
@@ -99,9 +99,126 @@ test('설정 화면 크기 부분: 세 단계 중 지금 크기만 눌린 상태
   assert.match(sizeSectionHtml('normal', 'en'), /data-size="normal" aria-pressed="true">Normal<.*data-size="xlarge" aria-pressed="false">Extra large</)
   assert.match(sizeSectionHtml('xlarge', 'zh'), /角色大小.*data-size="xlarge" aria-pressed="true">特大</)
   assert.match(sizeSectionHtml('normal', 'ja'), /キャラクターの大きさ.*>標準<.*>大<.*>特大</)
-  const all = settingsHtml(null, DEFAULT_ORDER, 'xlarge', null, 'ko')
+  const all = settingsHtml(null, DEFAULT_ORDER, 'xlarge', DEFAULT_VIEW, null, 'ko')
   assert.ok(all.indexOf('id="charT"') < all.indexOf('id="sizeT"') && all.indexOf('id="sizeT"') < all.indexOf('id="orderT"'))
   assert.match(all, /data-size="xlarge" aria-pressed="true"/)
+})
+
+// ── 보고 있는 워크스페이스 색 (#7) ─────────────────────────────────────────
+test('보고 있는 워크스페이스 색: 저장 값 검사 (틀린 필드만 기본값, 색은 프리셋 이름 또는 #rrggbb 소문자)', () => {
+  assert.equal(VIEW_KEY, 'view')
+  assert.deepEqual([...VIEW_COLORS], ['cyan', 'blue', 'violet', 'pink', 'orange', 'yellow', 'green', 'gray'])
+  assert.deepEqual(DEFAULT_VIEW, { color: 'cyan', strength: 'normal' })
+  for (const bad of [null, undefined, 'red', 36, {}, ['blue']]) assert.deepEqual(parseView(bad), DEFAULT_VIEW)
+  assert.deepEqual(parseView({ color: 'violet', strength: 'strong' }), { color: 'violet', strength: 'strong' })
+  assert.deepEqual(parseView({ color: '#FF8800' }), { color: '#ff8800', strength: 'normal' })
+  // CSS 에 그대로 들어가면 안 되는 값은 기본 색으로
+  for (const color of ['#12345', 'x;}body{', '#GGGGGG', 'red', '#ff8800;', ' #ff8800', 7]) assert.equal(parseView({ color, strength: 'soft' }).color, 'cyan')
+  assert.deepEqual(parseView({ color: 'blue', strength: 'huge' }), { color: 'blue', strength: 'normal' })
+})
+
+test('보고 있는 워크스페이스 색: 밝은·어두운 테마 규칙 (청록·보통은 지금 밝은 값, 어두운 기본은 24%)', () => {
+  const css = viewCss(DEFAULT_VIEW)
+  assert.ok(css.includes('html:not(.dark){--view:#1098AD;--view-fg:#0C5F6E;--view-mix:20%}'), css)
+  assert.ok(css.includes('html.dark{--view:#3BC9DB;--view-fg:#66D9E8;--view-mix:24%}'), css)
+  const mix = (strength: 'soft' | 'normal' | 'strong') => [...viewCss({ color: 'cyan', strength }).matchAll(/--view-mix:(\d+)%/g)].map((x) => x[1])
+  assert.deepEqual(mix('soft'), ['12', '14'])
+  assert.deepEqual(mix('normal'), ['20', '24'])
+  assert.deepEqual(mix('strong'), ['32', '36'])
+  // 직접 고른 색: 배경에는 그 색 그대로, 글자는 밝은 테마에서 더 어둡게·어두운 테마에서 더 밝게 옮긴 색 코드 (대비는 아래 테스트)
+  const own = viewCss({ color: '#ff0000', strength: 'normal' })
+  const lf = /html:not\(\.dark\)\{--view:#ff0000;--view-fg:(#[0-9A-F]{6});--view-mix:20%\}/.exec(own)?.[1]
+  const df = /html\.dark\{--view:#ff0000;--view-fg:(#[0-9A-F]{6});--view-mix:24%\}/.exec(own)?.[1]
+  assert.ok(lf && df, own)
+  assert.ok(parseInt(lf.slice(1, 3), 16) < 0xff && parseInt(df.slice(3, 5), 16) > 0, `${lf} ${df}`)
+  // 여덟 색 모두 두 테마의 값이 색 코드
+  for (const color of VIEW_COLORS) {
+    const vals = [...viewCss({ color, strength: 'normal' }).matchAll(/--view(?:-fg)?:([^;]+);/g)].map((x) => x[1])
+    assert.equal(vals.length, 4, color)
+    for (const v of vals) assert.match(v, /^#[0-9A-Fa-f]{6}$/, `${color} ${v}`)
+  }
+})
+
+// 패널 CSS(panel.ts STYLE)의 실제 값으로 WCAG 대비를 따로 계산한다. CSS color-mix(in srgb) 처럼 0~255 값을 그대로 섞는다
+const PANEL = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+const themeVars = (head: string): Record<string, string> => {
+  const block = PANEL.slice(PANEL.indexOf(head)).split('}')[0]
+  return Object.fromEntries([...block.matchAll(/(--[a-z-]+):(#[0-9A-Fa-f]{6})/g)].map((x) => [x[1], x[2].toUpperCase()]))
+}
+const BASE = { light: themeVars(':root {'), dark: themeVars('html.dark {') }
+const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+const mixed = (a: string, b: string, pct: number) => rgbOf(a).map((v, i) => Math.round(v + (rgbOf(b)[i] - v) * pct / 100))
+const lum = (c: number[]) => {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const ratio = (a: number[], b: number[]) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+/** viewCss 결과에서 테마별 변수: 뿌리 규칙(--view…)과 보고 있는 칩 규칙(상태 글자) */
+const ruleVars = (css: string, selector: string): Record<string, string> => {
+  const at = css.indexOf(selector + '{')
+  if (at < 0) return {}
+  const body = css.slice(at + selector.length + 1).split('}')[0]
+  return Object.fromEntries(body.split(';').map((d) => d.split(':')).filter((d) => d.length === 2).map(([k, v]) => [k.trim(), v.trim()]))
+}
+const CHIP_TEXT = ['--chip-fg', '--muted', '--wait-fg', '--done-fg', '--work-fg', '--stop-fg', '--pj-fg', '--pv-fg']
+
+test('대비 계산에 쓰는 칩 배경·글자색은 패널 STYLE 과 같다', () => {
+  for (const theme of ['light', 'dark'] as const)
+    for (const [k, v] of Object.entries(VIEW_BASE[theme])) assert.equal(BASE[theme][k], v, `${theme} ${k}`)
+})
+
+test('보고 있는 칩 글자 대비: 여덟 색·진하기 세 단계·두 테마에서 이름(눈)은 물든 칩과 다른 탭 뒤 칩 모두 4.5:1 이상, 상태 글자는 다른 칩보다 낮아지지 않는다 (4.5 넘는 것은 4.5 까지)', () => {
+  assert.ok(BASE.light['--chip'] && BASE.dark['--chip'] && BASE.dark['--chip-hover'], 'panel.ts 에서 테마 값을 못 읽음')
+  const views = [...VIEW_COLORS.map((color) => ({ color })), { color: '#e64980' }, { color: '#ff8800' }, { color: '#0000ff' }, { color: '#00aa00' }, { color: '#ffd43b' }, { color: '#808080' }]
+  for (const { color } of views)
+    for (const strength of ['soft', 'normal', 'strong'] as const)
+      for (const [theme, root, chip] of [['light', 'html:not(.dark)', 'html:not(.dark) .chip.here:not(.behind)'], ['dark', 'html.dark', 'html.dark .chip.here:not(.behind)']] as const) {
+        const css = viewCss({ color, strength })
+        const v = ruleVars(css, root)
+        const base = BASE[theme]
+        const pct = Number(v['--view-mix'].replace('%', ''))
+        const plain = [rgbOf(base['--chip']), rgbOf(base['--chip-hover'])]
+        const tint = [mixed(base['--chip'], v['--view'], pct), mixed(base['--chip-hover'], v['--view'], pct)]
+        const at = `${color} ${strength} ${theme}`
+        assert.match(v['--view-fg'], /^#[0-9A-Fa-f]{6}$/, at)
+        for (const bg of [...tint, ...plain]) assert.ok(ratio(rgbOf(v['--view-fg']), bg) >= 4.5, `${at} 이름 ${v['--view-fg']} ${ratio(rgbOf(v['--view-fg']), bg).toFixed(2)}`)
+        const own = ruleVars(css, chip)
+        for (const k of CHIP_TEXT) {
+          const now = own[k] ?? base[k]
+          assert.ok(now, `${at} ${k} 없음`)
+          for (let i = 0; i < 2; i++) {
+            const need = Math.min(4.5, ratio(rgbOf(base[k]), plain[i])) - 0.01
+            assert.ok(ratio(rgbOf(now), tint[i]) >= need, `${at} ${k} ${now} ${ratio(rgbOf(now), tint[i]).toFixed(2)} < ${need.toFixed(2)}`)
+          }
+        }
+      }
+})
+
+test('설정 화면 색 부분: 고른 색·진하기만 눌림, 직접 고른 색은 색 고르기 칸에, 크기와 순서 사이에', () => {
+  const ko = viewSectionHtml({ color: 'violet', strength: 'strong' }, 'ko')
+  assert.match(ko, /<h4 id="viewT">보고 있는 워크스페이스 색<\/h4>/)
+  assert.equal(ko.split('aria-labelledby="viewT"').length - 1, 1)
+  assert.equal(ko.split('aria-pressed="true"').length - 1, 2) // 색 하나 + 진하기 하나
+  assert.match(ko, /data-view-color="violet"[^>]*aria-pressed="true"/)
+  assert.match(ko, /data-view-color="cyan"[^>]*aria-pressed="false"/)
+  assert.match(ko, /data-view-strength="strong"[^>]*aria-pressed="true">진하게</)
+  assert.match(ko, /data-view-strength="soft"[^>]*aria-pressed="false">옅게</)
+  assert.ok(ko.includes('aria-label="보라"') && ko.includes('aria-label="청록"'))
+  assert.match(ko, /<input type="color" id="viewPick"/)
+  // 직접 고른 색이면 프리셋은 하나도 눌리지 않고, 색 고르기 칸이 그 색
+  const own = viewSectionHtml({ color: '#ff8800', strength: 'normal' }, 'en')
+  assert.ok(!/data-view-color="[a-z]+"[^>]*aria-pressed="true"/.test(own))
+  assert.match(own, /<input type="color" id="viewPick" value="#ff8800"/)
+  assert.match(own, /class="vsw-own on"/)
+  // 네 언어 모두 제목과 색 이름
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) {
+    const html = viewSectionHtml(DEFAULT_VIEW, lang)
+    assert.ok(html.includes(t(lang).viewTitle) && t(lang).viewTitle.length > 0, lang)
+    for (const c of VIEW_COLORS) assert.ok(t(lang).viewColor[c].length > 0 && html.includes(`aria-label="${t(lang).viewColor[c]}"`), `${lang} ${c}`)
+  }
+  const all = settingsHtml(null, DEFAULT_ORDER, 'normal', { color: 'blue', strength: 'soft' }, null, 'ko')
+  assert.ok(all.indexOf('id="sizeT"') < all.indexOf('id="viewT"') && all.indexOf('id="viewT"') < all.indexOf('id="orderT"'))
+  assert.match(all, /data-view-color="blue"[^>]*aria-pressed="true"/)
 })
 
 test('가운데 정사각형 자르기', () => {
@@ -138,7 +255,7 @@ test('설정 화면 순서 부분: 맨 위 ↑·맨 아래 ↓ 는 못 누르고
   assert.ok(!html.includes('resetOrder'))
   assert.match(html, /<li class="t-stopped"><i><\/i><span>멈춤<\/span>/)
   assert.match(orderSectionHtml(['done', 'waiting', 'stopped', 'working', 'idle'], 'en'), /id="resetOrder">Default order/)
-  const all = settingsHtml(null, DEFAULT_ORDER, 'normal', null, 'ja')
+  const all = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ja')
   assert.match(all, /id="setT">設定/)
   assert.match(all, /id="charT"/)
   assert.match(all, /id="orderT">順番/)
@@ -238,13 +355,13 @@ test('패널의 보관·알림은 Orca 설정에 선언한 키·기본값과 같
 })
 
 test('설정 화면: ← 가 제목 앞에 오고, 내 캐릭터 → 크기 → 순서 → 보관 → 알림 순서. 설정을 못 읽으면 보관·알림을 그리지 않는다', () => {
-  const html = settingsHtml(null, DEFAULT_ORDER, 'normal', PREFS, 'ko')
+  const html = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, PREFS, 'ko')
   const at = (s: string) => html.indexOf(s)
   assert.ok(at('id="setClose"') >= 0 && at('id="setClose"') < at('id="setT"'))
   assert.ok(tag(html, 'id="setClose"').includes(`aria-label="${t('ko').back}"`))
   const order = ['id="charT"', 'id="sizeT"', 'id="orderT"', 'id="keepT"', 'id="notifyT"'].map(at)
   assert.ok(order.every((v, i) => v >= 0 && (i === 0 || order[i - 1] < v)), String(order))
-  const none = settingsHtml(null, DEFAULT_ORDER, 'normal', null, 'ko')
+  const none = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko')
   assert.ok(!none.includes('data-keep') && !none.includes('data-toggle') && !none.includes('id="keepT"'))
   assert.ok(none.includes('id="orderT"'))
 })

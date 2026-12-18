@@ -1,7 +1,8 @@
 // 패널 칩 HTML·상태 표시줄 문구·화면 글자 (순수 함수)
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
-import { ago, changedAt, chipHtml, esc, firstFit, listHtml, listItems, splitProject, tabsHtml } from './chips'
+import { ago, changedAt, chipHtml, closedHtml, esc, firstFit, listHtml, listItems, splitProject, tabsHtml } from './chips'
+import type { Closed } from './closed'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, waitScreen, type Row } from './sessions'
 import * as sessions from './sessions'
@@ -428,4 +429,66 @@ test('탭 여백 고르기: 들어가는 첫 단계, 하나도 안 들어가면 
   const tried: string[] = []
   firstFit(levels, (l) => (tried.push(l), l === 'tight'))
   assert.deepEqual(tried, ['roomy', 'tight'])
+})
+
+// ── 최근에 닫은 세션 칸 ──────────────────────────────────────────────────
+const shut = (sessionId: string, title: string, closedAt = NOW - 3 * 60_000, extra: Partial<Closed> = {}): Closed => ({
+  sessionId, agent: 'claude', workspaceId: 'w1', workspaceName: '홈페이지', title, closedAt, ...extra
+})
+const idle = { opening: null, failed: new Set<string>() }
+
+test('닫은 세션 칸: 옛 Orca 라 목록이 없으면(다시 열 수 없다) 칸을 그리지 않는다', () => {
+  assert.equal(closedHtml(undefined, true, NOW, 'ko', idle), '')
+  assert.equal(closedHtml(undefined, false, NOW, 'ko', idle), '')
+})
+
+test('닫은 세션 칸: 비어 있어도 머리(0)와 안내 한 줄을 그린다. 접으면 머리만', () => {
+  const html = closedHtml([], true, NOW, 'ko', idle)
+  assert.ok(html.includes('id="closedToggle"') && html.includes('aria-expanded="true"'))
+  assert.ok(html.includes('최근에 닫은 세션') && html.includes('<b>0</b>'))
+  assert.ok(html.includes(`<div id="closedList" class="cl-list"><div class="cl-empty">${t('ko').closedEmpty}</div></div>`))
+  assert.ok(!html.includes('data-reopen') && !html.includes('cl-row'))
+  const folded = closedHtml([], false, NOW, 'ko', idle)
+  assert.ok(folded.includes('aria-expanded="false"') && folded.includes('<b>0</b>'))
+  assert.ok(!folded.includes('cl-empty'))
+  // 언어마다 안내가 있다
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) assert.ok(closedHtml([], true, NOW, lang, idle).includes(t(lang).closedEmpty) && t(lang).closedEmpty.length > 0)
+})
+
+test('닫은 세션 칸: 펼치면 줄마다 제목 · 워크스페이스 · 닫은 지 얼마 · 다시 열기 · ×', () => {
+  const html = closedHtml([shut('s-1', '데이터 이전 스크립트'), shut('s-2', '', NOW - 25 * 60_000, { project: '웹', workspaceName: '모바일 앱' })], true, NOW, 'ko', idle)
+  assert.ok(html.includes('id="closedToggle"') && html.includes('aria-expanded="true"'))
+  assert.ok(html.includes('최근에 닫은 세션') && html.includes('<b>2</b>'))
+  assert.ok(html.includes('data-reopen="s-1"') && html.includes('data-forget="s-1"') && html.includes('data-reopen="s-2"'))
+  const text = html.replace(/<[^>]+>/g, '|')
+  assert.ok(text.includes('데이터 이전 스크립트'))
+  assert.ok(text.includes('홈페이지 · 3분 전'))
+  assert.ok(text.includes('웹 › 모바일 앱 · 25분 전'))
+  assert.ok(text.includes('|claude|')) // 제목을 모르면 에이전트 이름
+  assert.ok(html.includes('↻ 다시 열기'))
+  assert.ok(html.includes(`title="${t('ko').reopenTip}"`))
+})
+
+test('닫은 세션 칸: 접으면 머리만 (개수는 보인다)', () => {
+  const html = closedHtml([shut('s-1', '가')], false, NOW, 'ko', idle)
+  assert.ok(html.includes('aria-expanded="false"') && html.includes('<b>1</b>'))
+  assert.ok(!html.includes('data-reopen'))
+})
+
+test('닫은 세션 칸: 여는 중이면 그 줄을 흐리게 하고 다시 열기 버튼을 모두 막는다. 열지 못한 줄은 빨간 안내', () => {
+  const html = closedHtml([shut('s-1', '가'), shut('s-2', '나')], true, NOW, 'ko', { opening: 's-1', failed: new Set(['s-2']) })
+  assert.ok(/class="cl-row opening" data-closed="s-1"/.test(html))
+  assert.ok(/class="cl-row" data-closed="s-2"/.test(html))
+  assert.equal(html.split('여는 중…').length, 2) // 여는 줄에만
+  assert.ok(/data-reopen="s-1"[^>]*disabled/.test(html) && /data-reopen="s-2"[^>]*disabled/.test(html))
+  assert.ok(html.includes(`<span class="cl-fail">${t('ko').reopenFailed}</span>`))
+  // 여는 것이 없으면 막지 않는다
+  assert.ok(!closedHtml([shut('s-1', '가')], true, NOW, 'ko', idle).includes('disabled'))
+})
+
+test('닫은 세션 칸: 이름·id 는 이스케이프한다', () => {
+  const html = closedHtml([shut('a"b<c', '<img src=x>', NOW, { workspaceName: '<b>ws</b>' })], true, NOW, 'en', idle)
+  assert.ok(!html.includes('<img src=x>') && !html.includes('<b>ws</b>'))
+  assert.ok(html.includes('data-reopen="a&#34;b&#60;c"'))
+  assert.ok(html.includes('Recently closed') && html.includes('↻ Reopen'))
 })

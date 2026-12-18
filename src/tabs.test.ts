@@ -18,8 +18,30 @@ test('배치: 창 하나짜리 탭들. 묶음의 activeTabId 인 탭만 앞', ()
   const layout = parseLayout(reply(group('tab2', tab('tab1', '서버 띄우기', term('term_a', '서버 띄우기')), tab('tab2', ' 문서 정리 ', term('term_b', '문서 정리')))))
   assert.ok(layout)
   const at = { paneTitle: '', tabPanes: ['term_a'] }
-  assert.deepEqual(layout.get('term_a'), { ...at, tabId: 'tab1', tabTitle: '서버 띄우기', liveTitle: '서버 띄우기', leafId: 'leaf-term_a', front: false })
-  assert.deepEqual(layout.get('term_b'), { ...at, tabId: 'tab2', tabTitle: '문서 정리', liveTitle: '문서 정리', leafId: 'leaf-term_b', tabPanes: ['term_b'], front: true })
+  assert.deepEqual(layout.get('term_a'), { ...at, tabId: 'tab1', tabTitle: '서버 띄우기', liveTitle: '서버 띄우기', leafId: 'leaf-term_a', front: false, sure: true })
+  assert.deepEqual(layout.get('term_b'), { ...at, tabId: 'tab2', tabTitle: '문서 정리', liveTitle: '문서 정리', leafId: 'leaf-term_b', tabPanes: ['term_b'], front: true, sure: true })
+})
+
+test('배치: 묶음이 하나이고 첫 탭이 아닌 터미널 탭이 앞이면 그 워크스페이스는 터미널 탭이 앞인 것이 확실하다 (sure)', () => {
+  // Orca 는 채팅·파일·브라우저 탭이 앞이면 그 묶음의 첫 터미널 탭을 앞이라고 알려 준다 → 첫 탭이 앞이면 확실하지 않다
+  const two = (active: string | undefined) => parseLayout(reply(group(active, tab('t1', 'a', term('term_a', 'a')), tab('t2', 'b', term('term_b', 'b')))))
+  assert.deepEqual(['term_a', 'term_b'].map((id) => two('t2')?.get(id)?.sure), [true, true])
+  assert.deepEqual(['term_a', 'term_b'].map((id) => two('t1')?.get(id)?.sure), [false, false])
+  assert.deepEqual(['term_a', 'term_b'].map((id) => two(undefined)?.get(id)?.sure), [false, false])
+  assert.deepEqual(['term_a', 'term_b'].map((id) => two('tab-gone')?.get(id)?.sure), [false, false])
+  // 터미널 탭이 하나뿐이면 그 탭이 첫 탭이다
+  assert.equal(parseLayout(reply(group('t1', tab('t1', 'a', term('term_a', 'a')))))?.get('term_a')?.sure, false)
+})
+
+test('배치: sure 는 워크스페이스(visualLayout)마다 따로이고, 묶음이 둘 이상이면 아니다 (채팅만 있는 묶음은 Orca 가 빼고 알려 준다)', () => {
+  const sureOne = group('t2', tab('t1', 'a', term('term_a', 'a')), tab('t2', 'b', term('term_b', 'b')))
+  const firstOne = group('t3', tab('t3', 'c', term('term_c', 'c')), tab('t4', 'd', term('term_d', 'd')))
+  const each = parseLayout(reply(sureOne, firstOne))
+  assert.deepEqual(['term_a', 'term_b', 'term_c', 'term_d'].map((id) => each?.get(id)?.sure), [true, true, false, false])
+  const left = group('l2', tab('l1', '왼쪽 1', term('term_l1', '왼쪽 1')), tab('l2', '왼쪽 2', term('term_l2', '왼쪽 2')))
+  const right = group('r2', tab('r1', '오른쪽 1', term('term_r1', '오른쪽 1')), tab('r2', '오른쪽 2', term('term_r2', '오른쪽 2')))
+  const split2 = parseLayout(reply({ type: 'split', direction: 'horizontal', first: left, second: right }))
+  assert.deepEqual(['term_l1', 'term_l2', 'term_r1', 'term_r2'].map((id) => split2?.get(id)?.sure), [false, false, false, false])
 })
 
 test('배치: 창의 leafId 를 담고, 없으면 빈 값', () => {
@@ -170,13 +192,16 @@ test('같은 앞/뒤인가: 앞 탭이 바뀌면 다르고, 이름만 바뀐 것
   assert.ok(sameFront(make('t1', '작업'), make('t1', '작업')))
   assert.ok(sameFront(make('t1', '작업'), make('t1', '다른 작업')))
   assert.ok(!sameFront(make('t1', '작업'), make('t2', '작업')))
+  // 앞 탭은 그대로인데 탭 순서가 바뀌어 첫 탭이 됐다 → 터미널 탭이 앞인 것이 확실하지 않게 됐다
+  const order = (first: string) => parseLayout(reply(group('t2', ...(first === 't1' ? [tab('t1', 'a', term('term_a', 'a')), tab('t2', 'b', term('term_b', 'b'))] : [tab('t2', 'b', term('term_b', 'b')), tab('t1', 'a', term('term_a', 'a'))]))))
+  assert.ok(!sameFront(order('t1'), order('t2')))
   assert.ok(!sameFront(make('t1', '작업'), parseLayout({ ok: true, result: { terminals: [] } })))
   assert.ok(sameFront(null, null))
   assert.ok(!sameFront(null, make('t1', '작업')))
 })
 
 test('같은 제목인가: 스피너 기호만 다른 것은 같고, 탭 title·창 title·창 제목·자리 가운데 하나라도 다르면 다르다', () => {
-  const p: Pane = { tabId: 't1', tabTitle: '✳ Fix login', paneTitle: '', liveTitle: '✳ 터미널 제목', leafId: 'l1', tabPanes: ['term_a'], front: true }
+  const p: Pane = { tabId: 't1', tabTitle: '✳ Fix login', paneTitle: '', liveTitle: '✳ 터미널 제목', leafId: 'l1', tabPanes: ['term_a'], front: true, sure: false }
   assert.ok(sameTitles(p, { ...p, tabTitle: '⠐ Fix login', liveTitle: '⠂ 터미널 제목' }))
   assert.ok(sameTitles(p, { ...p, front: false })) // 앞/뒤는 sameFront 가 본다
   for (const diff of [{ tabTitle: 'Deploy check' }, { liveTitle: '다른 제목' }, { paneTitle: '창 제목' }, { tabId: 't2' }, { leafId: 'l2' }]) {
@@ -187,7 +212,7 @@ test('같은 제목인가: 스피너 기호만 다른 것은 같고, 탭 title·
 })
 
 test('같은 탭인가: 창 title 만 다르면 같고, 탭 title·창 제목·자리 가운데 하나라도 다르면 다르다', () => {
-  const p: Pane = { tabId: 't1', tabTitle: '✳ Fix login', paneTitle: '', liveTitle: '터미널 제목', leafId: 'l1', tabPanes: ['term_a'], front: true }
+  const p: Pane = { tabId: 't1', tabTitle: '✳ Fix login', paneTitle: '', liveTitle: '터미널 제목', leafId: 'l1', tabPanes: ['term_a'], front: true, sure: false }
   assert.ok(sameTab(p, { ...p, liveTitle: '전혀 다른 제목' }))
   assert.ok(sameTab(p, { ...p, tabTitle: '⠐ Fix login' }))
   for (const diff of [{ tabTitle: 'Deploy check' }, { paneTitle: '창 제목' }, { tabId: 't2' }, { leafId: 'l2' }]) {
@@ -200,7 +225,7 @@ test('같은 탭인가: 창 title 만 다르면 같고, 탭 title·창 제목·�
 })
 
 test('paneKey: tabId 와 leafId 가 다 있으면 tabId:leafId, 아니면 빈 값', () => {
-  const p: Pane = { tabId: 't1', tabTitle: '', paneTitle: '', liveTitle: '', leafId: 'l1', tabPanes: [], front: true }
+  const p: Pane = { tabId: 't1', tabTitle: '', paneTitle: '', liveTitle: '', leafId: 'l1', tabPanes: [], front: true, sure: false }
   assert.equal(paneKey(p), 't1:l1')
   assert.equal(paneKey({ ...p, leafId: '' }), '')
   assert.equal(paneKey({ ...p, tabId: '' }), '')

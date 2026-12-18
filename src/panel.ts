@@ -3,8 +3,9 @@
 // 색은 Orca 테마를 따른다: Orca 가 <html> 에 light/dark 클래스를 붙이고 바뀌면 바로 바꿔 준다.
 import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
-import { changedAt, esc, firstFit, listItems, tabsHtml } from './chips'
-import { artOf, coverCrop, isCharacterKey, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
+import { changedAt, closedHtml, esc, firstFit, listItems, tabsHtml } from './chips'
+import type { Closed } from './closed'
+import { artOf, coverCrop, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -23,15 +24,17 @@ const STYLE = `
   --done:#40C057; --done-fg:#2B8A3E; --work-fg:#4263EB; --idle:#ADB5BD; --stop:#F03E3E; --stop-fg:#C92A2A;
   --ok-bg:rgba(0,0,0,.05); --pv-bg:rgba(247,103,7,.08); --pv-fg:#495057;
   --view:#1098AD; --view-fg:#0C5F6E; --view-mix:20%;
+  --cl-open-bg:#E7F5FF; --cl-open-fg:#1971C2;
 }
 /* 어두운 테마: 예전 앱처럼 짙은 칩 */
 html.dark {
-  --view:#3BC9DB; --view-fg:#66D9E8; --view-mix:14%;
+  --view:#3BC9DB; --view-fg:#66D9E8; --view-mix:24%;
   --chip:#2B2D35; --chip-hover:#34363F; --chip-fg:#F1F3F5; --muted:#ADB5BD; --chip-border:#3A3C45; --shadow:0 2px 8px rgba(0,0,0,.25);
   --bar:#2B2D35; --bar-fg:#DEE2E6; --tab-on:#F1F3F5; --tab-on-fg:#1D1F27; --tab-on-shadow:none; --tab-hover:rgba(255,255,255,.08); --pj-bg:rgba(255,255,255,.10); --pj-fg:#DEE2E6;
   --wait:#E8590C; --wait-fg:#FFA94D; --wait-glow:rgba(232,89,12,.35);
   --done:#2F9E44; --done-fg:#8CE99A; --work-fg:#91A7FF; --idle:#868E96; --stop:#E03131; --stop-fg:#FFA8A8;
   --ok-bg:rgba(255,255,255,.08); --pv-bg:rgba(255,169,77,.1); --pv-fg:#CED4DA;
+  --cl-open-bg:rgba(116,192,252,.16); --cl-open-fg:#A5D8FF;
 }
 html, body { margin:0; background:var(--orca-background); color:var(--orca-foreground);
   font:12px/1.4 var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif); }
@@ -51,13 +54,13 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
   border:1.5px solid var(--chip-border); box-shadow:var(--shadow); cursor:pointer; outline:none; }
 .chip:hover { background:var(--chip-hover); } .chip { transition:transform .08s, opacity .12s; } .chip:active { transform:scale(.98); }
 /* 지금 Orca 에서 보고 있는 워크스페이스의 칩: 배경을 옅게 물들이고 제목 앞에 눈 아이콘. 상태 테두리 색은 그대로 둔다.
-   그 가운데 다른 터미널 탭 뒤에 있는 칩(.behind)은 물들임·눈 없이 워크스페이스 이름만 청록색 굵은 글씨로 남긴다 */
+   그 가운데 다른 터미널 탭 뒤에 있는 칩(.behind)은 물들임·눈 없이 워크스페이스 이름만 굵은 글씨로 남긴다.
+   색(기본 청록)과 진하기는 ⚙ 에서 고르고, #viewStyle 의 규칙(viewCss)이 --view 변수들을 덮는다 */
 .eye { flex:none; align-self:center; margin-right:-3px; color:var(--view-fg); } .eye svg { display:block; }
 .chip.here:not(.behind) { --chip-here:color-mix(in srgb, var(--chip), var(--view) var(--view-mix)); background:var(--chip-here); }
 .chip.here:not(.behind):hover { --chip-here:color-mix(in srgb, var(--chip-hover), var(--view) var(--view-mix)); }
 .chip.here:not(.behind) .art.badge::after { box-shadow:0 0 0 1.5px var(--chip-here); } .chip.here:not(.behind) .rm:not(:hover) { background:var(--chip-here); }
-/* 물든 배경 위에서도 글자 대비가 다른 칩과 같게 한다 (밝은 테마는 글자색을 살짝 진하게, 어두운 테마는 물을 14% 로 옅게 들여 맞춘다) */
-html:not(.dark) .chip.here:not(.behind) { --muted:#767D84; --wait-fg:#BF3F0D; --done-fg:#267937; --work-fg:#3956CC; --stop-fg:#AD2424; }
+/* 물든 배경 위 글자(상태·둘째 줄)의 대비는 고른 색·진하기에 맞춰 #viewStyle 이 칩 안의 글자 변수를 덮어 다른 칩만큼 맞춘다 (viewCss) */
 .chip.here .ws { color:var(--view-fg); font-weight:700; }
 /* 보고 있는 곳이면 확인함 칩도 흐리게 하지 않는다 (다른 탭 뒤에 있는 것은 다른 확인함 칩처럼 흐리게 둔다) */
 .chip.here:not(.behind).st-idle:not(.opening) { opacity:1; }
@@ -78,7 +81,7 @@ html:not(.dark) .chip.here:not(.behind) { --muted:#767D84; --wait-fg:#BF3F0D; --
 #set.open { display:block; }
 /* ⚙ 를 누르면 패널 전체가 설정 화면이 된다: 탭·목록·아래 바를 숨기고, 설정은 카드 없이 패널 바탕 위에 바로 그린다.
    #err 는 글자를 띄울 때 style 로 display 를 바꾸므로 !important 로 숨긴다 */
-body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #foot { display:none !important; }
+body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #closed, body.set-open #foot { display:none !important; }
 body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:none; color:inherit; }
 .set-head { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; }
 #set h4 { margin:12px 0 0; font-size:12px; }
@@ -106,6 +109,19 @@ body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:
 .sizes { display:flex; gap:2px; margin-top:6px; padding:2px; border-radius:9px; background:var(--tab-hover); }
 #set .sizes button { flex:1; padding:4px 6px; border-radius:7px; font-size:11px; color:var(--chip-fg); }
 #set .sizes button[aria-pressed="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); font-weight:600; }
+/* 보고 있는 워크스페이스 색: 동그란 견본(테마별 색) + 직접 고르기, 미리보기는 보고 있는 칩과 같은 배경·글자색 */
+.swatches { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:2px; }
+#set .vsw { box-sizing:border-box; width:20px; height:20px; padding:0; border-radius:50%; background:var(--sw-l); box-shadow:inset 0 0 0 1px rgba(0,0,0,.12); }
+html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(255,255,255,.15); }
+#set .vsw:hover { background:var(--sw-l); filter:brightness(1.08); } html.dark #set .vsw:hover { background:var(--sw-d); }
+#set .vsw[aria-pressed="true"] { outline:2px solid var(--chip-fg); outline-offset:2px; }
+.vsw-own { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 2px; border-radius:11px; background:var(--tab-hover); font-size:11px; color:var(--chip-fg); cursor:pointer; }
+.vsw-own.on { outline:2px solid var(--chip-fg); outline-offset:1px; }
+.vsw-own input { width:18px; height:18px; padding:0; border:0; border-radius:50%; background:none; cursor:pointer; }
+.vsw-own input::-webkit-color-swatch-wrapper { padding:0; } .vsw-own input::-webkit-color-swatch { border:none; border-radius:50%; }
+.vsw-own:focus-within { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
+.view-demo { display:flex; align-items:center; gap:5px; margin-top:8px; padding:6px 10px; border-radius:10px; background:color-mix(in srgb, var(--chip), var(--view) var(--view-mix)); color:var(--view-fg); font-size:12px; }
+.view-demo .eye { margin:0; }
 /* 보관·알림 줄. 알림 줄은 줄 전체가 <button> 이라 #set button 의 작은 글자·가운데 정렬에 눌리지 않게 #set .opt 로 우선순위를 높인다 */
 #set .opt { box-sizing:border-box; width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:var(--tab-hover); margin-top:4px;
   font-size:12px; text-align:start; color:inherit; }
@@ -170,6 +186,26 @@ body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:
 #foot button:hover { background:var(--tab-hover); }
 #foot button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 #err { display:none; color:var(--orca-destructive, #e03131); padding:8px 2px; }
+/* 목록 아래 '최근에 닫은 세션' 칸: 점선으로 나눈 접히는 묶음. 줄은 (제목 / 워크스페이스·시간) · 다시 열기 · × */
+#closed:empty { display:none; }
+.cl-sec { margin-top:10px; padding-top:6px; border-top:1px dashed var(--chip-border); }
+.cl-head { all:unset; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:4px; padding:3px 6px; border-radius:8px; font-size:11.5px; color:var(--bar-fg); cursor:pointer; }
+.cl-head:hover { background:var(--tab-hover); } .cl-head b { font-weight:700; } .cl-grow { flex:1; }
+.cl-head:focus-visible, .cl-open:focus-visible, .cl-rm:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-2px; }
+.cl-caret { font-size:12px; transition:transform .12s; } .cl-head[aria-expanded="false"] .cl-caret { transform:rotate(-90deg); }
+.cl-list { display:flex; flex-direction:column; margin-top:2px; }
+.cl-row { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 2px 4px 8px; border-radius:8px; }
+.cl-row + .cl-row { border-top:1px solid var(--chip-border); } .cl-row.opening { opacity:.6; }
+/* 제목 아래 줄에 워크스페이스·시간 (좁은 사이드바에서도 둘 다 보이게, 위 칩과 같은 두 줄) */
+.cl-body { flex:1; min-width:0; display:flex; flex-direction:column; }
+.cl-name { font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cl-sub { font-size:10.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cl-fail { color:var(--orca-destructive, #e03131); }
+.cl-empty { padding:3px 8px 4px; font-size:10.5px; color:var(--muted); line-height:1.4; }
+.cl-open { all:unset; flex:none; font-size:11px; padding:2px 8px; border-radius:11px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-weight:600; white-space:nowrap; cursor:pointer; }
+.cl-open:hover { filter:brightness(.96); } .cl-open:disabled { cursor:default; filter:none; }
+.cl-rm { all:unset; flex:none; width:18px; height:18px; border-radius:50%; text-align:center; line-height:17px; color:var(--muted); font-size:12px; cursor:pointer; }
+.cl-rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @keyframes pulse { 0%,100% { box-shadow:var(--shadow); } 50% { box-shadow:0 0 0 3px var(--wait-glow), var(--shadow); } }
 @media (prefers-reduced-motion: reduce) { .st-waiting { animation:none; } }
 `
@@ -200,8 +236,37 @@ const applySize = () => {
   for (const [name, value] of Object.entries(sizeVars(size))) document.documentElement.style.setProperty(name, value)
 }
 applySize()
+/** 보고 있는 워크스페이스 색 (#7, 사용자가 ⚙ 에서 고름). 크기처럼 저장소를 읽기 전에도 지난번 색으로 그리도록 localStorage 에도 둔다.
+ *  테마별 규칙(viewCss)을 본 스타일 뒤의 <style> 에 넣는다 → Orca 테마를 바꾸면 CSS 가 바로 따른다 */
+const VIEW_LOCAL_KEY = 'looknmedam.view'
+let view: View = { ...DEFAULT_VIEW }
+try {
+  view = parseView(JSON.parse(localStorage.getItem(VIEW_LOCAL_KEY) ?? 'null'))
+} catch {}
+const viewStyle = document.createElement('style')
+viewStyle.id = 'viewStyle'
+const applyView = (v: View = view) => {
+  viewStyle.textContent = viewCss(v)
+}
+applyView()
+/** 이 패널이 색을 바꿀 때마다 늘린다. 그 전에 시작한 저장소 읽기(loadView)는 끝나도 버린다 */
+let viewGen = 0
+/** 직접 고르기 창에서 색을 끄다가 멈추면 저장하는 타이머 */
+let viewSaveTimer: ReturnType<typeof setTimeout> | undefined
+const VIEW_SAVE_MS = 600
 let counts: Counts = EMPTY
 let loaded = false
+/** 최근에 닫은 세션 (옛 Orca 라 워커가 보내지 않으면 undefined → 칸을 그리지 않는다) */
+let closed: Closed[] | undefined
+/** 칸을 펼쳤는지 (기본 펼침). 패널을 다시 열어도 남게 localStorage 에 둔다 */
+const CLOSED_OPEN_KEY = 'looknmedam.closedOpen'
+let closedOpen = true
+try {
+  closedOpen = localStorage.getItem(CLOSED_OPEN_KEY) !== '0'
+} catch {}
+/** 지금 다시 여는 세션, 열지 못한 세션들 */
+let reopening: string | null = null
+const reopenFailed = new Set<string>()
 let rev = -1
 let filter: Category = 'all'
 try {
@@ -210,7 +275,8 @@ try {
 } catch {}
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
-document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div>
+document.head.append(viewStyle) // 본 스타일 뒤 (같은 우선순위면 뒤가 이긴다)
+document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>
 <div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.feedback)}" title="${esc(m.feedback)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
 const $ = (id: string) => document.getElementById(id) as HTMLElement
@@ -284,14 +350,21 @@ function render(): void {
             ? `[data-down="${CSS.escape(active.dataset.down)}"]`
             : active?.dataset.size !== undefined
               ? `[data-size="${CSS.escape(active.dataset.size)}"]`
+              : active?.dataset.viewColor !== undefined
+              ? `[data-view-color="${CSS.escape(active.dataset.viewColor)}"]`
+              : active?.dataset.viewStrength !== undefined
+              ? `[data-view-strength="${CSS.escape(active.dataset.viewStrength)}"]`
               : active?.dataset.keep !== undefined
                 ? `[data-keep="${CSS.escape(active.dataset.keep)}"]`
                 : active?.dataset.toggle !== undefined
                   ? `[data-toggle="${CSS.escape(active.dataset.toggle)}"]`
-                  : active?.id ? `#${CSS.escape(active.id)}` : null
+                  : active?.dataset.reopen !== undefined
+                    ? `[data-reopen="${CSS.escape(active.dataset.reopen)}"]`
+                    : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded) setList(listItems(sortRows(rows, order), counts, filter, Date.now(), art, lang))
+  if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   $('dismissAll').style.display = counts.done ? '' : 'none'
   $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
@@ -302,6 +375,9 @@ function apply(snap: Snapshot): void {
   rev = snap.rev
   rows = snap.rows
   counts = snap.counts
+  closed = snap.closed
+  // 칸에서 빠진 세션의 '열지 못함' 표시는 버린다
+  for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
   loaded = true
   $('err').style.display = 'none'
   render()
@@ -353,6 +429,29 @@ async function openSession(key: string): Promise<void> {
   }
 }
 
+/** 최근에 닫은 세션을 새 탭에서 이어 연다. 여는 동안 그 줄을 흐리게, 못 열면 그 줄에 안내를 남긴다 */
+async function reopen(sessionId: string): Promise<void> {
+  if (reopening) return // 한 번에 하나만
+  reopening = sessionId
+  reopenFailed.delete(sessionId)
+  render()
+  let ok = false
+  try {
+    ok = (await orca.plugin.request('closed.reopen', { sessionId })).ok
+  } catch {}
+  reopening = null
+  if (ok) {
+    closed = closed?.filter((c) => c.sessionId !== sessionId) // 워커가 보내는 다음 목록에서도 빠져 있다
+    render() // 포커스는 옮기지 않는다: Orca 가 새 탭으로 옮겨 둔 키보드 포커스를 패널로 빼앗지 않게
+    return
+  }
+  reopenFailed.add(sessionId)
+  render()
+  // 여는 동안 버튼이 막혀 키보드 포커스가 빠졌으면 그 줄의 버튼으로 돌려놓는다
+  if (!document.activeElement || document.activeElement === document.body) {
+    document.querySelector<HTMLElement>(`[data-reopen="${CSS.escape(sessionId)}"]`)?.focus({ preventScroll: true })
+  }
+}
 
 // ── 내 캐릭터 ──────────────────────────────────────────────
 let charShown = ''
@@ -362,7 +461,7 @@ function renderChar(): void {
   document.body.classList.toggle('set-open', setOpen) // 패널 전체가 설정 화면 (탭·목록·아래 바는 숨김)
   $('setBtn').setAttribute('aria-expanded', String(setOpen))
   if (!setOpen) return
-  const html = settingsHtml(custom, order, size, prefs, lang)
+  const html = settingsHtml(custom, order, size, view, prefs, lang)
   if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
   box.innerHTML = html
   charShown = html
@@ -476,6 +575,47 @@ async function loadSize(): Promise<void> {
 async function saveSize(next: Size): Promise<void> {
   useSize(next)
   await orca.storage.set(SIZE_KEY, next).catch(() => {})
+}
+
+/** 색을 화면에 적용한다. 설정 화면은 다시 그리지 않고 눌림 표시만 바꾼다:
+ *  다시 그리면 색 고르기 칸이 새로 만들어져, 열려 있던 고르기 창(macOS 는 떠 있는 창)이 닫히고 고르던 색을 잃는다 */
+function useView(v: unknown): void {
+  view = parseView(v)
+  applyView()
+  try {
+    localStorage.setItem(VIEW_LOCAL_KEY, JSON.stringify(view))
+  } catch {}
+  markView()
+}
+
+/** 설정 화면의 색·진하기 눌림, 직접 고르기 표시와 값을 지금 색에 맞춘다 (설정 화면이 닫혀 있으면 할 일 없음) */
+function markView(): void {
+  for (const b of document.querySelectorAll<HTMLElement>('[data-view-color]')) b.setAttribute('aria-pressed', String(b.dataset.viewColor === view.color))
+  for (const b of document.querySelectorAll<HTMLElement>('[data-view-strength]')) b.setAttribute('aria-pressed', String(b.dataset.viewStrength === view.strength))
+  document.querySelector('.vsw-own')?.classList.toggle('on', !(VIEW_COLORS as readonly string[]).includes(view.color))
+  const pick = document.getElementById('viewPick') as HTMLInputElement | null
+  const want = pickValue(view)
+  if (pick && pick.value !== want && document.activeElement !== pick) pick.value = want
+}
+
+async function loadView(): Promise<void> {
+  const gen = viewGen
+  let saved: unknown
+  try {
+    saved = await orca.storage.get(VIEW_KEY)
+  } catch {
+    return // 저장소를 못 읽으면 지금 색을 그대로 둔다
+  }
+  if (gen !== viewGen) return // 읽는 사이에 이 패널이 색을 바꿨다 (그 저장이 다시 알려 온다)
+  useView(saved)
+}
+
+/** 색을 바꾸고 저장한다. 화면은 먼저 바꾼다 */
+async function saveView(next: View): Promise<void> {
+  clearTimeout(viewSaveTimer)
+  viewGen++
+  useView(next)
+  await orca.storage.set(VIEW_KEY, view).catch(() => {})
 }
 
 function useCustom(v: unknown): void {
@@ -640,6 +780,16 @@ function charClick(t: HTMLElement): boolean {
     void saveSize(parseSize(sized.dataset.size))
     return true
   }
+  const colored = t.closest<HTMLElement>('[data-view-color]')
+  if (colored) {
+    void saveView(parseView({ color: colored.dataset.viewColor, strength: view.strength }))
+    return true
+  }
+  const strength = t.closest<HTMLElement>('[data-view-strength]')
+  if (strength) {
+    void saveView(parseView({ color: view.color, strength: strength.dataset.viewStrength }))
+    return true
+  }
   if (t.id === 'setClose') {
     closeChar(true)
     return true
@@ -679,6 +829,26 @@ document.addEventListener('click', (ev) => {
     filter = filter === id && id !== 'all' ? 'all' : id
     try { localStorage.setItem(FILTER_KEY, filter) } catch {}
     render()
+    return
+  }
+  if (t.closest('#closedToggle')) {
+    closedOpen = !closedOpen
+    try { localStorage.setItem(CLOSED_OPEN_KEY, closedOpen ? '1' : '0') } catch {}
+    render()
+    return
+  }
+  const again = t.closest<HTMLElement>('[data-reopen]')
+  if (again) {
+    void reopen(again.dataset.reopen as string)
+    return
+  }
+  const forget = t.closest<HTMLElement>('[data-forget]')
+  if (forget) {
+    const sessionId = forget.dataset.forget as string
+    if (sessionId === reopening) return // 여는 중인 줄은 빼지 않는다
+    closed = closed?.filter((c) => c.sessionId !== sessionId) // 화면부터 뺀다
+    render()
+    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load('sessions.get'))
     return
   }
   const ok = t.closest<HTMLElement>('[data-dismiss]')
@@ -728,6 +898,7 @@ void loadCustom()
 // 다른 패널·창에서 바꾼 캐릭터도 따라간다
 void loadOrder()
 void loadSize()
+void loadView()
 // 보관·알림: Orca 설정 화면에서 바꾼 값도 열린 패널이 따라간다
 void loadPrefs()
 try {
@@ -737,6 +908,21 @@ orca.storage.onDidChange(({ key }) => {
   if (isCharacterKey(key)) void loadCustom()
   if (key === ORDER_KEY) void loadOrder()
   if (key === SIZE_KEY) void loadSize()
+  if (key === VIEW_KEY) void loadView()
+})
+// 직접 고르기 (#viewPick): 색을 끄는 동안(input)은 화면에 바로 보이고, 멈추거나(VIEW_SAVE_MS) 고르기를 마치면(change) 저장한다.
+// macOS 의 고르기 창은 떠 있어서 닫지 않고 진하기·← 를 누를 수 있다. 그때도 고르던 색이 남게 지금 색(view)에 바로 넣는다
+document.addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement | null
+  if (el?.id !== 'viewPick') return
+  viewGen++
+  useView({ color: el.value, strength: view.strength })
+  clearTimeout(viewSaveTimer)
+  viewSaveTimer = setTimeout(() => void saveView(view), VIEW_SAVE_MS)
+})
+document.addEventListener('change', (e) => {
+  const el = e.target as HTMLInputElement | null
+  if (el?.id === 'viewPick') void saveView(parseView({ color: el.value, strength: view.strength }))
 })
 // "몇 분 전" 글자만 30초마다 다시 그린다
 setInterval(() => { if (loaded) render() }, 30_000)

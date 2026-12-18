@@ -3,7 +3,7 @@
 // 값 하나 한도(256KiB)가 칸 하나에만 걸리고, 칸마다 따로 쓰니 연달아 올려도 서로 덮지 않는다. 밖으로 보내지 않는다.
 // 올린 SVG 도 패널에서 PNG 로 바꿔 저장하므로, 화면에는 <img> 로만 그린다 (그림 안의 스크립트가 돌 수 없다).
 import { DAM, type Art } from './characters'
-import { esc } from './chips'
+import { esc, EYE } from './chips'
 import { t, type Lang } from './i18n'
 import { isDefaultOrder, type Kind } from './sessions'
 
@@ -77,6 +77,140 @@ export function sizeSectionHtml(size: Size, lang: Lang): string {
   return (
     `<section aria-labelledby="sizeT"><h4 id="sizeT">${esc(m.sizeTitle)}</h4>` +
     `<div class="sizes">${buttons}</div></section>`
+  )
+}
+
+/** 보고 있는 워크스페이스의 강조색 (#7). 칩 배경(섞는 양은 진하기)·눈·굵은 워크스페이스 이름에 쓴다. 상태 색은 그대로 */
+export const VIEW_KEY = 'view'
+export const VIEW_COLORS = ['cyan', 'blue', 'violet', 'pink', 'orange', 'yellow', 'green', 'gray'] as const
+export type ViewColor = (typeof VIEW_COLORS)[number]
+export const STRENGTHS = ['soft', 'normal', 'strong'] as const
+export type Strength = (typeof STRENGTHS)[number]
+/** color: 프리셋 이름, 또는 직접 고른 색 '#rrggbb'(소문자) */
+export type View = { color: ViewColor | string; strength: Strength }
+export const DEFAULT_VIEW: View = { color: 'cyan', strength: 'normal' }
+
+/** 테마별 [배경에 섞는 색, 눈·이름 글자색]. 청록은 0.16 까지의 값, 나머지는 Open Color (밝게 7·9번, 어둡게 4·3번).
+ *  노랑은 밝은 테마에서 9번 글자도 흐려서 더 어둡게 */
+const VIEW_PALETTE: Record<ViewColor, { light: [string, string]; dark: [string, string] }> = {
+  cyan: { light: ['#1098AD', '#0C5F6E'], dark: ['#3BC9DB', '#66D9E8'] },
+  blue: { light: ['#1C7ED6', '#1864AB'], dark: ['#4DABF7', '#74C0FC'] },
+  violet: { light: ['#7048E8', '#5F3DC4'], dark: ['#9775FA', '#B197FC'] },
+  pink: { light: ['#D6336C', '#A61E4D'], dark: ['#F783AC', '#FAA2C1'] },
+  orange: { light: ['#F76707', '#D9480F'], dark: ['#FFA94D', '#FFC078'] },
+  yellow: { light: ['#F59F00', '#A35F00'], dark: ['#FFD43B', '#FFE066'] },
+  green: { light: ['#37B24D', '#2B8A3E'], dark: ['#69DB7C', '#8CE99A'] },
+  gray: { light: ['#495057', '#212529'], dark: ['#CED4DA', '#DEE2E6'] }
+}
+/** 칩 배경에 섞는 양 (%). 어두운 테마는 같은 양이면 덜 보여서 조금 더 섞는다 */
+const VIEW_MIX: Record<Strength, { light: number; dark: number }> = {
+  soft: { light: 12, dark: 14 },
+  normal: { light: 20, dark: 24 },
+  strong: { light: 32, dark: 36 }
+}
+const HEX = /^#[0-9a-f]{6}$/i
+const isViewColor = (v: unknown): v is ViewColor => VIEW_COLORS.some((c) => c === v)
+
+/** 패널 STYLE 의 칩 배경·글자색 (panel.ts 와 같아야 한다. custom.test 가 맞춰 본다).
+ *  보고 있는 칩은 이 배경에 색을 섞으므로, 그 위 글자 대비를 여기서 계산한다 */
+export const VIEW_BASE = {
+  light: { '--chip': '#F1F3F5', '--chip-hover': '#E9ECEF', '--chip-fg': '#212529', '--muted': '#868E96', '--wait-fg': '#D9480F', '--done-fg': '#2B8A3E', '--work-fg': '#4263EB', '--stop-fg': '#C92A2A', '--pj-fg': '#495057', '--pv-fg': '#495057' },
+  dark: { '--chip': '#2B2D35', '--chip-hover': '#34363F', '--chip-fg': '#F1F3F5', '--muted': '#ADB5BD', '--wait-fg': '#FFA94D', '--done-fg': '#8CE99A', '--work-fg': '#91A7FF', '--stop-fg': '#FFA8A8', '--pj-fg': '#DEE2E6', '--pv-fg': '#CED4DA' }
+} as const
+type Theme = keyof typeof VIEW_BASE
+/** 보고 있는 칩 안의 글자 변수 */
+const CHIP_TEXT = ['--chip-fg', '--muted', '--wait-fg', '--done-fg', '--work-fg', '--stop-fg', '--pj-fg', '--pv-fg'] as const
+const NAME_CONTRAST = 4.5 // WCAG AA (작은 글자)
+const MARGIN = 0.05 // 브라우저가 섞은 색을 반올림해도 기준 아래로 내려가지 않게
+
+type Rgb = [number, number, number]
+const rgbOf = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+const hexOf = (c: Rgb): string => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
+/** CSS color-mix(in srgb, a, b share) 와 같은 섞기 */
+const blend = (a: Rgb, b: Rgb, share: number): Rgb => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * share)) as Rgb
+const luminance = (c: Rgb): number => {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: Rgb, b: Rgb): number => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05)
+
+/** 글자색을 되도록 덜 바꿔서 모든 배경에서 needs[i] 대비가 되게 한다.
+ *  먼저 toward 쪽(밝은 테마는 검정, 어두운 테마는 흰색)으로 섞어 보고, 안 되면 반대쪽, 그래도 안 되면 대비가 가장 나은 끝 색 */
+function readable(fg: Rgb, bgs: readonly Rgb[], needs: readonly number[], toward: Rgb): Rgb {
+  const worst = (c: Rgb) => Math.min(...bgs.map((b, i) => contrast(c, b) - needs[i]))
+  const away: Rgb = toward[0] ? [0, 0, 0] : [255, 255, 255]
+  for (const end of [toward, away])
+    for (let step = 0; step <= 50; step++) {
+      const c = blend(fg, end, step / 50)
+      if (worst(c) >= 0) return c
+    }
+  return worst(toward) >= worst(away) ? toward : away
+}
+
+/** 한 테마의 규칙 두 개: 뿌리(--view…)와 보고 있는 칩 안의 글자색 */
+function themeRules(theme: Theme, accent: string, fg: string, pct: number): { root: string; chip: string } {
+  const base = VIEW_BASE[theme]
+  const toward: Rgb = theme === 'dark' ? [255, 255, 255] : [0, 0, 0]
+  const plain = [rgbOf(base['--chip']), rgbOf(base['--chip-hover'])]
+  const tint = plain.map((p) => blend(p, rgbOf(accent), pct / 100))
+  // 이름·눈: 물든 칩(보고 있는 탭)과 물들지 않은 칩(다른 탭 뒤) 모두에서 읽혀야 한다
+  const name = readable(rgbOf(fg), [...tint, ...plain], [0, 1, 2, 3].map(() => NAME_CONTRAST + MARGIN), toward)
+  // 상태 글자: 물든 배경에서도 다른 칩에서만큼은 읽히게 (4.5 를 넘는 것은 4.5 까지만)
+  const chip = CHIP_TEXT.map((k) => {
+    const c = rgbOf(base[k])
+    const needs = plain.map((p) => Math.min(NAME_CONTRAST, contrast(c, p)) + MARGIN)
+    return `${k}:${hexOf(readable(c, tint, needs, toward))}`
+  }).join(';')
+  return { root: `--view:${accent};--view-fg:${hexOf(name)};--view-mix:${pct}%`, chip }
+}
+
+/** 저장소 값 검사. 필드마다 따로 보고 틀린 것만 기본값 (CSS 에 들어가므로 색은 프리셋 이름이나 #rrggbb 만) */
+export function parseView(v: unknown): View {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ...DEFAULT_VIEW }
+  const o = v as Record<string, unknown>
+  const color = isViewColor(o.color) ? o.color : typeof o.color === 'string' && HEX.test(o.color) ? o.color.toLowerCase() : DEFAULT_VIEW.color
+  const strength = STRENGTHS.find((x) => x === o.strength) ?? DEFAULT_VIEW.strength
+  return { color, strength }
+}
+
+/** 테마별 CSS 규칙. 패널이 본 스타일 뒤에 붙여 --view 변수들과 보고 있는 칩의 글자색을 덮는다 (테마를 바꾸면 CSS 가 바로 따른다).
+ *  이름·눈 글자는 고른 색에서 시작해 대비가 모자라면 밝은 테마는 어둡게, 어두운 테마는 밝게 조금씩 옮긴다 (직접 고른 색도 같다) */
+export function viewCss(view: View): string {
+  const mix = VIEW_MIX[view.strength]
+  const pal = isViewColor(view.color) ? VIEW_PALETTE[view.color] : null
+  const own = !pal && HEX.test(view.color) ? view.color : null
+  const pair = (theme: Theme): readonly [string, string] => pal?.[theme] ?? (own ? [own, own] : VIEW_PALETTE.cyan[theme])
+  const l = themeRules('light', ...pair('light'), mix.light)
+  const d = themeRules('dark', ...pair('dark'), mix.dark)
+  return `html:not(.dark){${l.root}}html.dark{${d.root}}html:not(.dark) .chip.here:not(.behind){${l.chip}}html.dark .chip.here:not(.behind){${d.chip}}`
+}
+
+/** 색 고르기 칸의 처음 값: 직접 고른 색이면 그 색, 아니면 프리셋의 밝은 테마 색 */
+export function pickValue(view: View): string {
+  return !isViewColor(view.color) && HEX.test(view.color) ? view.color : VIEW_PALETTE[isViewColor(view.color) ? view.color : 'cyan'].light[0].toLowerCase()
+}
+
+/** 설정 화면의 '보고 있는 워크스페이스 색' 부분: 여덟 색 + 직접 고르기, 진하기 세 단계, 미리보기 */
+export function viewSectionHtml(view: View, lang: Lang): string {
+  const m = t(lang)
+  const own = !isViewColor(view.color)
+  const swatches = VIEW_COLORS.map((c) => {
+    const [l] = VIEW_PALETTE[c].light
+    const [d] = VIEW_PALETTE[c].dark
+    const name = esc(m.viewColor[c])
+    return `<button type="button" class="vsw" data-view-color="${c}" style="--sw-l:${l};--sw-d:${d}" aria-label="${name}" title="${name}" aria-pressed="${c === view.color}"></button>`
+  }).join('')
+  const pick = pickValue(view)
+  const custom =
+    `<label class="vsw-own${own ? ' on' : ''}" title="${esc(m.viewCustom)}">` +
+    `<input type="color" id="viewPick" value="${esc(pick)}" aria-label="${esc(m.viewCustom)}"><span>${esc(m.viewCustom)}</span></label>`
+  const strengths = STRENGTHS.map((x) => `<button type="button" data-view-strength="${x}" aria-pressed="${x === view.strength}">${esc(m.strength[x])}</button>`).join('')
+  return (
+    `<section aria-labelledby="viewT"><h4 id="viewT">${esc(m.viewTitle)}</h4><p>${esc(m.viewHint)}</p>` +
+    `<div class="swatches">${swatches}${custom}</div>` +
+    `<div class="sizes" role="group" aria-label="${esc(m.strengthTitle)}">${strengths}</div>` +
+    `<div class="view-demo" aria-hidden="true"><span class="eye">${EYE}</span><b>${esc(m.viewDemo)}</b></div>` +
+    `</section>`
   )
 }
 
@@ -170,12 +304,13 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
 
 /** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기 + 순서 + 보관 + 알림.
  *  prefs 가 null 이면(옛 Orca 라 설정을 못 읽음) 보관·알림은 그리지 않는다 */
-export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, prefs: Prefs | null, lang: Lang): string {
+export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang): string {
   const m = t(lang)
   return (
     `<div class="set-head"><button type="button" id="setClose" aria-label="${esc(m.back)}" title="${esc(m.back)}">←</button><b id="setT">${esc(m.settings)}</b></div>` +
     charSectionHtml(custom, lang) +
     sizeSectionHtml(size, lang) +
+    viewSectionHtml(view, lang) +
     orderSectionHtml(order, lang) +
     (prefs ? prefsSectionHtml(prefs, lang) : '')
   )

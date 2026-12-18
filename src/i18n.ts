@@ -74,6 +74,14 @@ type Messages = {
   charError: string
   charSaveError: string
   sizeTitle: string
+  /** 보고 있는 워크스페이스 색 (#7) */
+  viewTitle: string
+  viewHint: string
+  viewColor: { cyan: string; blue: string; violet: string; pink: string; orange: string; yellow: string; green: string; gray: string }
+  viewCustom: string
+  strengthTitle: string
+  strength: { soft: string; normal: string; strong: string }
+  viewDemo: string
   size: { normal: string; large: string; xlarge: string }
   /** 설정 화면 '보관' 부분 (Orca 설정의 keepDays 와 같은 값) */
   keepTitle: string
@@ -88,6 +96,14 @@ type Messages = {
   notifyWaitingHint: string
   notifyDoneLabel: string
   notifyDoneHint: string
+  /** 목록 아래 '최근에 닫은 세션' 칸 */
+  closedTitle: string
+  /** 닫은 세션이 없을 때 칸 안의 안내 */
+  closedEmpty: string
+  reopen: string
+  reopenTip: string
+  reopening: string
+  reopenFailed: string
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
@@ -148,6 +164,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
     charSaveError: 'Could not save the picture. Try a smaller one.',
     sizeTitle: 'Character size',
+    viewTitle: 'Color of the workspace you are viewing',
+    viewHint: 'Used for its chip background, the eye and its workspace name. Adjusted for light and dark themes.',
+    viewColor: { cyan: 'Teal', blue: 'Blue', violet: 'Violet', pink: 'Pink', orange: 'Orange', yellow: 'Yellow', green: 'Green', gray: 'Gray' },
+    viewCustom: 'Custom',
+    strengthTitle: 'Strength',
+    strength: { soft: 'Subtle', normal: 'Normal', strong: 'Strong' },
+    viewDemo: 'Workspace you are viewing',
     size: { normal: 'Normal', large: 'Large', xlarge: 'Extra large' },
     keepTitle: 'Retention',
     keepLabel: 'Keep finished sessions',
@@ -159,7 +182,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyWaitingLabel: 'When approval is needed',
     notifyWaitingHint: 'Also when an agent stops on a failure.',
     notifyDoneLabel: 'When an agent is done',
-    notifyDoneHint: 'Can be frequent with many sessions.'
+    notifyDoneHint: 'Can be frequent with many sessions.',
+    closedTitle: 'Recently closed',
+    closedEmpty: 'Close an agent tab and you can reopen it here for a day',
+    reopen: '↻ Reopen',
+    reopenTip: 'Continue this conversation in a new tab',
+    reopening: 'Opening…',
+    reopenFailed: "Couldn't reopen it"
   },
   ko: {
     tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
@@ -216,6 +245,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
     charSaveError: '그림을 저장하지 못했어요. 더 작은 그림으로 해 보세요.',
     sizeTitle: '캐릭터 크기',
+    viewTitle: '보고 있는 워크스페이스 색',
+    viewHint: '지금 보고 있는 워크스페이스의 칩 배경·눈·이름에 쓰는 색입니다. 밝은·어두운 테마에 맞게 조절됩니다.',
+    viewColor: { cyan: '청록', blue: '파랑', violet: '보라', pink: '분홍', orange: '주황', yellow: '노랑', green: '초록', gray: '회색' },
+    viewCustom: '직접 고르기',
+    strengthTitle: '진하기',
+    strength: { soft: '옅게', normal: '보통', strong: '진하게' },
+    viewDemo: '보고 있는 워크스페이스',
     size: { normal: '보통', large: '크게', xlarge: '아주 크게' },
     keepTitle: '보관',
     keepLabel: '끝난 세션 보관',
@@ -227,7 +263,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyWaitingLabel: '승인이 필요할 때',
     notifyWaitingHint: '실패로 멈췄을 때도 알려요.',
     notifyDoneLabel: '완료했을 때',
-    notifyDoneHint: '세션이 많으면 자주 올 수 있어요.'
+    notifyDoneHint: '세션이 많으면 자주 올 수 있어요.',
+    closedTitle: '최근에 닫은 세션',
+    closedEmpty: '에이전트 탭을 닫으면 하루 동안 여기서 다시 열 수 있습니다',
+    reopen: '↻ 다시 열기',
+    reopenTip: '새 탭에서 이 대화를 이어서 엽니다',
+    reopening: '여는 중…',
+    reopenFailed: '열지 못했습니다'
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
@@ -284,6 +326,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
     charSaveError: '无法保存图片，请换一张小一些的。',
     sizeTitle: '角色大小',
+    viewTitle: '正在查看的工作区颜色',
+    viewHint: '用于正在查看的工作区的卡片背景、眼睛图标和工作区名称，并按浅色和深色主题自动调整。',
+    viewColor: { cyan: '青色', blue: '蓝色', violet: '紫色', pink: '粉色', orange: '橙色', yellow: '黄色', green: '绿色', gray: '灰色' },
+    viewCustom: '自定义',
+    strengthTitle: '浓度',
+    strength: { soft: '浅', normal: '标准', strong: '深' },
+    viewDemo: '正在查看的工作区',
     size: { normal: '标准', large: '大', xlarge: '特大' },
     keepTitle: '保留',
     keepLabel: '保留已结束的会话',
@@ -295,7 +344,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyWaitingLabel: '需要批准时',
     notifyWaitingHint: '因失败而停止时也会通知。',
     notifyDoneLabel: '完成时',
-    notifyDoneHint: '会话多时可能会很频繁。'
+    notifyDoneHint: '会话多时可能会很频繁。',
+    closedTitle: '最近关闭的会话',
+    closedEmpty: '关闭智能体标签页后，一天内可在这里重新打开',
+    reopen: '↻ 重新打开',
+    reopenTip: '在新标签页中继续此对话',
+    reopening: '正在打开…',
+    reopenFailed: '无法重新打开'
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
@@ -352,6 +407,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
     charSaveError: '画像を保存できません。小さい画像で試してください。',
     sizeTitle: 'キャラクターの大きさ',
+    viewTitle: '表示中のワークスペースの色',
+    viewHint: '表示中のワークスペースのチップの背景・目のアイコン・ワークスペース名に使う色です。ライト・ダークテーマに合わせて調整されます。',
+    viewColor: { cyan: 'ティール', blue: 'ブルー', violet: 'バイオレット', pink: 'ピンク', orange: 'オレンジ', yellow: 'イエロー', green: 'グリーン', gray: 'グレー' },
+    viewCustom: 'カスタム',
+    strengthTitle: '濃さ',
+    strength: { soft: '淡い', normal: '標準', strong: '濃い' },
+    viewDemo: '表示中のワークスペース',
     size: { normal: '標準', large: '大', xlarge: '特大' },
     keepTitle: '保持',
     keepLabel: '終了したセッションの保持',
@@ -363,7 +425,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyWaitingLabel: '承認が必要なとき',
     notifyWaitingHint: '失敗で止まったときも通知します。',
     notifyDoneLabel: '完了したとき',
-    notifyDoneHint: 'セッションが多いと頻繁になることがあります。'
+    notifyDoneHint: 'セッションが多いと頻繁になることがあります。',
+    closedTitle: '最近閉じたセッション',
+    closedEmpty: 'エージェントのタブを閉じると、1日のあいだここから開き直せます',
+    reopen: '↻ もう一度開く',
+    reopenTip: '新しいタブでこの会話を続けます',
+    reopening: '開いています…',
+    reopenFailed: '開けませんでした'
   }
 }
 

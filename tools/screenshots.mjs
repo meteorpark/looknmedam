@@ -29,6 +29,12 @@ const rows = (lang) => {
   ]
 }
 
+// 최근에 닫은 세션 칸 (예시 하나)
+const closedList = (lang) => {
+  const ko = lang === 'ko'
+  return [{ sessionId: 'closed-1', agent: 'claude', workspaceId: 'website', workspaceName: ko ? '홈페이지' : 'website', title: ko ? '검색 페이지 속도 개선' : 'Speed up the search page', closedAt: Date.now() - 6 * MIN }]
+}
+
 const panelPage = `<!doctype html><html><head><meta charset="utf-8"><style>
 html.light { --orca-background:#fff; --orca-foreground:#212529; }
 html.dark { --orca-background:#1f2128; --orca-foreground:#f1f3f5; }
@@ -71,7 +77,7 @@ body { margin:0; width:800px; height:500px; overflow:hidden; font-family:-apple-
 h1 { margin:0 0 22px; font-size:31px; line-height:1.15; letter-spacing:-.5px; }
 ul { margin:0; padding-left:18px; color:${s.theme === 'dark' ? '#adb5bd' : '#5c636a'}; font-size:15.5px; line-height:1.45; }
 li { margin-bottom:10px; }
-.card { position:absolute; left:${s.settings ? 352 : 380}px; top:${s.settings ? 12 : 40}px; width:${s.settings ? 428 : 370}px; height:${s.settings ? 476 : 420}px; border-radius:20px; overflow:hidden;
+.card { position:absolute; left:${s.settings ? 352 : 380}px; top:${s.settings ? 12 : 16}px; width:${s.settings ? 428 : 370}px; height:${s.settings ? 476 : 468}px; border-radius:20px; overflow:hidden;
   border:1px solid ${s.theme === 'dark' ? '#33353d' : '#e3e0da'}; background:${s.theme === 'dark' ? '#1f2128' : '#fff'}; box-shadow:0 10px 30px rgba(0,0,0,.06); }
 iframe { border:0; width:100%; height:100%; }
 </style></head><body><div class="text"><h1>${esc(s.title)}</h1><ul>${s.bullets.map((b) => '<li>' + esc(b) + '</li>').join('')}</ul></div>
@@ -139,8 +145,8 @@ const PICTURE = `(async () => { const c = document.createElement('canvas'); c.wi
 for (const s of SHOTS) {
   const snapRows = rows(s.lang)
   const counts = { all: 6, waiting: 1, stopped: 1, done: 1, working: 2, idle: 1 }
-  const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts }))
-  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=' + (s.settings ? 0.78 : 0.9) // 설정 칸은 여섯 칸이 한 줄에, 목록은 탭 여섯 개가 한 줄에 들어가게
+  const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts, closed: closedList(s.lang) }))
+  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=' + (s.settings ? 0.78 : 0.84) // 설정 칸은 여섯 칸이 한 줄에, 목록은 탭 여섯 개가 한 줄에 + 최근에 닫은 세션 칸과 아래 버튼 줄까지 들어가게
   writeFileSync(join(work, 'frame.html'), frame(s, url))
   await send('Page.navigate', { url: base + '/frame.html?' + Date.now() })
   await sleep(300)

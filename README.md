@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.16.1-0891b2?style=flat-square" alt="Version 0.16.1" />
+  <img src="https://img.shields.io/badge/version-0.17.0-0891b2?style=flat-square" alt="Version 0.17.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -67,12 +67,14 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - After you approve, Orca keeps reporting "needs approval" until the approved command finishes, which can take a while. While a terminal waits for approval, the plugin re-reads its bottom lines every 3 seconds (every 10 seconds once it has lasted over 2 minutes); once the approval prompt it saw is gone and a busy marker ("esc to interrupt") shows, the chip turns to `Working`. If the prompt comes back or the busy marker disappears, so does the approval chip (a prompt that comes back within 10 seconds of your approval does not notify again). This too is a guess from screen text: when it cannot tell, the chip stays on approval until Orca updates it.
   - A terminal session's title is the name shown on its Orca tab, including a name you gave it by hand; the plugin reads it with the `orca` command and updates within 20 seconds. A tab with a single pane shows the tab name even if you set a pane title (just like Orca's tab row). In a tab split into several panes, a pane title you set is used, otherwise that pane's name. A chat updates within about a minute once it has reported its status at least once. If the command cannot be used, the session title Orca gives plugins (the Claude Code conversation name) is used, and a renamed tab may then show its terminal title. While the tab still shows the default `Claude Code` (for example when Claude Code does not summarize the topic), the title from Orca's session history (the conversation name or the start of the first message) is used instead.
   - Agents running in Orca's chat pane are marked `chat`. They have no terminal, so clicking opens their workspace.
-  - The chips of the workspace you are viewing in Orca get a light teal background, an eye icon before the title and a bold workspace name, so you can tell which chips belong to what is on screen. A session whose terminal tab is behind another terminal tab keeps only the bold teal workspace name. Chats are always marked, because it cannot be told which chat tab is in front, and while you look at a chat, file or browser tab, the first terminal tab of that workspace is marked as the one in front. A `Seen` chip is not dimmed while it is on screen. If Orca does not pass the id of the workspace on screen to plugins, it is found through its terminals, so a workspace that only has chat agents is not marked.
-  - Tab names and which terminal tab is in front are not in the plugin API, so the plugin runs the `orca` command on this computer to read them (every 20 seconds, and every 2.5 to 6 seconds while the panel is open and the workspace you are viewing has two or more terminal sessions, back to every 20 seconds once nothing has changed for about 10 minutes). What it reads never leaves your computer. If the command cannot be used, everything works as before.
+  - The chips of the workspace you are viewing in Orca get a light teal background, an eye icon before the title and a bold workspace name, so you can tell which chips belong to what is on screen. A session whose tab is behind another tab keeps only the bold teal workspace name. Orca tells plugins only about terminal tabs, and while a chat, file or browser tab is in front it reports the first terminal tab as the one in front. So chats are marked unless the workspace's tabs are not split and a terminal tab other than the first is in front, and while you look at a chat, file or browser tab, the first terminal tab of that workspace is marked too (the two cannot be told apart). If you split the tabs and keep only a chat on one side, Orca leaves that side out, so the chat may lose its eye while the other side shows a terminal tab other than the first. A `Seen` chip is not dimmed while it is on screen. If Orca does not pass the id of the workspace on screen to plugins, it is found through its terminals, so a workspace that only has chat agents is not marked.
+  - Tab names and which terminal tab is in front are not in the plugin API, so the plugin runs the `orca` command on this computer to read them (every 20 seconds, and every 2.5 seconds while the panel is open and the workspace you are viewing has a session and two or more terminal tabs, so the eye follows a tab you click in Orca within about 3 seconds). What it reads never leaves your computer. If the command cannot be used, everything works as before.
   - Colors follow your Orca theme (light or dark).
+- **Recently closed**: close a tab by mistake and its session waits for a day at the bottom of the panel, under **Recently closed**. **↻ Reopen** opens a new tab in the same workspace and carries on with that conversation, the way Orca's own Resume does; if the conversation is already open in another tab, it takes you there instead. `×` removes it from the list, and the section folds with its header. The section stays visible with a one-line hint when nothing has been closed. It only lists terminal sessions whose tab is really gone: a workspace put to sleep, or an agent you quit with its tab left open, does not show up there. Not shown on older Orca versions that cannot resume a session from a plugin.
 - **Dam**: raises a hand when approval is needed, squeezes his eyes shut when stopped, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, red ■, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
 - **My character**: press **⚙** at the bottom of the panel and the whole panel becomes the settings screen; **←** at the top takes you back to the list. In these **⚙ Settings** you can use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
 - **Character size**: in the same **⚙ Settings**, choose Normal, Large or Extra large for the character on each chip. Normal is the size it has always been; the chips grow a little with the larger sizes.
+- **Color of the workspace you are viewing**: in the same **⚙ Settings**, pick one of eight colors, or your own, for the chip background, the eye and the workspace name of the workspace you are viewing, and choose Subtle, Normal or Strong. It is adjusted for light and dark themes, and the dark theme's default is stronger than before.
 - **Order**: in the same **⚙ Settings**, move Approval, Stopped, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back. An order you set in an earlier version is kept, with Stopped placed right after Approval.
 - **Notifications**: a desktop notification when an agent starts waiting for approval or stops on a failure. Done notifications are off by default.
 - **Send feedback or report a problem**: the speech bubble button next to ⚙ at the bottom of the panel opens a new GitHub issue. Ideas for making it better are as welcome as problems. The issue comes with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
@@ -91,7 +93,7 @@ Done / Stopped / Seen ──(new instructions)──▶ Working
 - **Done** means "the agent finished what it was asked and is waiting for the next instruction", not that the whole project is finished.
 - **Stopped** means the turn ended on a failure or was cut off before the agent finished (Orca's red dot).
 - **Seen** is a done or stopped session you have already looked at.
-- Sessions leave the list when: done, stopped and seen ones are **7 days old** or removed with `×`; any session's **terminal or chat tab is closed** (within 20 seconds). Approval and working sessions never expire.
+- Sessions leave the list when: done, stopped and seen ones are **7 days old** or removed with `×`; any session's **terminal or chat tab is closed** (within 20 seconds). A closed terminal session then waits under **Recently closed** for a day. Approval and working sessions never expire.
 
 ## Settings
 
@@ -109,7 +111,7 @@ The three values below (how long to keep sessions, the approval alert and the do
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, the language, your character pictures, the character size and your order.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing and your order.
 - The feedback button only opens a prefilled GitHub issue page in your browser. Nothing leaves your computer until you submit it yourself.
 
 <a id="install"></a>
@@ -123,15 +125,16 @@ The three values below (how long to keep sessions, the approval alert and the do
 | Access | Used for |
 |---|---|
 | `agent:read` | Receive agent status changes |
+| `agent:launch` | Reopen a recently closed session in a new tab, only when you press ↻ Reopen |
 | `workspace:read` | Read workspace names and the agents in them |
 | `workspace:write` | Jump to a terminal (or workspace) when you click a chip; open the sidebar |
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval, stopped and done notifications |
-| `storage:own` | Remember seen/removed/stopped sessions, the language, your own character pictures, the character size and your order (plugin-private storage) |
+| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing and your order (plugin-private storage) |
 | `settings:own` | Keep-days and notification settings |
 
-It does not ask to type into terminals, run agents or read your files.
+It does not ask to type into terminals or read your files, and it starts an agent only when you press ↻ Reopen.
 
 ## If the panel says it stopped responding
 
@@ -151,6 +154,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 ```
 
 - `src/sessions.ts`: grouping, sorting, status-bar text, notification rules, preview lines (pure functions)
+- `src/closed.ts`: the recently closed list: keep for a day, at most 10, read what was saved (pure functions)
 - `src/worker.ts`: state collection, status bar, notifications, shortcut and commands, panel requests
 - `panel/index.html` → `src/panel.ts`: the sidebar panel; chip HTML lives in `src/chips.ts`
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)

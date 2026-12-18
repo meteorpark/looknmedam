@@ -1974,6 +1974,49 @@ test('앞에 있는 탭: 보고 있는 워크스페이스의 뒤 탭 터미널�
   }
 })
 
+test('앞에 있는 탭: 첫 탭이 아닌 터미널 탭이 앞이면 보고 있는 워크스페이스의 채팅도 behind (채팅과 터미널에 눈이 함께 붙지 않는다)', async () => {
+  // Orca 는 채팅이 앞이면 첫 터미널 탭(tab1)을 앞이라고 알려 준다. tab2 가 앞이라고 알려 오면 터미널을 보고 있는 것이 확실하다
+  let active = 'tab2'
+  fakeCli({
+    layout: () => ({
+      ok: true,
+      json: layoutJson(
+        { active, tabs: [{ tabId: 'tab1', title: 'a', panes: termPane('t1', 'a') }, { tabId: 'tab2', title: 'b', panes: termPane('t2', 'b') }] },
+        { active: 'tab9', tabs: [{ tabId: 'tab3', title: 'c', panes: termPane('t3', 'c') }, { tabId: 'tab9', title: 'd', panes: termPane('t9', 'd') }] }
+      )
+    })
+  })
+  try {
+    const chatIn = { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: T0, sessionId: 'sess-c' }
+    const chatOut = { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: T0, sessionId: 'sess-o' }
+    const h = host([], {
+      'workspace.list': WS_TWO,
+      'agents.list': (p: { workspaceId?: string }) => ({
+        agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', 'a'), agent('t2', 'working', 'b'), chatIn] : p?.workspaceId === 'w3' ? [agent('t3', 'working', 'c'), chatOut] : []
+      })
+    })
+    const worker = await mountWorker(main, { host: h })
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    const marks = async () =>
+      (await worker.request('sessions.get')).rows
+        .map((r) => [r.key, 'here' in r ? r.here : 'none', 'behind' in r ? r.behind : 'none'])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+    // 다른 워크스페이스(w3)는 앞 탭이 확실해도(tab9) 보고 있는 곳이 아니니 표시가 없다
+    assert.deepEqual(await marks(), [['s:sess-c', true, true], ['s:sess-o', 'none', 'none'], ['t1', true, true], ['t2', true, 'none'], ['t3', 'none', 'none']])
+    // 첫 탭이 앞이라고 알려 오면(채팅을 보고 있을 수도 있다) 채팅은 다시 표시한다
+    active = 'tab1'
+    TIMING.layoutFresh = 0
+    await worker.request('sessions.refresh')
+    assert.deepEqual(await marks(), [['s:sess-c', true, 'none'], ['s:sess-o', 'none', 'none'], ['t1', true, 'none'], ['t2', true, true], ['t3', 'none', 'none']])
+    assert.deepEqual(worker.refusals, [])
+    await worker.deactivate()
+  } finally {
+    TIMING.layoutFresh = REAL_TIMING.layoutFresh
+    CLI.run = NO_CLI
+  }
+})
+
 test('앞에 있는 탭: 명령이 없거나 실패하면 behind 가 어디에도 없고, cliRetry 안에는 다시 실행하지 않으며 오류는 한 줄만', async () => {
   for (const reason of ['none', 'error'] as const) {
     const cli = fakeCli({ layout: () => ({ ok: false, reason, message: '지어낸 실패' }), names: () => ({ ok: false, reason, message: '지어낸 실패' }) })
@@ -2104,9 +2147,17 @@ const twoTabs = (active: string, titles: [string, string] = ['a', 'b'], live: [s
   })
 const syncs = (h: MockHost) => paramsOf(h, 'workspace.list').length
 const lastPost = (worker: Mounted) =>
-  worker.posts.filter((p) => p.event === 'sessions.changed').at(-1)?.payload as { rows: { key: string; title: string; behind?: boolean }[] } | undefined
+  worker.posts.filter((p) => p.event === 'sessions.changed').at(-1)?.payload as { rows: { key: string; title: string; here?: boolean; behind?: boolean }[] } | undefined
+/** 마지막으로 패널에 나간 행의 [here, behind] (행이 없으면 null) */
+const markOf = (worker: Mounted, key: string) => {
+  const r = lastPost(worker)?.rows.find((x) => x.key === key)
+  return r ? [r.here ?? false, r.behind ?? false] : null
+}
+const CHAT_IN = { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: T0, sessionId: 'sess-c' }
+/** 워크스페이스를 바꿔 생긴 sync·앞당긴 sync 가 돌 시간 (SYNC_DEBOUNCE_MS 1초 + 여유) */
+const SYNC_WAIT = 1_300
 
-tabTest('앞 탭 빠른 확인: 패널 신호가 있고 보이며 보고 있는 워크스페이스에 터미널 행이 둘 이상일 때만 돈다', async () => {
+tabTest('앞 탭 빠른 확인: 패널 신호가 있고 보이며 보고 있는 워크스페이스의 터미널 탭이 둘 이상일 때만 돈다', async () => {
   const at = liveCli(okJson(twoTabs('tab1')))
   const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
   await worker.request('sessions.get')
@@ -2128,9 +2179,41 @@ tabTest('앞 탭 빠른 확인: 패널 신호가 있고 보이며 보고 있는 
   assert.equal(at.layout.length, n2)
 }, { front: 30 })
 
-tabTest('앞 탭 빠른 확인: 보고 있는 워크스페이스에 터미널 행이 하나뿐이면 돌지 않는다', async () => {
+tabTest('앞 탭 빠른 확인: 에이전트 터미널 하나·셸 탭 하나·채팅이 있으면 돌고, 앞 탭이 바뀌면 다음 확인에서 터미널과 채팅의 눈이 옮겨 간다', async () => {
+  // t1 은 에이전트가 없는 셸 탭(행 없음), t2 는 에이전트 터미널. 0.16.1 은 터미널 행이 하나라 돌지 않아 20초쯤 늦었다
+  let active = 'tab2'
+  const at = liveCli(() => ({ ok: true, json: twoTabs(active) }))
+  const worker = await mount(host([], { 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t2', 'working', 'b'), CHAT_IN] : [] }) }))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  await until(() => markOf(worker, 's:sess-c')?.[1] === true)
+  assert.deepEqual([markOf(worker, 't2'), markOf(worker, 's:sess-c')], [[true, false], [true, true]])
+  // 셸 탭(첫 탭)이 앞이라고 알려 오면: 터미널은 뒤, 채팅은 앞일 수도 있으니 다시 표시
+  active = 'tab1'
+  const n = at.layout.length
+  await until(() => markOf(worker, 't2')?.[1] === true)
+  assert.deepEqual([markOf(worker, 't2'), markOf(worker, 's:sess-c')], [[true, true], [true, false]])
+  assert.ok(at.layout.length - n <= 5, `바뀐 것을 알기까지 읽기 ${at.layout.length - n}번`)
+}, { front: 30 })
+
+tabTest('앞 탭 빠른 확인: 터미널 행 없이 채팅과 셸 탭 둘만 있어도 돌고, 첫 탭이 아닌 셸 탭이 앞이면 채팅이 behind', async () => {
+  let active = 'tab1'
+  liveCli(() => ({ ok: true, json: twoTabs(active) }))
+  const worker = await mount(host([], { 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [CHAT_IN] : [] }) }))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  await until(() => markOf(worker, 's:sess-c')?.[0] === true)
+  assert.deepEqual(markOf(worker, 's:sess-c'), [true, false])
+  active = 'tab2'
+  await until(() => markOf(worker, 's:sess-c')?.[1] === true)
+  assert.deepEqual(markOf(worker, 's:sess-c'), [true, true])
+}, { front: 30 })
+
+tabTest('앞 탭 빠른 확인: 터미널 탭이 하나뿐이면 채팅이 있어도 돌지 않는다 (앞/뒤가 바뀔 수 없다)', async () => {
   const at = liveCli(okJson(layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: 'a', panes: termPane('t1', 'a') }] })))
-  const worker = await mount(host([agent('t1', 'working', 'a')]))
+  const worker = await mount(host([], { 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', 'a'), CHAT_IN] : [] }) }))
   await worker.request('sessions.get')
   await worker.emit('workspace.changed', ctx('w1', 't1'))
   await until(() => at.layout.length >= 2)
@@ -2139,6 +2222,85 @@ tabTest('앞 탭 빠른 확인: 보고 있는 워크스페이스에 터미널 �
   await pause(200)
   assert.equal(at.layout.length, n)
 }, { front: 30 })
+
+tabTest('앞 탭 빠른 확인: 창을 나눈 한 탭에 터미널 행이 둘이면(탭은 하나) 돌지 않는다', async () => {
+  const at = liveCli(okJson(layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: 'a', panes: { type: 'pane-split', direction: 'horizontal', first: termPane('t1', 'a'), second: termPane('t2', 'b') } }] })))
+  const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await until(() => at.layout.length >= 2)
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  const n = at.layout.length
+  await pause(200)
+  assert.equal(at.layout.length, n)
+}, { front: 30 })
+
+tabTest('앞 탭 빠른 확인: 패널 신호가 몰려 와도 타이머는 하나라 읽는 빈도가 늘지 않는다', async () => {
+  const at = liveCli(okJson(twoTabs('tab1')))
+  const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  await until(() => at.layout.length >= 3)
+  const n = at.layout.length
+  const started = Date.now()
+  for (let i = 0; i < 30; i++) await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  await pause(300)
+  const reads = at.layout.length - n
+  const most = Math.ceil((Date.now() - started) / 50) + 2 // 50ms 간격이면 이만큼이 최대
+  assert.ok(reads <= most, `${Date.now() - started}ms 동안 읽기 ${reads}번 (최대 ${most})`)
+}, { front: 50 })
+
+tabTest('앞 탭 빠른 확인: 명령이 실패해 cliRetry 동안 쉰 뒤에는 패널 신호로 다시 돈다', async () => {
+  let fail = true
+  const at = liveCli(() => (fail ? { ok: false, reason: 'error', message: '지어낸 실패' } : { ok: true, json: twoTabs('tab1') }))
+  const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  await pause(100)
+  const n = at.layout.length
+  await pause(100)
+  assert.equal(at.layout.length, n, 'cliRetry 동안은 읽지 않는다')
+  fail = false
+  await pause(250) // cliRetry 가 지나게
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  await until(() => at.layout.length >= n + 4)
+  assert.ok(at.layout.length >= n + 4, `${n} → ${at.layout.length}`)
+}, { front: 10, cliRetry: 300 })
+
+tabTest('앞 탭 빠른 확인: 다른 워크스페이스의 탭 이름이 바뀐 것은 sync 를 앞당기지 않고 다음 sync 에 맡긴다', async () => {
+  let n3 = 0
+  const at = liveCli(() => ({
+    ok: true,
+    json: layoutJson(
+      { active: 'tab1', tabs: [{ tabId: 'tab1', title: 'a', panes: termPane('t1', 'a') }, { tabId: 'tab2', title: 'b', panes: termPane('t2', 'b') }] },
+      { active: 'tab3', tabs: [{ tabId: 'tab3', title: `작업 ${++n3}`, panes: termPane('t3', `작업 ${n3}`) }] }
+    )
+  }))
+  const h = host([], {
+    'workspace.list': WS_TWO,
+    'agents.list': (p: { workspaceId?: string }) => ({
+      agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', 'a'), agent('t2', 'working', 'b')] : p?.workspaceId === 'w3' ? [agent('t3', 'working', 'c')] : []
+    })
+  })
+  const worker = await mount(h)
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
+  await pause(SYNC_WAIT) // 워크스페이스를 바꿔 생긴 sync 가 끝나게
+  const s0 = syncs(h)
+  const n = at.layout.length
+  await until(() => at.layout.length >= n + 10)
+  await pause(SYNC_WAIT) // 앞당긴 sync 가 있었다면 돌 시간
+  assert.ok(at.layout.length >= n + 10, `${n} → ${at.layout.length}`)
+  assert.equal(syncs(h), s0, '다른 워크스페이스의 이름 변경으로 sync 를 앞당기지 않았다')
+  // 다음 sync 는 바뀐 이름을 맞춘다 (빠른 확인이 이름을 계속 바꾸지 않게 패널을 가린 뒤)
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now(), visible: false })
+  await pause(60)
+  await worker.request('sessions.refresh')
+  assert.equal((await rowOf(worker, 't3'))?.title, `작업 ${n3}`)
+}, { front: 10, renameSync: 0 })
 
 tabTest('앞 탭 빠른 확인: 바뀐 것이 없으면 다시 읽기(sync)를 하지 않고, 앞/뒤만 바뀌면 sync 없이 패널에 바로 나간다', async () => {
   let active = 'tab1'
@@ -2188,26 +2350,26 @@ tabTest('앞 탭 빠른 확인: 탭 이름이 연달아 바뀌어도 renameSync 
   }
   await pause(1_200) // 앞당긴 sync 가 있었다면 돌 시간
   assert.equal(syncs(h), s0 + 1)
-  // 제목이 바뀌어도 빠른 확인은 느려지므로(앞/뒤가 그대로), 이 테스트에서는 느려지지 않게 해 두고 읽기를 이어 간다
-}, { front: 30, frontIdleAfter: 1_000 })
+}, { front: 30 })
 
-tabTest('앞 탭 빠른 확인: frontIdleAfter 번 내리 같으면 frontIdle 간격으로 늦추고, 바뀌면 front 간격으로 돌아온다', async () => {
+tabTest('앞 탭 빠른 확인: 앞/뒤가 오래 그대로여도 늦추거나 멈추지 않고 front 간격으로 돈다 (Orca 탭을 눌러도 눈 표시가 2~3초 안에 따라온다)', async () => {
   let active = 'tab1'
   const at = liveCli(() => ({ ok: true, json: twoTabs(active) }))
   const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
   await worker.request('sessions.get')
   await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
   await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
-  await until(() => at.layout.length >= 8)
-  const gap = (i: number) => at.layout[i] - at.layout[i - 1]
-  const last = at.layout.length - 1
-  assert.ok(gap(last) >= TIMING.frontIdle * 0.9, `늦춘 간격 ${gap(last)}ms`)
-  // 앞 탭이 바뀌면: 그 읽기 다음은 다시 빠른 간격
+  // 0.16.1 은 8번 내리 같으면 6초 간격으로 늦추고, 100번 더 같으면 멈췄다. 그 횟수를 넘겨도 같은 간격으로 읽는다
+  await until(() => at.layout.length >= 120, 10_000)
+  assert.ok(at.layout.length >= 120, `읽은 횟수 ${at.layout.length}`)
+  const from = 10 // 시작할 때의 읽기(sync·워크스페이스 바꿈)는 빼고 본다
+  const gaps = at.layout.slice(from + 1).map((t, i) => t - at.layout[from + i])
+  assert.ok(Math.max(...gaps) < 1_000, `가장 긴 간격 ${Math.max(...gaps)}ms`)
+  // 그 뒤에 앞 탭이 바뀌어도 다음 확인에서 바로 패널에 나간다
   active = 'tab2'
-  const changedAt = at.layout.length // 이 번호의 읽기가 바뀐 결과를 본다
-  await until(() => at.layout.length >= changedAt + 2)
-  assert.ok(gap(changedAt + 1) < TIMING.frontIdle, `돌아온 간격 ${gap(changedAt + 1)}ms`)
-}, { front: 20, frontIdle: 300, frontIdleAfter: 3 })
+  await until(() => lastPost(worker)?.rows.find((r) => r.key === 't1')?.behind === true)
+  assert.equal(lastPost(worker)?.rows.find((r) => r.key === 't1')?.behind, true)
+}, { front: 10 })
 
 tabTest('앞에 있는 탭: 배치 정보에 없는 터미널 행(방금 연 터미널)에는 behind 가 붙지 않는다', async () => {
   liveCli(okJson(twoTabs('tab1')))
@@ -2353,43 +2515,25 @@ tabTest('멈춤: focusSettle 을 기다리는 중에 멈추면 명령을 실행�
   assert.equal(worker.posts.length, posts)
 }, { focusSettle: 200 })
 
-tabTest('앞 탭 빠른 확인: frontStopAfter 번 더 같으면 멈추고, 앞/뒤가 바뀌거나 패널이 다시 보이면 처음 간격부터 다시 돈다', async () => {
-  let active = 'tab1'
-  const at = liveCli(() => ({ ok: true, json: twoTabs(active) }))
+tabTest('앞 탭 빠른 확인: 패널이 가려지면 쉬고, 다시 보이면 바로 이어서 돈다', async () => {
+  const at = liveCli(okJson(twoTabs('tab1')))
   const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
   await worker.request('sessions.get')
   await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
   await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
-  /** 읽기가 150ms 동안 늘지 않을 때까지 기다린다 (간격은 많아야 20ms) */
-  const untilQuiet = async () => {
-    const end = Date.now() + 5_000
-    for (let n = -1; n !== at.layout.length && Date.now() < end; ) {
-      n = at.layout.length
-      await pause(150)
-    }
-  }
-  await untilQuiet()
-  const stoppedAt = at.layout.length
-  assert.ok(stoppedAt >= TIMING.frontIdleAfter + TIMING.frontStopAfter, `${stoppedAt}`)
-  // 패널 신호(보이는 채로)로는 다시 돌지 않는다
-  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
-  await pause(150)
-  assert.equal(at.layout.length, stoppedAt)
-  // sync 의 읽기에서 앞/뒤가 바뀐 것이 보이면 다시 돈다
-  active = 'tab2'
-  TIMING.layoutFresh = 0
-  await worker.request('sessions.refresh')
-  await until(() => at.layout.length >= stoppedAt + 4)
-  assert.ok(at.layout.length >= stoppedAt + 4, `${stoppedAt} → ${at.layout.length}`)
-  TIMING.layoutFresh = REAL_TIMING.layoutFresh
-  await untilQuiet()
-  // 패널이 가려졌다 다시 보이면 다시 돈다
-  const again = at.layout.length
+  const n0 = at.layout.length
+  await until(() => at.layout.length >= n0 + 5)
+  // 가려지면 쉰다
   await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now(), visible: false })
+  await pause(60) // 돌고 있던 한 번이 끝나게
+  const hidden = at.layout.length
+  await pause(150)
+  assert.equal(at.layout.length, hidden)
+  // 다시 보이면 이어서 돈다
   await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now(), visible: true })
-  await until(() => at.layout.length >= again + 3)
-  assert.ok(at.layout.length >= again + 3, `${again} → ${at.layout.length}`)
-}, { front: 10, frontIdle: 20, frontIdleAfter: 2, frontStopAfter: 5 })
+  await until(() => at.layout.length >= hidden + 5)
+  assert.ok(at.layout.length >= hidden + 5, `${hidden} → ${at.layout.length}`)
+}, { front: 10 })
 
 /** agents.list 결과를 테스트가 바꿔 가며 주는 가짜 Orca (w1 에만 에이전트가 있다) */
 const liveHost = (list: () => ReturnType<typeof agent>[]) =>
@@ -2484,7 +2628,7 @@ tabTest('탭 이름: 배치의 탭 title 이 옛 이름에 머물러도 에이�
   assert.equal((await rowOf(worker, 't2'))?.title, 'b') // 자기 paneKey(tab2:leaf-t2)는 목록에 없다
 })
 
-tabTest('탭 이름: 행이 있는 터미널의 창 title 만 읽을 때마다 바뀌어도 빠른 확인은 느려졌다 멈추고 sync 를 앞당기지 않으며, 다음 sync 에 목록을 다시 읽는다', async () => {
+tabTest('탭 이름: 행이 있는 터미널의 창 title 만 읽을 때마다 바뀌어도 빠른 확인은 sync 를 앞당기지 않으며, 다음 sync 에 목록을 다시 읽는다', async () => {
   let n = 0
   // 읽을 때마다 창 title 이 바뀐다 (에이전트가 제목을 자주 바꾸는 경우). 탭 title·자리·앞뒤는 그대로
   const at = liveCli(
@@ -2498,27 +2642,17 @@ tabTest('탭 이름: 행이 있는 터미널의 창 title 만 읽을 때마다 �
   await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
   const lists0 = paramsOf(h, 'agents.list').length
   const names0 = at.names.length
-  /** 읽기가 150ms 동안 늘지 않을 때까지 기다린다 (간격은 많아야 frontIdle) */
-  const end = Date.now() + 5_000
-  for (let k = -1; k !== at.layout.length && Date.now() < end; ) {
-    k = at.layout.length
-    await pause(150)
-  }
-  const stoppedAt = at.layout.length
-  await pause(200)
-  assert.equal(at.layout.length, stoppedAt, '빠른 확인이 멈췄다')
-  assert.ok(stoppedAt >= TIMING.frontIdleAfter + TIMING.frontStopAfter, `${stoppedAt}`)
-  // 느린 간격으로 늦춘 뒤 멈췄다: 마지막 간격은 frontIdle 쯤
-  const last = at.layout.length - 1
-  assert.ok(at.layout[last] - at.layout[last - 1] >= TIMING.frontIdle * 0.9, `${at.layout[last] - at.layout[last - 1]}ms`)
+  const n0 = at.layout.length
+  await until(() => at.layout.length >= n0 + 15)
+  assert.ok(at.layout.length >= n0 + 15, `${n0} → ${at.layout.length}`)
   assert.equal(paramsOf(h, 'agents.list').length, lists0, 'sync 를 앞당기지 않았다')
   assert.equal(at.names.length, names0, '목록은 sync 에서만 읽는다')
   await worker.request('sessions.refresh')
   assert.equal(at.names.length, names0 + 1, '다음 sync 에 목록을 다시 읽는다')
   assert.equal((await rowOf(worker, 't1'))?.title, 'Fix login')
-}, { front: 10, frontIdle: 40, frontIdleAfter: 2, frontStopAfter: 5, renameSync: 0 })
+}, { front: 10, renameSync: 0 })
 
-tabTest('앞 탭 빠른 확인: 이름을 안 바꾼 탭의 탭 title 이 터미널 제목을 따라 읽을 때마다 바뀌어도 느려졌다 멈춘다 (앞/뒤가 그대로면 깨우지 않는다)', async () => {
+tabTest('앞 탭 빠른 확인: 이름을 안 바꾼 탭의 탭 title 이 터미널 제목을 따라 읽을 때마다 바뀌어도 같은 간격으로 돌고, 바뀐 제목은 sync 가 맞춘다', async () => {
   let n = 0
   // 이름을 안 바꾼 탭: 에이전트가 제목을 바꾸면 탭 title 과 창 title 이 함께 바뀐다. 자리·앞뒤는 그대로
   const at = liveCli(
@@ -2534,24 +2668,20 @@ tabTest('앞 탭 빠른 확인: 이름을 안 바꾼 탭의 탭 title 이 터미
   const s0 = syncs(h)
   await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
   await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now() })
-  /** 읽기가 150ms 동안 늘지 않을 때까지 기다린다 (간격은 많아야 frontIdle) */
-  const end = Date.now() + 5_000
-  for (let k = -1; k !== at.layout.length && Date.now() < end; ) {
-    k = at.layout.length
-    await pause(150)
-  }
-  const stoppedAt = at.layout.length
-  await pause(200)
-  assert.equal(at.layout.length, stoppedAt, '빠른 확인이 멈췄다')
-  assert.ok(stoppedAt >= TIMING.frontIdleAfter + TIMING.frontStopAfter, `${stoppedAt}`)
-  const last = at.layout.length - 1
-  assert.ok(at.layout[last] - at.layout[last - 1] >= TIMING.frontIdle * 0.9, `${at.layout[last] - at.layout[last - 1]}ms`)
+  const n0 = at.layout.length
+  await until(() => at.layout.length >= n0 + 16)
+  // 읽기 16번 → 그 사이 간격 15개
+  const gaps = at.layout.slice(n0 + 1).map((t, i) => t - at.layout[n0 + i])
+  assert.ok(gaps.length >= 15 && Math.max(...gaps) < 1_000, `간격 ${gaps.length}개, 가장 긴 간격 ${Math.max(...gaps)}ms`)
   // 바뀐 제목은 sync 가 맞춘다: 탭이 바뀐 것을 보고 앞당긴 sync(와 워크스페이스를 바꿔 생긴 sync)가 돈 뒤, 다시 읽으면 그때의 이름
   await until(() => syncs(h) > s0)
+  // 빠른 확인이 제목을 계속 바꾸지 않게 패널을 가린 뒤 다시 읽는다
+  await worker.request('panel.alive', { id: 'p1', mountedAt: Date.now(), visible: false })
+  await pause(60)
   TIMING.layoutFresh = 0
   await worker.request('sessions.refresh')
   assert.equal((await rowOf(worker, 't1'))?.title, `작업 ${n}`)
-}, { front: 10, frontIdle: 40, frontIdleAfter: 2, frontStopAfter: 5 })
+}, { front: 10 })
 
 tabTest('탭 이름: sync 가 목록을 읽은 뒤 행을 맞추는 사이에 생긴 새 터미널 행(목록에 없던 창)은 다음 sync 에 이름을 읽는다', async () => {
   let opened = false
@@ -2676,5 +2806,285 @@ test('진단 정보: 탭 정보를 읽었으면 tabs 가 ok, 명령이 없으면
   const worker = await mountWorker(main, { host: host([agent('t1', 'working', 'a')]) })
   await worker.request('sessions.get')
   assert.equal((await worker.request('report.diagnostics')).tabs, 'none')
+  await worker.deactivate()
+})
+
+// ── 최근에 닫은 세션 ─────────────────────────────────────────────────────
+/** 세션 id 가 있는 터미널 에이전트 */
+const sagent = (terminalId: string | null, sessionId: string | undefined, title: string, state = 'done', name = 'claude') => ({
+  terminalId, title, agent: name, state, stateStartedAt: T0, ...(sessionId ? { sessionId } : {})
+})
+type Agents = ReturnType<typeof sagent>[]
+/** w1 의 에이전트·터미널을 바꿔 가며 쓰는 가짜 Orca */
+function closedHost(state: { agents: Agents; terms: { id: string }[] }, extra: Record<string, unknown> = {}, storage: Record<string, unknown> = {}) {
+  return mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? state.agents : [] }),
+      'terminal.list': (p: { workspaceId: string }) => ({ terminals: p.workspaceId === 'w1' ? state.terms : [], truncated: false }),
+      'terminal.focus': { focused: true },
+      'agent.listSessions': { sessions: [], truncated: false },
+      ...extra
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    storage: { ...KO, ...storage } as any
+  })
+}
+
+test('최근에 닫은 세션: 탭을 닫으면(줄이 사라지고 터미널도 없으면) 칸에 들어가고 저장된다', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '로그인 API 수정'), sagent('t2', 'sess-2', '빌드 정리', 'working')], terms: [{ id: 't1' }, { id: 't2' }] }
+  const h = closedHost(state)
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual((await worker.request('sessions.get')).closed, [])
+  state.agents = [state.agents[1]]
+  state.terms = [{ id: 't2' }]
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => r.key), ['t2'])
+  assert.equal(snap.closed?.length, 1)
+  const c = snap.closed![0]
+  assert.deepEqual({ ...c, closedAt: 0 }, { sessionId: 'sess-1', agent: 'claude', workspaceId: 'w1', workspaceName: 'my-app', title: '로그인 API 수정', closedAt: 0 })
+  assert.ok(c.closedAt >= T0)
+  assert.deepEqual(paramsOf(h, 'terminal.list'), [{ workspaceId: 'w1' }])
+  assert.deepEqual((h.data().storage.closed as { sessionId: string }[]).map((x) => x.sessionId), ['sess-1'])
+  await wait()
+  assert.deepEqual((worker.posts.at(-1)?.payload as { closed?: unknown[] }).closed?.length, 1) // 패널에도 보낸다
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: 터미널이 남아 있으면(워크스페이스를 재웠거나 에이전트만 끝냄) 넣지 않는다', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '로그인 API 수정')], terms: [{ id: 't1' }] }
+  const worker = await mountWorker(main, { host: closedHost(state) })
+  await worker.request('sessions.get')
+  state.agents = []
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows, [])
+  assert.deepEqual(snap.closed, [])
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: 터미널 목록을 못 읽거나 잘려 와서 확인할 수 없으면 넣지 않는다', async () => {
+  for (const reply of [
+    () => { throw hostError('action_failed', 'x') },
+    () => ({ terminals: [], truncated: true }),
+    () => ({})
+  ]) {
+    const state = { agents: [sagent('t1', 'sess-1', '로그인 API 수정')], terms: [] }
+    const worker = await mountWorker(main, { host: closedHost(state, { 'terminal.list': reply }) })
+    await worker.request('sessions.get')
+    state.agents = []
+    assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+    await worker.deactivate()
+  }
+})
+
+test('최근에 닫은 세션: 채팅 줄, 세션 id 를 모르는 줄, 다시 열 수 없는 에이전트는 넣지 않는다', async () => {
+  const state = {
+    agents: [sagent(null, 'sess-c', '채팅'), sagent('t3', undefined, '세션 id 없음'), sagent('t4', 'sess-a', '다른 에이전트', 'done', 'aider')],
+    terms: [] as { id: string }[]
+  }
+  const h = closedHost(state)
+  const worker = await mountWorker(main, { host: h })
+  assert.equal((await worker.request('sessions.get')).rows.length, 3)
+  state.agents = []
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows, [])
+  assert.deepEqual(snap.closed, [])
+  assert.equal(paramsOf(h, 'terminal.list').length, 0) // 넣을 후보가 없으면 묻지도 않는다
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: 같은 세션이 목록이나 이벤트로 다시 나타나면 칸에서 빠진다', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '가'), sagent('t2', 'sess-2', '나')], terms: [{ id: 't1' }, { id: 't2' }] }
+  const worker = await mountWorker(main, { host: closedHost(state) })
+  await worker.request('sessions.get')
+  state.agents = []
+  state.terms = []
+  assert.deepEqual((await worker.request('sessions.refresh')).closed?.map((c) => c.sessionId).sort(), ['sess-1', 'sess-2'])
+  // 이벤트로 다시 나타남 (워크스페이스를 깨웠거나 다른 곳에서 이어 열었다)
+  await worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p9', terminalId: 't9', state: 'working', receivedAt: T0 + 10, sessionId: 'sess-1' })
+  assert.deepEqual((await worker.request('sessions.get')).closed?.map((c) => c.sessionId), ['sess-2'])
+  // 목록으로 다시 나타남 (이벤트로 생긴 t9 도 그대로 있다)
+  state.agents = [sagent('t9', 'sess-1', '가', 'working'), sagent('t8', 'sess-2', '나')]
+  state.terms = [{ id: 't9' }, { id: 't8' }]
+  assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+  await worker.deactivate()
+})
+
+test('다시 열기: agent.resume 으로 새 탭에서 이어 열고 그 탭으로 간 뒤 칸에서 뺀다 (이미 열려 있으면 그 탭으로만)', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '가'), sagent('t2', 'sess-2', '나')], terms: [{ id: 't1' }, { id: 't2' }] }
+  const h = closedHost(state, {
+    'agent.resume': (p: { sessionId: string }) => (p.sessionId === 'sess-1' ? { terminalId: 't7', started: true } : { terminalId: 't5', started: false })
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  state.agents = []
+  state.terms = []
+  await worker.request('sessions.refresh')
+  assert.deepEqual(await worker.request('closed.reopen', { sessionId: 'sess-1' }), { ok: true })
+  assert.deepEqual(paramsOf(h, 'agent.resume'), [{ workspaceId: 'w1', agent: 'claude', sessionId: 'sess-1' }])
+  assert.equal(paramsOf(h, 'terminal.focus').at(-1).terminalId, 't7')
+  assert.deepEqual((await worker.request('sessions.get')).closed?.map((c) => c.sessionId), ['sess-2'])
+  assert.deepEqual(await worker.request('closed.reopen', { sessionId: 'sess-2' }), { ok: true })
+  assert.equal(paramsOf(h, 'terminal.focus').at(-1).terminalId, 't5')
+  assert.deepEqual((await worker.request('sessions.get')).closed, [])
+  assert.deepEqual((h.data().storage.closed as unknown[]), [])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('다시 열기: 실패하면 ok:false 이고 칸에 남는다. 로그에는 오류 종류만 (경로가 섞일 수 있는 문구는 남기지 않는다)', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '가')], terms: [{ id: 't1' }] }
+  const h = closedHost(state, { 'agent.resume': () => { throw hostError('action_failed', '/Users/someone/secret/path') } })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  state.agents = []
+  state.terms = []
+  await worker.request('sessions.refresh')
+  assert.deepEqual(await worker.request('closed.reopen', { sessionId: 'sess-1' }), { ok: false })
+  assert.deepEqual((await worker.request('sessions.get')).closed?.map((c) => c.sessionId), ['sess-1'])
+  assert.ok(worker.logs.some((l) => l.includes('action_failed')))
+  assert.ok(!worker.logs.some((l) => l.includes('/Users/')))
+  // 칸에 없는 세션은 Orca 를 부르지 않는다
+  assert.deepEqual(await worker.request('closed.reopen', { sessionId: 'nope' }), { ok: false })
+  assert.equal(paramsOf(h, 'agent.resume').length, 1)
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: × 로 빼면 저장되고, 다시 시작해도 남은 것은 그대로, 하루 지난 것과 지운 워크스페이스의 것은 빠진다', async () => {
+  const now = Date.now()
+  const saved = (sessionId: string, closedAt: number, workspaceId = 'w1') => ({ sessionId, agent: 'claude', workspaceId, workspaceName: 'my-app', title: sessionId, closedAt })
+  const storage = {
+    closed: [saved('keep', now - 1000), saved('drop', now - 2000), saved('old', now - 86_400_000 - 60_000), saved('gone', now - 500, 'w-removed')]
+  }
+  const h = closedHost({ agents: [], terms: [] }, {}, storage)
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual((await worker.request('sessions.get')).closed?.map((c) => c.sessionId), ['keep', 'drop'])
+  assert.deepEqual(await worker.request('closed.remove', { sessionId: 'drop' }), { ok: true })
+  assert.deepEqual((await worker.request('sessions.get')).closed?.map((c) => c.sessionId), ['keep'])
+  assert.deepEqual((h.data().storage.closed as { sessionId: string }[]).map((x) => x.sessionId), ['keep'])
+  await worker.deactivate()
+  // 다시 시작: 저장된 것을 읽는다
+  const again = await mountWorker(main, { host: closedHost({ agents: [], terms: [] }, {}, { closed: h.data().storage.closed }) })
+  assert.deepEqual((await again.request('sessions.get')).closed?.map((c) => c.sessionId), ['keep'])
+  await again.deactivate()
+})
+
+test('최근에 닫은 세션: 터미널 목록을 못 읽은 후보는 다음 읽기에서 다시 확인해 넣는다', async () => {
+  let failList = true
+  const state = { agents: [sagent('t1', 'sess-1', '가')], terms: [{ id: 't1' }] }
+  const h = closedHost(state, {
+    'terminal.list': (p: { workspaceId: string }) => {
+      if (failList) throw hostError('rate_limited', '요청이 너무 많습니다', 10)
+      return { terminals: p.workspaceId === 'w1' ? state.terms : [], truncated: false }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  state.agents = []
+  state.terms = []
+  assert.deepEqual((await worker.request('sessions.refresh')).closed, []) // 확인하지 못해 아직 넣지 않는다
+  failList = false
+  assert.deepEqual((await worker.request('sessions.refresh')).closed?.map((c) => c.sessionId), ['sess-1'])
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: 터미널 목록을 읽는 사이 같은 세션이 다시 나타나면 넣지 않는다', async () => {
+  // 터미널 목록을 읽는 사이 이벤트가 온다 (위의 '목록을 읽는 사이 상태 이벤트' 테스트와 같은 방식: 기다리면 가짜 Orca 가 서로 막힌다)
+  let during: (() => Promise<void>) | null = null
+  const state = { agents: [sagent('t1', 'sess-1', '가')], terms: [{ id: 't1' }] }
+  const h = closedHost(state, {
+    'terminal.list': async () => {
+      const run = during
+      during = null
+      if (run) {
+        void run()
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      return { terminals: [], truncated: false }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  state.agents = []
+  during = () => worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p9', terminalId: 't9', state: 'working', receivedAt: T0 + 10, sessionId: 'sess-1' })
+  assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+  assert.equal(during, null) // 이벤트가 정말 읽는 사이에 왔다
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: /clear 로 세션 id 가 바뀐 터미널은 마지막 세션을 넣는다', async () => {
+  const state = { agents: [sagent('t1', 'sess-old', '가')], terms: [{ id: 't1' }] }
+  const worker = await mountWorker(main, { host: closedHost(state) })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p1', terminalId: 't1', state: 'working', receivedAt: T0 + 10, sessionId: 'sess-new' })
+  state.agents = []
+  state.terms = []
+  assert.deepEqual((await worker.request('sessions.refresh')).closed?.map((c) => c.sessionId), ['sess-new'])
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: 탭을 닫을 때 줄이 터미널보다 먼저 빠져도(터미널이 아직 목록에 있음) 다음 읽기에서 터미널이 없어졌으면 넣는다', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '가')], terms: [{ id: 't1' }] }
+  const worker = await mountWorker(main, { host: closedHost(state) })
+  await worker.request('sessions.get')
+  state.agents = [] // Orca 의 에이전트 목록에서 먼저 빠졌고, 터미널은 아직 닫히는 중
+  assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+  state.terms = []
+  assert.deepEqual((await worker.request('sessions.refresh')).closed?.map((c) => c.sessionId), ['sess-1'])
+  await worker.deactivate()
+})
+
+test('최근에 닫은 세션: 탭은 둔 채 에이전트만 끝내면, closedWait 이 지난 뒤 탭을 닫아도 넣지 않고 더 묻지도 않는다', async () => {
+  TIMING.closedWait = 60
+  try {
+    const state = { agents: [sagent('t1', 'sess-1', '가')], terms: [{ id: 't1' }] }
+    const h = closedHost(state)
+    const worker = await mountWorker(main, { host: h })
+    await worker.request('sessions.get')
+    state.agents = []
+    assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+    await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual((await worker.request('sessions.refresh')).closed, []) // 기한이 지나 후보를 버린다
+    const asked = paramsOf(h, 'terminal.list').length
+    state.terms = []
+    assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+    assert.equal(paramsOf(h, 'terminal.list').length, asked) // 버린 뒤에는 터미널 목록을 묻지 않는다
+    await worker.deactivate()
+  } finally {
+    TIMING.closedWait = REAL_TIMING.closedWait
+  }
+})
+
+test('최근에 닫은 세션: 남은 탭에서 새 세션을 시작하면 앞 세션 후보는 버리고, 그 탭을 닫을 때 새 세션만 넣는다', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '가')], terms: [{ id: 't1' }] }
+  const worker = await mountWorker(main, { host: closedHost(state) })
+  await worker.request('sessions.get')
+  state.agents = [] // 에이전트만 끝냄 (탭은 남음)
+  assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+  state.agents = [sagent('t1', 'sess-2', '나', 'working')] // 같은 탭에서 새로 시작
+  assert.deepEqual((await worker.request('sessions.refresh')).closed, [])
+  state.agents = []
+  state.terms = []
+  assert.deepEqual((await worker.request('sessions.refresh')).closed?.map((c) => c.sessionId), ['sess-2'])
+  await worker.deactivate()
+})
+
+test('다시 열기: 같은 세션을 겹쳐 눌러도 agent.resume 은 한 번만 부른다', async () => {
+  const state = { agents: [sagent('t1', 'sess-1', '가')], terms: [{ id: 't1' }] }
+  const h = closedHost(state, {
+    'agent.resume': async () => {
+      await new Promise((r) => setTimeout(r, 30))
+      return { terminalId: 't7', started: true }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  state.agents = []
+  state.terms = []
+  await worker.request('sessions.refresh')
+  const [a, b] = await Promise.all([worker.request('closed.reopen', { sessionId: 'sess-1' }), worker.request('closed.reopen', { sessionId: 'sess-1' })])
+  assert.deepEqual([a, b], [{ ok: true }, { ok: true }])
+  assert.equal(paramsOf(h, 'agent.resume').length, 1)
   await worker.deactivate()
 })

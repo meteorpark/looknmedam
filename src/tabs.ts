@@ -21,6 +21,11 @@ export type Pane = {
   tabPanes: string[]
   /** 그 탭이 자기 묶음에서 앞에 있는 터미널 탭인가 */
   front: boolean
+  /** 이 창의 워크스페이스에서 보이는 탭이 터미널 탭인 것이 확실한가 (= 채팅·파일·브라우저 탭은 뒤에 있다).
+   *  Orca(1.4.313 의 배치 만들기 기준)는 배치에 터미널 탭만 담고, 채팅·파일·브라우저 탭이 앞이면 그 묶음의 첫 터미널 탭을 앞이라고 알려 준다.
+   *  그래서 탭 묶음이 하나이고 첫 탭이 아닌 터미널 탭이 앞일 때만 참이다. 묶음이 둘 이상이면 다른 묶음의 첫 탭 자리에서 채팅이 앞일 수 있어 거짓.
+   *  한계: 터미널 탭이 없는 묶음(화면을 나눠 채팅만 둔 쪽)은 Orca 가 아예 빼고 알려 줘서 묶음이 하나로 보인다 → 그 채팅이 보여도 참일 수 있다 */
+  sure: boolean
 }
 /** 터미널 id(handle) → 자리 */
 export type Layout = Map<string, Pane>
@@ -57,11 +62,12 @@ export function parseLayout(json: unknown): Layout | null {
       else panesIn(v, depth + 1, acc)
     }
   }
-  /** 탭 묶음(tabs 가 배열인 객체)을 찾는다. 탭 묶음을 나눈 모양은 보지 못해 트리를 일반적으로 훑는다 */
-  const walk = (node: unknown, depth: number) => {
+  type Group = { tabs: { tabId: string; title: string; found: Obj[] }[]; active: string | null }
+  /** 탭 묶음(tabs 가 배열인 객체)을 찾아 groups 에 담는다. 탭 묶음을 나눈 모양은 보지 못해 트리를 일반적으로 훑는다 */
+  const walk = (node: unknown, depth: number, groups: Group[]) => {
     if (!isObj(node) || !step(depth)) return
     if (Array.isArray(node.tabs)) {
-      const tabs: { tabId: string; title: string; found: Obj[] }[] = []
+      const tabs: Group['tabs'] = []
       for (const tab of node.tabs) {
         if (!isObj(tab) || !step(depth + 1)) continue
         const found: Obj[] = []
@@ -70,6 +76,21 @@ export function parseLayout(json: unknown): Layout | null {
       }
       // activeTabId 를 모르거나 읽은 어느 탭과도 맞지 않으면 앞/뒤를 알 수 없다 → 모두 앞으로 둔다 (뒤에 있는 것이 확실한 것만 옅게)
       const active = typeof node.activeTabId === 'string' && tabs.some((x) => x.tabId === node.activeTabId) ? node.activeTabId : null
+      groups.push({ tabs, active })
+      return
+    }
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) for (const x of v) walk(x, depth + 1, groups)
+      else walk(v, depth + 1, groups)
+    }
+  }
+  // 워크스페이스(visualLayout)마다 묶음을 모은 뒤 창을 적는다: sure 는 그 워크스페이스의 묶음 수를 알아야 정할 수 있다
+  for (const l of layouts) {
+    if (!isObj(l)) continue
+    const groups: Group[] = []
+    walk(l.root, 0, groups)
+    for (const { tabs, active } of groups) {
+      const sure = groups.length === 1 && active !== null && !!tabs[0]?.tabId && active !== tabs[0].tabId
       for (const { tabId, title, found } of tabs) {
         const ids = found.map((p) => p.handle as string)
         for (const p of found) {
@@ -80,18 +101,13 @@ export function parseLayout(json: unknown): Layout | null {
             liveTitle: text(p.title),
             leafId: typeof p.leafId === 'string' ? p.leafId : '',
             tabPanes: ids,
-            front: active === null || !tabId || tabId === active
+            front: active === null || !tabId || tabId === active,
+            sure
           })
         }
       }
-      return
-    }
-    for (const v of Object.values(node)) {
-      if (Array.isArray(v)) for (const x of v) walk(x, depth + 1)
-      else walk(v, depth + 1)
     }
   }
-  for (const l of layouts) if (isObj(l)) walk(l.root, 0)
   return over ? null : out
 }
 
@@ -149,13 +165,13 @@ export function sameTitles(a: Pane | undefined, b: Pane | undefined): boolean {
   return sameTab(a, b) && (!a || !b || bare(a.liveTitle) === bare(b.liveTitle))
 }
 
-/** 두 Layout 의 앞/뒤가 같은가 (터미널·탭·앞에 있는 탭이 하나도 안 바뀜) */
+/** 두 Layout 의 앞/뒤가 같은가 (터미널·탭·앞에 있는 탭, 터미널 탭이 앞인 것이 확실한지가 하나도 안 바뀜) */
 export function sameFront(a: Layout | null, b: Layout | null): boolean {
   if (!a || !b) return a === b
   if (a.size !== b.size) return false
   for (const [id, p] of a) {
     const q = b.get(id)
-    if (!q || p.tabId !== q.tabId || p.front !== q.front) return false
+    if (!q || p.tabId !== q.tabId || p.front !== q.front || p.sure !== q.sure) return false
   }
   return true
 }

@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.16.1",
-  "description": "See which agent sessions across all Orca workspaces need your approval, stopped on a failure or just finished, as character chips in the sidebar (Dam, or your own picture) and a status bar summary. Get a desktop notification when an agent starts waiting, and click a chip or press a shortcut to jump to that terminal. English, Korean, Chinese and Japanese.",
+  "version": "0.17.0",
+  "description": "See which agent sessions across all Orca workspaces need your approval, stopped on a failure or just finished, as character chips in the sidebar (Dam, or your own picture) and a status bar summary. Get a desktop notification when an agent starts waiting, and click a chip or press a shortcut to jump to that terminal. Closed a tab by mistake? Reopen its session from the panel for a day. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",
   "repository": "https://github.com/meteorpark/looknmedam",
@@ -11,7 +11,7 @@
   "icon": "assets/icon.png",
   "cover": { "path": "assets/cover.png", "alt": "Looknme Dam: the Dam character in four states — needs approval, done, working and seen" },
   "screenshots": [
-    { "path": "assets/screenshot-light.png", "alt": "Sidebar panel with agent sessions grouped as approval, stopped, done, working, background shell and seen", "caption": "One glance, every agent", "theme": "light" },
+    { "path": "assets/screenshot-light.png", "alt": "Sidebar panel with agent sessions grouped as approval, stopped, done, working, background shell and seen, and a recently closed session to reopen", "caption": "One glance, every agent", "theme": "light" },
     { "path": "assets/where.png", "alt": "Where to find it: the bell icon in Orca's right sidebar opens the panel, and the status bar item jumps to the oldest approval", "caption": "Bell in the sidebar, count in the status bar", "theme": "light" },
     { "path": "assets/screenshot-dark.png", "alt": "The same panel in a dark Orca theme", "caption": "Follows your Orca theme", "theme": "dark" },
     { "path": "assets/screenshot-settings.png", "alt": "Settings screen: your own picture for every state or per state, the character size, the order of the tabs, how long finished sessions stay and the notifications", "caption": "Your picture, your order", "theme": "light" },
@@ -90,6 +90,7 @@
   },
   "capabilities": [
     { "kind": "agent:read" },
+    { "kind": "agent:launch" },
     { "kind": "workspace:read" },
     { "kind": "workspace:write" },
     { "kind": "terminal:read" },
