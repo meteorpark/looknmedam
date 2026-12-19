@@ -6,7 +6,7 @@
 </p>
 <h3 align="center">See which agents are waiting for you, or just finished, across every Orca workspace.</h3>
 
-<p align="center"><img src="assets/screenshot-light.png" alt="Looknme Dam panel: sessions waiting for approval, done and working, across workspaces" width="900" /></p>
+<p align="center"><img src="assets/demo.gif" alt="Animated demo: agents work across workspaces; one asks for approval and moves to the top with its question; another finishes; clicking the approval opens its terminal, and after approval it is back to work" width="900" /></p>
 
 <p align="center">
   <a href="https://orca.dev/plugins/meteorpark.looknmedam?catalog=community"><strong>Open in Orca</strong></a> &nbsp;·&nbsp;
@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.20.0-0891b2?style=flat-square" alt="Version 0.20.0" />
+  <img src="https://img.shields.io/badge/version-0.20.1-0891b2?style=flat-square" alt="Version 0.20.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -162,6 +162,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
 - `src/characters.ts`: Dam drawings generated from `art/dam/` (`node tools/gen-characters.mjs`; do not edit by hand)
 - `tools/screenshots.mjs`: regenerates `assets/screenshot-*.png` from the real panel code (`node tools/screenshots.mjs`, needs bun and Chrome)
+- `tools/demo-gif.mjs`: makes the animated demo `assets/demo.gif`·`demo-ko.gif` from the real panel code with example sessions (`node tools/demo-gif.mjs`, needs bun, Chrome and Python with Pillow)
 
 ## Also by the author
 

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "See which agent sessions in every Orca workspace need your approval, failed or just finished, as character chips in the sidebar. Get a desktop notification when an agent waits, jump to it with a click or a shortcut, and reopen a session you closed. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",

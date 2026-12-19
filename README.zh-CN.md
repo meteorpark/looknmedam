@@ -6,7 +6,7 @@
 </p>
 <h3 align="center">一眼看出所有 Orca 工作区里，哪些智能体在等你，哪些刚刚完成。</h3>
 
-<p align="center"><img src="assets/screenshot-light.png" alt="Looknme Dam 面板：汇集各工作区待批准、已完成、进行中的会话" width="900" /></p>
+<p align="center"><img src="assets/demo.gif" alt="动态演示：多个工作区的代理在工作；其中一个请求批准时连同它的问题一起移到最上方，另一个完成；点击待批准的一行会打开它的终端，批准后它又回到工作中" width="900" /></p>
 
 <p align="center">
   <a href="https://orca.dev/plugins/meteorpark.looknmedam?catalog=community"><strong>在 Orca 中打开</strong></a> &nbsp;·&nbsp;
@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.20.0-0891b2?style=flat-square" alt="Version 0.20.0" />
+  <img src="https://img.shields.io/badge/version-0.20.1-0891b2?style=flat-square" alt="Version 0.20.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="无网络请求" />
 </p>
 
@@ -162,6 +162,7 @@ orca plugin dev watch . --json   # 加载到 Orca，保存时自动重新加载
 - `src/i18n.ts`：界面文字（英语、韩语、中文、日语）
 - `src/characters.ts`：由 `art/dam/` 生成的 Dam 图（`node tools/gen-characters.mjs`，请勿手动修改）
 - `tools/screenshots.mjs`：用真实面板代码重新生成 `assets/screenshot-*.png`（`node tools/screenshots.mjs`，需要 bun 和 Chrome）
+- `tools/demo-gif.mjs`：用真实面板代码和示例会话生成动态演示 `assets/demo.gif`·`demo-ko.gif`（`node tools/demo-gif.mjs`，需要 bun、Chrome 和带 Pillow 的 Python）
 
 ## 同一作者的其他插件
 

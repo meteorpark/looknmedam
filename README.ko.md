@@ -6,7 +6,7 @@
 </p>
 <h3 align="center">모든 Orca 워크스페이스에서 나를 기다리거나 방금 끝난 에이전트를 한눈에 봅니다.</h3>
 
-<p align="center"><img src="assets/screenshot-ko.png" alt="워크스페이스마다 승인 대기·완료·작업 중 세션을 모아 보여 주는 룩앤미담 패널" width="900" /></p>
+<p align="center"><img src="assets/demo-ko.gif" alt="움직이는 시연: 여러 워크스페이스에서 에이전트가 일하다가, 하나가 승인을 물으면 무엇을 묻는지와 함께 맨 위로 올라오고, 다른 하나는 완료됩니다. 승인 줄을 누르면 그 터미널이 열리고, 승인하면 다시 작업 중이 됩니다" width="900" /></p>
 
 <p align="center">
   <a href="https://orca.dev/plugins/meteorpark.looknmedam?catalog=community"><strong>Orca에서 열기</strong></a> &nbsp;·&nbsp;
@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.20.0-0891b2?style=flat-square" alt="Version 0.20.0" />
+  <img src="https://img.shields.io/badge/version-0.20.1-0891b2?style=flat-square" alt="Version 0.20.1" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="네트워크 요청 없음" />
 </p>
 
@@ -162,6 +162,7 @@ orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다
 - `src/i18n.ts`: 화면 글자 (영어·한국어·중국어·일본어)
 - `src/characters.ts`: `art/dam/`에서 만든 담이 그림 (`node tools/gen-characters.mjs`로 다시 만듦, 직접 고치지 않음)
 - `tools/screenshots.mjs`: 실제 패널 코드로 `assets/screenshot-*.png`를 다시 찍음 (`node tools/screenshots.mjs`, bun·Chrome 필요)
+- `tools/demo-gif.mjs`: 실제 패널 코드에 예시 세션을 넣어 움직이는 시연 `assets/demo.gif`·`demo-ko.gif`를 만듦 (`node tools/demo-gif.mjs`, bun·Chrome·Python Pillow 필요)
 
 ## 같은 제작자의 다른 플러그인
 

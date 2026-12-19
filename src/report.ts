@@ -3,7 +3,7 @@
 import type { Lang } from './i18n'
 
 /** orca-plugin.json 의 version 과 같아야 한다 (report.test.ts 가 확인) */
-export const PLUGIN_VERSION = '0.20.0'
+export const PLUGIN_VERSION = '0.20.1'
 /** 저장소 (orca-plugin.json 의 repository 와 같아야 한다). 패널 아래 ☆ 버튼이 연다 → 거기서 ★ Star */
 export const REPO_URL = 'https://github.com/meteorpark/looknmedam'
 export const ISSUE_NEW_URL = `${REPO_URL}/issues/new`
