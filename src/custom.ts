@@ -258,12 +258,15 @@ export function orderSectionHtml(order: readonly Kind[], lang: Lang): string {
   )
 }
 
-/** 패널 설정 화면의 '보관'·'알림' 값. Orca 설정 화면(contributes.settings)과 같은 값을 orca.settings 로 읽고 쓴다 */
+/** 패널 설정 화면의 '보관'·'알림' 값. 워커가 플러그인 저장소(PREFS_KEY)에 갖고, 패널은 prefs.get·prefs.set 요청으로 읽고 바꾼다.
+ *  0.19.x 까지는 Orca 설정(contributes.settings)에 있었다 → 워커가 시작할 때 저장소에 없으면 한 번 옮긴다 */
 export type Prefs = { keepDays: number; notifyWaiting: boolean; notifyDone: boolean }
 export const PREF_KEYS = ['keepDays', 'notifyWaiting', 'notifyDone'] as const
+export type PrefKey = (typeof PREF_KEYS)[number]
+export const PREFS_KEY = 'prefs'
 export const DEFAULT_KEEP_DAYS = 7
 
-/** orca.settings.get() 값 검사. src/worker.ts 의 loadKeep·notify 와 같은 규칙:
+/** 저장값(예전 Orca 설정 값 포함) 검사:
  *  보관은 유한한 숫자일 때 0 이상 정수(아니면 7일), 승인 알림은 false 일 때만 끔, 완료 알림은 true 일 때만 켬 */
 export function parsePrefs(v: unknown): Prefs {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
@@ -303,7 +306,7 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
 }
 
 /** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기 + 순서 + 보관 + 알림.
- *  prefs 가 null 이면(옛 Orca 라 설정을 못 읽음) 보관·알림은 그리지 않는다 */
+ *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 보관·알림은 그리지 않는다 */
 export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang): string {
   const m = t(lang)
   return (

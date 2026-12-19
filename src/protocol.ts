@@ -1,5 +1,6 @@
 // 패널 <-> 워커 약속. src/panel.ts 와 src/worker.ts 가 함께 읽는다.
 import type { Closed } from './closed'
+import type { PrefKey, Prefs } from './custom'
 import type { Diagnostics } from './report'
 import type { Counts, Row } from './sessions'
 
@@ -33,6 +34,10 @@ declare module 'orca' {
     'sessions.refresh': { output: Snapshot }
     /** 업데이트 소식 줄을 닫는다 (다음 버전까지 다시 뜨지 않는다) */
     'update.dismiss': { output: { ok: true } }
+    /** 보관·알림 설정 (패널 ⚙ 화면). 워커가 플러그인 저장소에 갖는다 */
+    'prefs.get': { output: Prefs }
+    /** 설정 하나를 바꾸고 저장한다. 모르는 키·틀린 타입은 거절한다. 바뀐 전체 값을 돌려준다 */
+    'prefs.set': { input: { key: PrefKey; value: number | boolean }; output: Prefs }
     /** 의견·문제 보내기에 붙일 진단 정보 (개수·버전만) */
     'report.diagnostics': { output: Diagnostics }
   }

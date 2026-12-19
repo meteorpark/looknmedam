@@ -9,6 +9,7 @@ import type { HostParams } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { runOrca } from './cli'
 import { addClosed, liveClosed, parseClosed, RESUMABLE, type Closed } from './closed'
+import { parsePrefs, PREF_KEYS, PREFS_KEY, type PrefKey, type Prefs } from './custom'
 import { langOf, t, type Lang } from './i18n'
 import type { Snapshot } from './protocol'
 import { PLUGIN_VERSION } from './report'
@@ -51,7 +52,6 @@ const PANES = 'panes'
 /** 최근에 닫은 세션 (패널 맨 아래 칸, src/closed.ts). 워커가 다시 시작해도 남게 저장한다 */
 const CLOSED = 'closed'
 const DAY_MS = 86_400_000
-const DEFAULT_KEEP_DAYS = 7
 /** 터미널이 닫혀 에이전트가 사라진 것을 거두는 주기. 상태 변화 자체는 이벤트로 바로 온다 */
 const RESYNC_MS = 20_000
 /** 워크스페이스 변경 이벤트가 몰릴 때 다시 읽기를 미루는 시간 */
@@ -166,8 +166,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   let panelLocaleSet = false
   let panelAliveAt = 0
   let panelLatest = { id: '', mountedAt: 0 }
+  /** 보관·알림 설정 (패널 ⚙ 화면). 플러그인 저장소 PREFS_KEY 에 두고, 이 워커만 쓴다 */
+  let prefs: Prefs = parsePrefs(undefined)
   /** 완료·확인함 보관 기간 (설정 keepDays, 0 이면 계속 보관) */
-  let keepMs = DEFAULT_KEEP_DAYS * DAY_MS
+  let keepMs = prefs.keepDays * DAY_MS
   let hidden = new Map<string, number>()
   let stops = new Map<string, number>()
   /** 지난 실행에서 저장해 둔 멈춤 표시 가운데, 지금 상태에도 맞는지 아직 목록과 맞춰 보지 않은 줄 (settleMarks) */
@@ -339,17 +341,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     return true
   }
 
-  /** 보관 기간 설정 (일, 정수). 0 이하 = 계속 보관, 숫자가 아니면 기본 7일 */
-  const loadKeep = async () => {
-    const v = await orca.settings.get('keepDays').catch(() => undefined)
-    const days = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : DEFAULT_KEEP_DAYS
-    keepMs = days * DAY_MS
+  /** 보관·알림 값을 바꾼다. 보관 기간(일, 정수)은 0 이하면 계속 보관 */
+  const usePrefs = (p: Prefs) => {
+    prefs = p
+    keepMs = p.keepDays * DAY_MS
   }
 
   const notify = async (kind: 'waiting' | 'stopped' | 'done', row: Row) => {
-    const settings = await orca.settings.get().catch(() => ({}) as Record<string, unknown>)
     // 멈춤은 사람이 봐야 하는 일이라 승인 알림 설정을 따른다 (완료 알림은 기본으로 꺼져 있다)
-    const on = kind === 'done' ? settings.notifyDone === true : settings.notifyWaiting !== false
+    const on = kind === 'done' ? prefs.notifyDone : prefs.notifyWaiting
     if (!on || stopped) return
     const m = t(lang)
     const head = kind === 'waiting' ? m.notifyWaiting : kind === 'stopped' ? m.notifyStopped : m.notifyDone
@@ -1165,7 +1165,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       savedLocale = v
       if (!panelLocaleSet) lang = langOf(v) // 패널이 먼저 알려 줬으면 그 값이 최신이다
     }),
-    loadKeep()
+    // 보관·알림: 저장소에 없으면 0.19.x 까지 Orca 설정(contributes.settings)에 있던 값을 한 번 옮겨 적는다.
+    // 어느 쪽이든 못 읽으면 기본값으로 두고 적지 않는다 (다음 시작 때 다시 옮긴다)
+    orca.storage.get(PREFS_KEY).then(async (saved) => {
+      if (saved !== undefined && saved !== null) return usePrefs(parsePrefs(saved))
+      const old = parsePrefs(await orca.settings.get())
+      usePrefs(old)
+      await orca.storage.set(PREFS_KEY, old).catch(() => {})
+    })
   ])
     // allSettled: 하나를 못 읽어도 나머지를 다 읽은 뒤에 넘어간다 (하나가 실패하자마자 넘어가면, 늦게 읽힌 표시가 적용되지 못하고 지워진다)
     .then(() => {
@@ -1185,8 +1192,6 @@ export default function activate(orca: OrcaWorkerApi): void {
         }
       }
     })
-  // 보관 기간을 설정 화면에서 바꾸면 바로 반영
-  orca.settings.onDidChange(() => void loadKeep().then(() => publish()))
 
   let running: Promise<void> | null = null
   let again = false
@@ -1441,6 +1446,35 @@ export default function activate(orca: OrcaWorkerApi): void {
     publish(0)
     return { ok: true }
   }
+  /** prefs.set 의 차례. 읽기(prefs.get)도 이것을 기다려, 저장 중에 연 패널이 옛 값을 받지 않게 한다 */
+  let prefsQueue: Promise<unknown> = Promise.resolve()
+  /** 보관·알림 설정. 시작할 때 읽고 옮기는 것(boot)과 진행 중인 저장만 기다린다 (목록 읽기는 기다리지 않는다) */
+  orca.panels.handle('prefs.get', async () => {
+    await boot
+    await prefsQueue
+    return prefs
+  })
+  /** 설정 하나를 바꾼다. 차례로 처리해, 앞의 저장이 끝나기 전에 온 요청이 앞의 값을 되돌리지 않게 한다.
+   *  저장에 실패하면 값을 바꾸지 않고 실패를 돌려준다 (패널이 저장된 값으로 되돌린다) */
+  orca.panels.handle('prefs.set', ({ key, value }) => {
+    const run = prefsQueue.then(async () => {
+      await boot
+      const k = key as PrefKey
+      const ok = !PREF_KEYS.includes(k)
+        ? false
+        : k === 'keepDays'
+          ? typeof value === 'number' && Number.isFinite(value)
+          : typeof value === 'boolean'
+      if (!ok) throw new Error(`invalid setting: ${String(key)}`)
+      const next = parsePrefs({ ...prefs, [k]: value })
+      await orca.storage.set(PREFS_KEY, next)
+      usePrefs(next)
+      if (ready) publish(0) // 첫 sync 전에는 목록이 비어 있다. 그 sync 가 끝나면 새 보관 기간으로 내보낸다
+      return next
+    })
+    prefsQueue = run.catch(() => {})
+    return run
+  })
   /** 업데이트 소식 줄을 닫는다: 본 버전을 지금 버전으로 적고 열린 패널 모두에서 뺀다 */
   orca.panels.handle('update.dismiss', async () => {
     await boot
@@ -1483,7 +1517,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: true as const }
   })
   orca.panels.handle('report.diagnostics', async () => {
-    const settings = await orca.settings.get().catch(() => ({}) as Record<string, unknown>)
     const all = [...rows.values()]
     return {
       api: `${orca.api.major}.${orca.api.minor}`,
@@ -1497,11 +1530,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       untitled: all.filter((r) => !r.title.trim()).length,
       lastSyncSec: lastSyncAt === null ? null : Math.round((Date.now() - lastSyncAt) / 1000),
       failed: syncStats.failed,
-      settings: {
-        keepDays: Math.round(keepMs / DAY_MS),
-        notifyWaiting: settings.notifyWaiting !== false,
-        notifyDone: settings.notifyDone === true
-      },
+      settings: { ...prefs },
       errors: [...recentErrors],
       tabs: cliState ?? 'none'
     }

@@ -345,13 +345,12 @@ test('보관·알림 부분: 화면 낭독기가 −/+ 에서 지금 값을, 스
   for (const id of ['keepVal', 'keepUnit', 'keepL', 'notifyWaitingL', 'notifyWaitingH', 'notifyDoneL', 'notifyDoneH']) assert.equal(html.split(`id="${id}"`).length - 1, 1, id)
 })
 
-test('패널의 보관·알림은 Orca 설정에 선언한 키·기본값과 같다 (orca-plugin.json 의 contributes.settings)', () => {
+test('Orca 설정 → Plugins 에는 설정 칸이 없다: contributes.settings 를 두지 않고, settings:own 은 예전 값을 옮기는 데만 남긴다', () => {
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
-  const declared: { key: string; default: unknown; type: string }[] = manifest.contributes.settings
-  assert.deepEqual(declared.map((s) => s.key), [...PREF_KEYS])
-  assert.deepEqual(parsePrefs({}), Object.fromEntries(declared.map((s) => [s.key, s.default])))
-  // 패널은 보관 기간을 정수로 저장한다 (선언과 타입이 다르면 Orca 가 거절한다)
-  assert.equal(declared.find((s) => s.key === 'keepDays')?.type, 'integer')
+  assert.equal(manifest.contributes.settings, undefined)
+  assert.ok(manifest.capabilities.some((c: { kind: string }) => c.kind === 'settings:own'))
+  // 기본값은 0.19.x 까지 선언해 두었던 값과 같다 (옮길 값이 없을 때)
+  assert.deepEqual(parsePrefs({}), { keepDays: 7, notifyWaiting: true, notifyDone: false })
 })
 
 test('설정 화면: ← 가 제목 앞에 오고, 내 캐릭터 → 크기 → 순서 → 보관 → 알림 순서. 설정을 못 읽으면 보관·알림을 그리지 않는다', () => {

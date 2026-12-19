@@ -26,6 +26,8 @@ const WS = {
 
 /** 문구를 확인하는 테스트는 한국어로 고정 (패널이 알려 준 언어가 저장돼 있는 상태) */
 const KO = { locale: 'ko-KR' }
+/** 이미 0.20.0 이상으로 한 번 시작해 보관·알림을 저장소로 옮겨 둔 상태 (다시 시작해도 옮기기 저장이 없다) */
+const PREFS0 = { keepDays: 7, notifyWaiting: true, notifyDone: false }
 
 /** 테스트 시작 시각. 완료는 7일이 지나면 목록에서 빠지므로 시각은 지금 기준으로 잡는다 */
 const T0 = Date.now()
@@ -42,7 +44,7 @@ function host(agents: ReturnType<typeof agent>[], extra: Record<string, unknown>
       ...extra
     },
     settings: { notifyWaiting: true, notifyDone: false },
-    storage: KO
+    storage: { ...KO, prefs: PREFS0 }
   })
 }
 
@@ -1035,7 +1037,7 @@ const restarted = async (now: ReturnType<typeof agent> | ReturnType<typeof agent
       'workspace.list': WS,
       'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [now].flat() : [] })
     },
-    storage: { ...KO, ...storage }
+    storage: { ...KO, prefs: PREFS0, ...storage }
   })
   const worker = await mountWorker(main, { host: h })
   const snap = await worker.request('sessions.get')
@@ -3162,5 +3164,145 @@ test('업데이트 소식: 저장소를 못 읽으면 띄우지 않고 본 버�
   assert.equal(snap.update, undefined)
   assert.deepEqual(snap.rows, [])
   assert.equal(h.data().storage.seenVersion, undefined)
+  await worker.deactivate()
+})
+
+// ── 보관·알림 설정: 플러그인 저장소(prefs)에 두고, 예전 Orca 설정 값은 한 번 옮긴다 ──────────────────
+type Settings = NonNullable<Parameters<typeof mockHost>[0]>['settings']
+const prefsHost = (storage: Store, settings: Settings = {}, results: Record<string, unknown> = {}) =>
+  mockHost({ results: { 'workspace.list': WS, 'agents.list': { agents: [] }, ...results }, settings, storage })
+
+test('설정 옮기기: 저장소에 없으면 Orca 설정 값을 한 번 옮겨 적는다', async () => {
+  const h = prefsHost({ ...KO }, { keepDays: 3, notifyWaiting: false, notifyDone: true })
+  const worker = await mountWorker(main, { host: h })
+  const want = { keepDays: 3, notifyWaiting: false, notifyDone: true }
+  assert.deepEqual(await worker.request('prefs.get'), want) // 막 시작했을 때 물어도 옮긴 값
+  assert.deepEqual(h.data().storage.prefs, want)
+  await worker.deactivate()
+})
+
+test('설정 옮기기: 저장소에 값이 있으면 Orca 설정은 보지 않는다', async () => {
+  const saved = { keepDays: 2, notifyWaiting: true, notifyDone: false }
+  const h = prefsHost({ ...KO, prefs: saved }, { keepDays: 9, notifyDone: true })
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual(await worker.request('prefs.get'), saved)
+  assert.deepEqual(h.data().storage.prefs, saved)
+  assert.equal(paramsOf(h, 'storage.set').filter((p) => p.key === 'prefs').length, 0) // 이미 옮겼으면 다시 쓰지 않는다
+  await worker.deactivate()
+})
+
+test('설정 옮기기: Orca 설정을 못 읽으면 기본값으로 두고 적지 않는다', async () => {
+  const h = prefsHost({ ...KO }, {}, { 'settings.get': () => { throw hostError('internal', 'disk') } })
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual(await worker.request('prefs.get'), { keepDays: 7, notifyWaiting: true, notifyDone: false })
+  assert.equal(h.data().storage.prefs, undefined)
+  await worker.deactivate()
+})
+
+test('prefs.set: 보관 기간을 바꾸면 저장하고 목록에 바로 반영한다', async () => {
+  const DAY = 86_400_000
+  const h = prefsHost({ ...KO }, {}, {
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'done', '닷새 전', T0 - 5 * DAY)] : [] })
+  })
+  const worker = await mountWorker(main, { host: h })
+  assert.equal((await worker.request('sessions.get')).rows.length, 1) // 기본 7일
+  const next = await worker.request('prefs.set', { key: 'keepDays', value: 3 })
+  assert.equal(next.keepDays, 3)
+  assert.equal((h.data().storage.prefs as { keepDays: number }).keepDays, 3)
+  assert.equal((await worker.request('sessions.get')).rows.length, 0)
+  await worker.deactivate()
+})
+
+test('prefs.set: 승인 알림을 끄면 그다음 멈춤부터 알리지 않는다', async () => {
+  const h = prefsHost({ ...KO }, {}, {
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', '긴 작업')] : [] })
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.request('prefs.set', { key: 'notifyWaiting', value: false })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 60_000, mainAgent: ended('interruption', T0 + 60_000) })
+  await wait()
+  assert.equal((await worker.request('sessions.get')).counts.stopped, 1)
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  await worker.deactivate()
+})
+
+test('prefs.set: 모르는 키·틀린 타입은 거절하고 저장값을 바꾸지 않는다', async () => {
+  const saved = { keepDays: 2, notifyWaiting: true, notifyDone: false }
+  const h = prefsHost({ ...KO, prefs: saved })
+  const worker = await mountWorker(main, { host: h })
+  for (const bad of [{ key: 'x', value: true }, { key: 'keepDays', value: '9' }, { key: 'keepDays', value: Number.NaN }, { key: 'notifyDone', value: 1 }]) {
+    await assert.rejects(worker.request('prefs.set', bad as never), /invalid setting/)
+  }
+  assert.deepEqual(h.data().storage.prefs, saved)
+  assert.deepEqual(await worker.request('prefs.get'), saved)
+  await worker.deactivate()
+})
+
+test('prefs.set: 거의 동시에 두 값을 바꿔도 둘 다 남는다 (앞의 저장이 끝나기 전에 온 요청이 앞의 값을 되돌리지 않는다)', async () => {
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const stored: NonNullable<Store> = { ...KO, prefs: { ...PREFS0 } }
+  const h = prefsHost(stored, {}, {
+    'storage.set': async (p: { key: string; value: unknown }) => {
+      if (p.key === 'prefs') await gate // 첫 저장이 늦게 끝난다
+      stored[p.key] = p.value as never
+      return { ok: true }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('prefs.get')
+  const a = worker.request('prefs.set', { key: 'notifyDone', value: true })
+  const b = worker.request('prefs.set', { key: 'keepDays', value: 4 })
+  open()
+  await Promise.all([a, b])
+  const want = { keepDays: 4, notifyWaiting: true, notifyDone: true }
+  assert.deepEqual(stored.prefs, want)
+  assert.deepEqual(await worker.request('prefs.get'), want)
+  await worker.deactivate()
+})
+
+test('prefs.get: 저장 중에 온 읽기는 저장이 끝난 값을 받는다 (다른 패널이 옛 값을 붙잡지 않게)', async () => {
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const stored: NonNullable<Store> = { ...KO, prefs: { ...PREFS0 } }
+  const h = prefsHost(stored, {}, {
+    'storage.set': async (p: { key: string; value: unknown }) => {
+      if (p.key === 'prefs') await gate
+      stored[p.key] = p.value as never
+      return { ok: true }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('prefs.get')
+  const saving = worker.request('prefs.set', { key: 'notifyDone', value: true })
+  await new Promise((r) => setTimeout(r, 20)) // 저장이 시작됐다
+  const read = worker.request('prefs.get')
+  open()
+  await saving
+  assert.equal((await read).notifyDone, true)
+  await worker.deactivate()
+})
+
+test('prefs.set: 첫 목록 읽기 전에 바꿔도 빈 목록·빈 상태 표시줄을 내보내지 않는다', async () => {
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const h = prefsHost({ ...KO, prefs: { ...PREFS0 } }, {}, {
+    'agents.list': async (p: { workspaceId?: string }) => {
+      await gate
+      return { agents: p?.workspaceId === 'w1' ? [agent('t1', 'done', '끝난 일', T0 - 60_000)] : [] }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  // 테스트 호스트는 막혀 있는 호출(agents.list)이 끝날 때까지 요청의 답을 늦게 준다 → 답을 기다리지 않고 저장만 확인한다
+  const setting = worker.request('prefs.set', { key: 'keepDays', value: 3 })
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal((h.data().storage.prefs as { keepDays: number }).keepDays, 3) // 저장은 이미 했다
+  assert.equal(worker.posts.filter((p) => p.event === 'sessions.changed').length, 0)
+  assert.equal(paramsOf(h, 'statusBar.update').length, 0)
+  open()
+  await setting
+  const snap = await worker.request('sessions.get')
+  assert.equal(snap.rows.length, 1) // 목록을 읽은 뒤에는 새 보관 기간(3일)으로 보인다
   await worker.deactivate()
 })

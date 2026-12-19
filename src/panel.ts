@@ -5,7 +5,7 @@ import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { changedAt, closedHtml, esc, firstFit, listItems, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, coverCrop, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
+import { artOf, coverCrop, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -233,7 +233,7 @@ let art: Art = DAM
 let setOpen = false
 /** 설정 화면을 열 때의 목록 스크롤 위치 (닫으면 되돌린다) */
 let setScroll = 0
-/** 보관·알림 (Orca 설정과 같은 값). 옛 Orca 라 설정을 못 읽으면 null 이고, 설정 화면에서 그 두 부분만 빠진다 */
+/** 보관·알림 (워커가 플러그인 저장소에 둔 값). 워커에서 한 번도 못 읽으면 null 이고, 설정 화면에서 그 두 부분만 빠진다 */
 let prefs: Prefs | null = null
 /** 분류 순서 (사용자가 ⚙ 에서 바꿈) */
 let order: Kind[] = [...DEFAULT_ORDER]
@@ -519,13 +519,7 @@ function closeChar(focusButton: boolean): void {
   if (focusButton) $('setBtn').focus({ preventScroll: true })
 }
 
-// ── 보관·알림 (Orca 설정 → 플러그인 → Looknme Dam 과 같은 값) ──────────────────
-/** 패널의 orca.settings 는 host API(Application Programming Interface) 1.2 부터 있다 (orca-host 타입 정의: "panels and editors: 1.2"). 타입에는 늘 있지만
- *  옛 Orca 에서는 없을 수 있어 여기 한 곳에서 좁힌다 */
-function settingsApi(): Partial<typeof orca.settings> | undefined {
-  return (orca as { settings?: Partial<typeof orca.settings> }).settings
-}
-
+// ── 보관·알림 (워커가 플러그인 저장소에 갖는다: prefs.get·prefs.set) ──────────────────
 /** 저장 중인 값 수. 그 사이 읽은 값은 옛 값일 수 있어 버리고, 마지막 저장이 끝나면 다시 읽는다 */
 let prefSaving = 0
 /** 읽기·저장을 시작할 때마다 오른다. 읽기가 끝났을 때 번호가 달라져 있으면 그 사이 더 새로운 읽기·저장이 시작된 것이라 버린다
@@ -538,9 +532,7 @@ async function loadPrefs(): Promise<void> {
   let got: unknown
   let ok = true
   try {
-    const api = settingsApi()
-    if (!api?.get) throw new Error('settings unavailable')
-    got = await api.get()
+    got = await orca.plugin.request('prefs.get')
   } catch {
     ok = false
   }
@@ -559,11 +551,8 @@ async function savePref(key: (typeof PREF_KEYS)[number], value: number | boolean
   prefGen++ // 지금 읽는 중인 값은 이 저장보다 옛 값이다
   prefSaving++
   try {
-    const api = settingsApi()
-    if (!api?.set) throw new Error('settings unavailable')
-    await api.set(key, value) // keepDays 는 정수로 보낸다 (선언된 설정은 타입이 다르면 action_failed)
-    // 저장된 값은 이제 이것이다. 뒤이은 읽기가 실패해도 화면이 저장 전 값으로 돌아가지 않게 한다
-    if (prefsRead) prefsRead = { ...prefsRead, [key]: value }
+    // 워커가 저장한 전체 값을 돌려준다. 뒤이은 읽기가 실패해도 화면이 저장 전 값으로 돌아가지 않게 이것을 저장된 값으로 둔다
+    prefsRead = parsePrefs(await orca.plugin.request('prefs.set', { key, value }))
   } catch (e) {
     console.warn('looknmedam: could not save setting', key, e)
   } finally {
@@ -939,12 +928,10 @@ void loadCustom()
 void loadOrder()
 void loadSize()
 void loadView()
-// 보관·알림: Orca 설정 화면에서 바꾼 값도 열린 패널이 따라간다
+// 보관·알림: 다른 패널에서 바꾼 값도 따라간다 (워커가 저장소에 쓰면 아래 구독으로 다시 읽는다)
 void loadPrefs()
-try {
-  settingsApi()?.onDidChange?.(() => void loadPrefs())
-} catch {} // 여기서 막히면 아래의 저장소 따라가기·30초 다시 그리기까지 안 돈다
 orca.storage.onDidChange(({ key }) => {
+  if (key === PREFS_KEY) void loadPrefs()
   if (isCharacterKey(key)) void loadCustom()
   if (key === ORDER_KEY) void loadOrder()
   if (key === SIZE_KEY) void loadSize()

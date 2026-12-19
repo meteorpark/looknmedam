@@ -91,14 +91,14 @@ type Messages = {
   strength: { soft: string; normal: string; strong: string }
   viewDemo: string
   size: { normal: string; large: string; xlarge: string }
-  /** 설정 화면 '보관' 부분 (Orca 설정의 keepDays 와 같은 값) */
+  /** 설정 화면 '보관' 부분 (워커가 저장하는 prefs.keepDays) */
   keepTitle: string
   keepLabel: string
   keepHint: string
   keepUnit: (n: number) => string
   keepLess: string
   keepMore: string
-  /** 설정 화면 '알림' 부분 (Orca 설정의 notifyWaiting·notifyDone 과 같은 값) */
+  /** 설정 화면 '알림' 부분 (워커가 저장하는 prefs.notifyWaiting·notifyDone) */
   notifyTitle: string
   notifyWaitingLabel: string
   notifyWaitingHint: string

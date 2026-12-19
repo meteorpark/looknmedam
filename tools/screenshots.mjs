@@ -45,14 +45,12 @@ const q = new URLSearchParams(location.search)
 document.documentElement.className = q.get('theme')
 if (q.get('zoom')) document.documentElement.style.zoom = q.get('zoom')
 const store = {}; const listeners = []
-const prefs = { keepDays: 7, notifyWaiting: true, notifyDone: false }; const prefListeners = []
+const prefs = { keepDays: 7, notifyWaiting: true, notifyDone: false }
 const snap = JSON.parse(decodeURIComponent(q.get('snap')))
 window.orca = { locale: q.get('lang'),
-  plugin: { request: async (n) => (n === 'sessions.get' || n === 'sessions.refresh') ? snap : { ok: true, opened: true }, on() {} },
+  plugin: { request: async (n) => (n === 'sessions.get' || n === 'sessions.refresh') ? snap : n === 'prefs.get' ? { ...prefs } : { ok: true, opened: true }, on() {} },
   storage: { get: async (k) => (k in store ? store[k] : null), set: async (k, v) => { store[k] = v; listeners.forEach((l) => l({ key: k })) },
-    delete: async (k) => { delete store[k]; listeners.forEach((l) => l({ key: k })) }, keys: async () => Object.keys(store), onDidChange(l) { listeners.push(l); return { dispose() {} } } },
-  settings: { get: async (k) => (k === undefined ? { ...prefs } : prefs[k]), set: async (k, v) => { prefs[k] = v; prefListeners.forEach((l) => l({ key: k })) },
-    onDidChange(l) { prefListeners.push(l); return { dispose() {} } } } }
+    delete: async (k) => { delete store[k]; listeners.forEach((l) => l({ key: k })) }, keys: async () => Object.keys(store), onDidChange(l) { listeners.push(l); return { dispose() {} } } } }
 </script><script type="module" src="panel.js"></script></body></html>`
 writeFileSync(join(work, 'panel.html'), panelPage)
 

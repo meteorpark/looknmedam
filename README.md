@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.19.1-0891b2?style=flat-square" alt="Version 0.19.1" />
+  <img src="https://img.shields.io/badge/version-0.20.0-0891b2?style=flat-square" alt="Version 0.20.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -81,7 +81,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **Star on GitHub**: the ☆ button next to the speech bubble opens this repository in your browser. If Looknme Dam is useful to you, a ★ Star there helps others find it.
 - **What's new after an update**: when Looknme Dam moves to a new version, a line at the top of the panel says so. *What's new* opens that version's release notes and closes the line; × just closes it. Either way it stays hidden until the next update. Nothing is checked online: the panel only compares its own version with the one whose notice you last closed.
 - Covers every workspace, not just the one you are looking at.
-- **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
+- **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Command names in Orca's command palette are in English.
 
 ## Session lifecycle
 
@@ -99,21 +99,21 @@ Done / Stopped / Seen ──(new instructions)──▶ Working
 
 ## Settings
 
-Orca Settings → Plugins → Looknme Dam
-
-The three values below (how long to keep sessions, the approval alert and the done alert) can also be changed on the panel's ⚙ settings screen. Either place changes the same value.
+Press **⚙** at the bottom of the panel. Next to your character, its size, the order and the color of the workspace you are viewing, the settings screen has these three:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `Keep finished sessions (days)` | 7 | How long done, stopped and seen sessions stay. 0 or less keeps them until the terminal closes |
-| `Notify when approval is needed` | on | Notification when an agent waits for approval or stops on a failure |
-| `Notify when done` | off | Notification when an agent finishes (can be frequent) |
+| Retention → *Keep finished sessions* | 7 days | How long done, stopped and seen sessions stay. 0 keeps them until the terminal closes |
+| Notifications → *When approval is needed* | on | Notification when an agent waits for approval or stops on a failure |
+| Notifications → *When an agent is done* | off | Notification when an agent finishes (can be frequent) |
+
+Since 0.20.0 they are no longer in Orca Settings → Plugins → Looknme Dam. Values you changed there in an earlier version are carried over when you update.
 
 ## Everything stays local
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing, your order and the last version whose update notice you closed.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing, your order, how long to keep finished sessions and your notification choices, and the last version whose update notice you closed.
 - The feedback and ☆ buttons and *What's new* only open a GitHub page in your browser (a prefilled issue, this repository, or the release notes). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
@@ -133,8 +133,8 @@ The three values below (how long to keep sessions, the approval alert and the do
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval, stopped and done notifications |
-| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing and your order (plugin-private storage) |
-| `settings:own` | Keep-days and notification settings |
+| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, your order, how long to keep finished sessions and your notification choices (plugin-private storage) |
+| `settings:own` | Read, once, the keep-days and notification settings an earlier version saved in Orca's settings, to carry them over |
 
 It does not ask to type into terminals or read your files, and it starts an agent only when you press ↻ Reopen.
 
