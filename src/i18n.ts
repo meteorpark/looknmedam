@@ -40,6 +40,8 @@ type Messages = {
   refresh: string
   /** 말풍선 버튼: GitHub 에 의견·문제 보내기 */
   feedback: string
+  /** 패널 아래 ☆ 버튼 이름 (저장소 페이지를 연다) */
+  star: string
   loading: string
   loadError: (msg: string) => string
   statusWaiting: (title: string, more: number) => string
@@ -133,6 +135,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeenTip: (n) => (n === 1 ? 'Move the done session to Seen' : `Move all ${n} done sessions to Seen`),
     refresh: '↻ Refresh',
     feedback: 'Send feedback or report a problem (GitHub)',
+    star: 'Star on GitHub',
     loading: 'Loading…',
     loadError: (m) => `Could not read sessions: ${m}`,
     statusWaiting: (t, more) => `Approval: ${t}${more ? ` +${more}` : ''}`,
@@ -214,6 +217,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeenTip: (n) => `완료 ${n}개를 모두 확인함으로 옮겨요`,
     refresh: '↻ 새로 고침',
     feedback: '의견·문제 보내기 (GitHub)',
+    star: 'GitHub에서 별 주기',
     loading: '불러오는 중…',
     loadError: (m) => `세션을 읽지 못했어요: ${m}`,
     statusWaiting: (t, more) => `승인 대기: ${t}${more ? ` 외 ${more}` : ''}`,
@@ -295,6 +299,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeenTip: (n) => `将 ${n} 个已完成会话全部移到“已查看”`,
     refresh: '↻ 刷新',
     feedback: '发送意见或反馈问题 (GitHub)',
+    star: '在 GitHub 上点星',
     loading: '加载中…',
     loadError: (m) => `无法读取会话：${m}`,
     statusWaiting: (t, more) => `待批准：${t}${more ? ` 等 ${more + 1} 个` : ''}`,
@@ -376,6 +381,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     markAllSeenTip: (n) => `完了 ${n}件をすべて「確認済み」へ移します`,
     refresh: '↻ 更新',
     feedback: '意見・問題を送る (GitHub)',
+    star: 'GitHub でスターを付ける',
     loading: '読み込み中…',
     loadError: (m) => `セッションを読み込めません: ${m}`,
     statusWaiting: (t, more) => `承認待ち: ${t}${more ? ` ほか${more}件` : ''}`,

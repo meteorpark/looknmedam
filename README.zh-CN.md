@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.17.0-0891b2?style=flat-square" alt="Version 0.17.0" />
+  <img src="https://img.shields.io/badge/version-0.18.0-0891b2?style=flat-square" alt="Version 0.18.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="无网络请求" />
 </p>
 
@@ -78,6 +78,7 @@ Orca 会在标签页、工作树卡片和 Agents 动态中显示智能体状态�
 - **顺序**：在同一个 **⚙ 设置**里，用 ↑ ↓ 调整待批准、已停止、已完成、进行中、已查看的顺序。顶部标签和“全部”列表中的卡片会按这个顺序排列；点**恢复默认顺序**即可还原。之前版本中设置的顺序会保留，已停止会插在待批准之后。
 - **通知**：智能体开始等待批准或因失败而停止时弹出桌面通知。完成通知默认关闭。
 - **发送意见或反馈问题**：点击面板底部 ⚙ 旁的对话气泡按钮，会打开 GitHub 新 issue 页面。不只是问题，改进建议也欢迎。页面会预先填好诊断信息（插件和 Orca API 版本、操作系统、工作区和智能体数量、最近的错误）。不包含工作区名称、路径、会话标题或终端内容，提交前可以修改或删除。
+- **在 GitHub 上点星**：点击对话气泡旁的 ☆ 按钮，会在浏览器中打开本仓库。如果 Looknme Dam 对你有用，欢迎在那里点 ★ Star，帮助更多人找到它。
 - 同时查看所有工作区，而不只是当前打开的那个。
 - **语言**：面板、状态栏和通知跟随 Orca 界面语言（英语、韩语、简体中文、日语，其他语言显示英语）。Orca 设置页和命令面板中的名称为英文。
 
@@ -112,7 +113,7 @@ Orca 设置 → 插件 → Looknme Dam
 - 没有网络请求，没有外部字体或脚本，没有统计。
 - 只在显示待批准卡片的最后几行、以及长时间运行终端的最底部几行时读取终端文字。只显示，不保存也不发送。
 - 保存的只有：已查看、已移除和已停止的会话、最近关闭的会话（标题、工作区和项目名称、智能体类型和会话 ID；关闭一天后，在 Orca 运行时的下一次检查中删除）、语言、你的角色图片、角色大小、正在查看的工作区颜色和顺序，都放在本机的插件专用存储中。
-- 意见反馈按钮只会在浏览器中打开已填好内容的 GitHub issue 页面。你自己提交之前，什么都不会发出去。
+- 意见反馈和 ☆ 按钮只会在浏览器中打开 GitHub 页面（已填好内容的 issue 页面，或本仓库）。你自己提交或点星之前，什么都不会发出去。
 
 <a id="install"></a>
 

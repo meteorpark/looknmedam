@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.17.0-0891b2?style=flat-square" alt="Version 0.17.0" />
+  <img src="https://img.shields.io/badge/version-0.18.0-0891b2?style=flat-square" alt="Version 0.18.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -78,6 +78,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **Order**: in the same **⚙ Settings**, move Approval, Stopped, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back. An order you set in an earlier version is kept, with Stopped placed right after Approval.
 - **Notifications**: a desktop notification when an agent starts waiting for approval or stops on a failure. Done notifications are off by default.
 - **Send feedback or report a problem**: the speech bubble button next to ⚙ at the bottom of the panel opens a new GitHub issue. Ideas for making it better are as welcome as problems. The issue comes with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
+- **Star on GitHub**: the ☆ button next to the speech bubble opens this repository in your browser. If Looknme Dam is useful to you, a ★ Star there helps others find it.
 - Covers every workspace, not just the one you are looking at.
 - **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
 
@@ -112,7 +113,7 @@ The three values below (how long to keep sessions, the approval alert and the do
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
 - Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing and your order.
-- The feedback button only opens a prefilled GitHub issue page in your browser. Nothing leaves your computer until you submit it yourself.
+- The feedback and ☆ buttons only open a GitHub page in your browser (a prefilled issue, or this repository). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
 

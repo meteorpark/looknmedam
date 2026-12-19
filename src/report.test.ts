@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { t } from './i18n'
-import { ISSUE_NEW_URL, issueBody, issueUrl, MAX_URL, osOf, PLUGIN_VERSION, WORDS, type Diagnostics } from './report'
+import { ISSUE_NEW_URL, issueBody, REPO_URL, issueUrl, MAX_URL, osOf, PLUGIN_VERSION, WORDS, type Diagnostics } from './report'
 
 const D: Diagnostics = {
   api: '1.10',
@@ -87,4 +87,12 @@ test('의견 버튼 글자: 문제와 제안 둘 다 받는다고 읽힌다', ()
   assert.equal(t('zh').feedback, '发送意见或反馈问题 (GitHub)')
   assert.equal(t('ja').feedback, '意見・問題を送る (GitHub)')
   assert.ok(!('reportIssue' in t('ko')))
+})
+
+test('별 주기: 패널 아래 ☆ 버튼이 여는 주소는 manifest 의 저장소이고, 의견 보내기 주소는 그 아래', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+  assert.equal(REPO_URL, manifest.repository)
+  assert.equal(ISSUE_NEW_URL, `${REPO_URL}/issues/new`)
+  // 버튼은 아이콘뿐이라 이름(aria-label·title)이 네 언어 모두 있어야 한다
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) assert.match(t(lang).star, /GitHub/, lang)
 })
