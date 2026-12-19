@@ -42,6 +42,12 @@ type Messages = {
   feedback: string
   /** 패널 아래 ☆ 버튼 이름 (저장소 페이지를 연다) */
   star: string
+  /** 업데이트 뒤 패널 맨 위 한 줄: 'v 로 업데이트됨' (src/update.ts) */
+  updated: (v: string) => string
+  /** 그 줄의 링크: 그 버전의 릴리스 노트를 연다 */
+  whatsNew: string
+  /** 그 줄의 × 이름 */
+  dismissUpdate: string
   loading: string
   loadError: (msg: string) => string
   statusWaiting: (title: string, more: number) => string
@@ -136,6 +142,9 @@ export const MESSAGES: Record<Lang, Messages> = {
     refresh: '↻ Refresh',
     feedback: 'Send feedback or report a problem (GitHub)',
     star: 'Star on GitHub',
+    updated: (v) => `Updated to ${v}`,
+    whatsNew: "What's new",
+    dismissUpdate: 'Dismiss',
     loading: 'Loading…',
     loadError: (m) => `Could not read sessions: ${m}`,
     statusWaiting: (t, more) => `Approval: ${t}${more ? ` +${more}` : ''}`,
@@ -218,6 +227,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     refresh: '↻ 새로 고침',
     feedback: '의견·문제 보내기 (GitHub)',
     star: 'GitHub에서 별 주기',
+    // 조사는 버전 끝 숫자의 읽는 소리로 고른다: 영·삼·육(받침 ㅇ·ㅁ·ㄱ) → 으로, 나머지(ㄹ 받침·받침 없음) → 로
+    updated: (v) => `${v}${/[036]$/.test(v) ? '으로' : '로'} 업데이트됨`,
+    whatsNew: '새로워진 점',
+    dismissUpdate: '닫기',
     loading: '불러오는 중…',
     loadError: (m) => `세션을 읽지 못했어요: ${m}`,
     statusWaiting: (t, more) => `승인 대기: ${t}${more ? ` 외 ${more}` : ''}`,
@@ -300,6 +313,9 @@ export const MESSAGES: Record<Lang, Messages> = {
     refresh: '↻ 刷新',
     feedback: '发送意见或反馈问题 (GitHub)',
     star: '在 GitHub 上点星',
+    updated: (v) => `已更新到 ${v}`,
+    whatsNew: '更新内容',
+    dismissUpdate: '关闭',
     loading: '加载中…',
     loadError: (m) => `无法读取会话：${m}`,
     statusWaiting: (t, more) => `待批准：${t}${more ? ` 等 ${more + 1} 个` : ''}`,
@@ -382,6 +398,9 @@ export const MESSAGES: Record<Lang, Messages> = {
     refresh: '↻ 更新',
     feedback: '意見・問題を送る (GitHub)',
     star: 'GitHub でスターを付ける',
+    updated: (v) => `${v} に更新しました`,
+    whatsNew: '変更点',
+    dismissUpdate: '閉じる',
     loading: '読み込み中…',
     loadError: (m) => `セッションを読み込めません: ${m}`,
     statusWaiting: (t, more) => `承認待ち: ${t}${more ? ` ほか${more}件` : ''}`,

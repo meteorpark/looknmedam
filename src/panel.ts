@@ -9,6 +9,7 @@ import { artOf, coverCrop, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, v
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
+import { releaseUrl, updateHtml } from './update'
 
 /** Orca UI 언어 (en·ko·zh·ja, 그 밖은 영어) */
 const lang = langOf(orca.locale)
@@ -81,7 +82,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 #set.open { display:block; }
 /* ⚙ 를 누르면 패널 전체가 설정 화면이 된다: 탭·목록·아래 바를 숨기고, 설정은 카드 없이 패널 바탕 위에 바로 그린다.
    #err 는 글자를 띄울 때 style 로 display 를 바꾸므로 !important 로 숨긴다 */
-body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #closed, body.set-open #foot { display:none !important; }
+body.set-open #upd, body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #closed, body.set-open #foot { display:none !important; }
 body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:none; color:inherit; }
 .set-head { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; }
 #set h4 { margin:12px 0 0; font-size:12px; }
@@ -186,6 +187,15 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #foot button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
 #foot button:hover { background:var(--tab-hover); }
 #foot button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+/* 업데이트 소식 한 줄 (src/update.ts): 맨 위, '다시 열기'와 같은 파란 계열. 좁으면 문구 끝이 … 로 줄고 링크·× 는 남는다 */
+.upd { display:flex; align-items:center; gap:6px; margin:0 0 8px; padding:5px 4px 5px 9px; border-radius:12px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
+.upd svg { flex:none; }
+.upd .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.upd .t b { font-weight:700; }
+#updGo { all:unset; cursor:pointer; flex:none; font-weight:600; text-decoration:underline; text-underline-offset:2px; white-space:nowrap; border-radius:4px; }
+#updX { all:unset; cursor:pointer; flex:none; width:20px; height:20px; border-radius:50%; text-align:center; line-height:20px; font-size:14px; }
+#updX:hover { background:var(--tab-hover); }
+#updGo:focus-visible, #updX:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
 #err { display:none; color:var(--orca-destructive, #e03131); padding:8px 2px; }
 /* 목록 아래 '최근에 닫은 세션' 칸: 점선으로 나눈 접히는 묶음. 줄은 (제목 / 워크스페이스·시간) · 다시 열기 · × */
 #closed:empty { display:none; }
@@ -259,6 +269,10 @@ let counts: Counts = EMPTY
 let loaded = false
 /** 최근에 닫은 세션 (옛 Orca 라 워커가 보내지 않으면 undefined → 칸을 그리지 않는다) */
 let closed: Closed[] | undefined
+/** 업데이트 소식을 띄울 버전 (워커가 정한다). 없으면 줄을 그리지 않는다 */
+let update: string | undefined
+/** 이 패널에서 닫은 버전: 닫기 전에 만들어진 목록이 늦게 와도 다시 띄우지 않는다 */
+let dismissedUpdate: string | undefined
 /** 칸을 펼쳤는지 (기본 펼침). 패널을 다시 열어도 남게 localStorage 에 둔다 */
 const CLOSED_OPEN_KEY = 'looknmedam.closedOpen'
 let closedOpen = true
@@ -277,7 +291,7 @@ try {
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
 document.head.append(viewStyle) // 본 스타일 뒤 (같은 우선순위면 뒤가 이긴다)
-document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>
+document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="upd" role="status"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>
 <div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.feedback)}" title="${esc(m.feedback)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg></button><button id="starBtn" type="button" aria-label="${esc(m.star)}" title="${esc(m.star)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.49l-5.87 3.09 1.12-6.54L2.5 9.41l6.56-.95z"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
 const $ = (id: string) => document.getElementById(id) as HTMLElement
@@ -365,6 +379,7 @@ function render(): void {
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded) setList(listItems(sortRows(rows, order), counts, filter, Date.now(), art, lang))
+  if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   $('dismissAll').style.display = counts.done ? '' : 'none'
   $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
@@ -377,11 +392,29 @@ function apply(snap: Snapshot): void {
   rows = snap.rows
   counts = snap.counts
   closed = snap.closed
+  update = snap.update && snap.update !== dismissedUpdate ? snap.update : undefined
   // 칸에서 빠진 세션의 '열지 못함' 표시는 버린다
   for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
   loaded = true
   $('err').style.display = 'none'
   render()
+}
+
+/** 업데이트 소식 줄을 닫는다 (새로워진 점이면 그 버전의 릴리스 노트를 먼저 연다). 화면에서 먼저 빼고 워커에 알린다.
+ *  줄 안에 키보드 초점이 있었으면 탭 줄로 옮긴다 (버튼이 사라져 초점을 잃지 않게) */
+function dismissUpdate(openNotes: boolean): void {
+  const version = update
+  if (!version) return
+  const hadFocus = $('upd').contains(document.activeElement)
+  if (openNotes) void orca.shell?.openExternal(releaseUrl(version)).catch(() => {})
+  dismissedUpdate = version
+  update = undefined
+  render()
+  if (hadFocus) ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
+  void orca.plugin.request('update.dismiss').catch(() => {
+    dismissedUpdate = undefined // 닫지 못했다 → 워커가 아는 대로 다시 그린다
+    void load('sessions.get')
+  })
 }
 
 /** 의견·문제 보내기: 진단 정보(개수·버전)를 붙인 GitHub 새 이슈 화면을 기본 브라우저로 연다 */
@@ -830,6 +863,10 @@ document.addEventListener('click', (ev) => {
     filter = filter === id && id !== 'all' ? 'all' : id
     try { localStorage.setItem(FILTER_KEY, filter) } catch {}
     render()
+    return
+  }
+  if (t.closest('#updGo') || t.closest('#updX')) {
+    dismissUpdate(!!t.closest('#updGo'))
     return
   }
   if (t.closest('#closedToggle')) {

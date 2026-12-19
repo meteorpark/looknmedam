@@ -3,6 +3,7 @@ import { assert, hostError, mockHost, mountWorker, test, type MockHost } from 'o
 import type { CliResult } from './cli'
 import * as main from './worker'
 import { CLI, PREVIEW_LINES, projectOf, TIMING, WAIT_LINES } from './worker'
+import { PLUGIN_VERSION } from './report'
 
 // 테스트는 실제 orca 명령을 실행하지 않는다. 기본은 "명령을 못 찾음" (= 0.15.1 과 같은 동작).
 // 탭 정보를 쓰는 테스트는 이 안에서 CLI.run 을 바꿨다가 끝에서 NO_CLI 로 되돌린다
@@ -3086,5 +3087,80 @@ test('다시 열기: 같은 세션을 겹쳐 눌러도 agent.resume 은 한 번�
   const [a, b] = await Promise.all([worker.request('closed.reopen', { sessionId: 'sess-1' }), worker.request('closed.reopen', { sessionId: 'sess-1' })])
   assert.deepEqual([a, b], [{ ok: true }, { ok: true }])
   assert.equal(paramsOf(h, 'agent.resume').length, 1)
+  await worker.deactivate()
+})
+
+// ── 업데이트 소식 한 줄 (src/update.ts) ────────────────────────────────────
+type Store = NonNullable<Parameters<typeof mockHost>[0]>['storage']
+const hostStore = (storage: Store, results: Record<string, unknown> = {}) =>
+  mockHost({
+    results: { 'workspace.list': WS, 'agents.list': { agents: [] }, ...results },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage
+  })
+
+test('업데이트 소식: 처음 설치(저장값 없음)면 띄우지 않고 지금 버전을 적는다', async () => {
+  const h = hostStore({})
+  const worker = await mountWorker(main, { host: h })
+  assert.equal((await worker.request('sessions.get')).update, undefined)
+  assert.equal(h.data().storage.seenVersion, PLUGIN_VERSION)
+  await worker.deactivate()
+})
+
+test('업데이트 소식: 처음 설치 — 패널이 바로 언어를 알려도 띄우지 않는다', async () => {
+  const h = hostStore({})
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('panel.locale', { locale: 'ko-KR' })
+  assert.equal((await worker.request('sessions.get')).update, undefined)
+  assert.equal(h.data().storage.seenVersion, PLUGIN_VERSION)
+  assert.equal(h.data().storage.locale, 'ko-KR')
+  await worker.deactivate()
+})
+
+test('업데이트 소식: 0.18.0 에서 올라옴(언어만 저장)이면 띄운다', async () => {
+  const h = hostStore({ ...KO })
+  const worker = await mountWorker(main, { host: h })
+  assert.equal((await worker.request('sessions.get')).update, PLUGIN_VERSION)
+  assert.equal(h.data().storage.seenVersion, undefined) // 닫을 때까지 적지 않는다
+  await worker.deactivate()
+})
+
+test('업데이트 소식: 본 버전이 낮으면 띄우고, 같으면 안 띄우고, 높으면(되돌림) 안 띄우고 지금 버전으로 고쳐 적는다', async () => {
+  for (const [seen, show, after] of [['0.0.1', true, '0.0.1'], [PLUGIN_VERSION, false, PLUGIN_VERSION], ['99.0.0', false, PLUGIN_VERSION]] as const) {
+    const h = hostStore({ ...KO, seenVersion: seen })
+    const worker = await mountWorker(main, { host: h })
+    assert.equal((await worker.request('sessions.get')).update, show ? PLUGIN_VERSION : undefined, seen)
+    assert.equal(h.data().storage.seenVersion, after, seen)
+    await worker.deactivate()
+  }
+})
+
+test('업데이트 소식: 닫으면 사라지고 저장되며 열린 패널에 바로 알린다, 다시 시작해도 안 뜬다', async () => {
+  const h = hostStore({ ...KO })
+  const worker = await mountWorker(main, { host: h })
+  assert.equal((await worker.request('sessions.get')).update, PLUGIN_VERSION)
+  await wait() // 처음 목록이 패널로 나간 뒤
+  assert.deepEqual(await worker.request('update.dismiss'), { ok: true })
+  assert.equal((await worker.request('sessions.get')).update, undefined)
+  assert.equal(h.data().storage.seenVersion, PLUGIN_VERSION)
+  await wait()
+  const posts = worker.posts.filter((p) => p.event === 'sessions.changed').map((p) => p.payload as { update?: string })
+  assert.ok(posts.some((p) => p.update === PLUGIN_VERSION), JSON.stringify(posts.map((p) => p.update)))
+  assert.equal(posts[posts.length - 1].update, undefined) // 닫은 뒤 보낸 목록에는 없다
+  await worker.deactivate()
+  // 다시 시작 (같은 저장소)
+  const again = hostStore({ ...(h.data().storage as Store) })
+  const restarted = await mountWorker(main, { host: again })
+  assert.equal((await restarted.request('sessions.get')).update, undefined)
+  await restarted.deactivate()
+})
+
+test('업데이트 소식: 저장소를 못 읽으면 띄우지 않고 본 버전도 적지 않는다 (목록은 그대로)', async () => {
+  const h = hostStore({ ...KO }, { 'storage.get': () => { throw hostError('internal', 'disk') } })
+  const worker = await mountWorker(main, { host: h })
+  const snap = await worker.request('sessions.get')
+  assert.equal(snap.update, undefined)
+  assert.deepEqual(snap.rows, [])
+  assert.equal(h.data().storage.seenVersion, undefined)
   await worker.deactivate()
 })

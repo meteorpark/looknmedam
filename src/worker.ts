@@ -11,6 +11,7 @@ import { runOrca } from './cli'
 import { addClosed, liveClosed, parseClosed, RESUMABLE, type Closed } from './closed'
 import { langOf, t, type Lang } from './i18n'
 import type { Snapshot } from './protocol'
+import { PLUGIN_VERSION } from './report'
 import {
   backgroundShells,
   countByCategory,
@@ -33,6 +34,7 @@ import {
   type Row
 } from './sessions'
 import { paneKey, parseLayout, parseNames, sameFront, sameTab, sameTitles, tabName, type Layout } from './tabs'
+import { bootNotice, SEEN_KEY } from './update'
 
 const STATUS_ITEM = 'status'
 /** 완료를 확인한 세션: key → 확인한 시각 (0.12.0 까지는 key 배열로 저장했다) */
@@ -139,6 +141,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const lastSession = new Map<string, string>()
   /** 최근에 닫은 세션 (storage 'closed'). 새로 닫은 것이 맨 앞 */
   let closed: Closed[] = []
+  /** 업데이트 소식을 띄울 버전 (시작할 때 정한다, 닫으면 null). src/update.ts */
+  let updateNotice: string | null = null
   /** 마지막으로 이벤트가 그 줄을 바꾼 시점의 sync 세대 */
   const touchedGen = new Map<string, number>()
   /** 승인 대기 중인 줄을 화면으로 본 결과 (아래 '허용한 뒤 다시 일하는지') */
@@ -220,7 +224,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       rows: here.size ? list.map((r) => (here.has(r.key) ? { ...r, here: true, ...(behind(r) ? { behind: true } : {}) } : r)) : list,
       counts: countByCategory(list),
       // 다시 열기(agent.resume)는 host API 1.9 부터 → 그 전에는 칸을 보내지 않는다 (패널은 칸을 그리지 않는다)
-      ...(closedOn() ? { closed: liveClosed(closed, Date.now()) } : {})
+      ...(closedOn() ? { closed: liveClosed(closed, Date.now()) } : {}),
+      ...(updateNotice ? { update: updateNotice } : {})
     }
   }
 
@@ -242,7 +247,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       postTimer = null
       if (stopped) return
       const snap = snapshot()
-      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null])
+      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.update ?? null])
       if (panelSig !== lastPanel) {
         lastPanel = panelSig
         orca.panels.post('sessions.changed', snap)
@@ -1148,6 +1153,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       .catch(() => {
         lastClosed = JSON.stringify([])
       }),
+    // 업데이트 소식: 본 버전과 언어 저장값을 함께 읽어 정한다. 언어는 패널 요청이 boot 뒤에 쓰므로 처음 설치와 섞이지 않는다.
+    // 못 읽으면 띄우지도 적지도 않는다 (다음 시작 때 다시 정한다)
+    Promise.all([orca.storage.get(SEEN_KEY), orca.storage.get(LOCALE)]).then(async ([seen, saved]) => {
+      const d = bootNotice(seen, typeof saved === 'string', PLUGIN_VERSION)
+      updateNotice = d.show ? PLUGIN_VERSION : null
+      if (d.write) await orca.storage.set(SEEN_KEY, d.write).catch(() => {})
+    }),
     orca.storage.get(LOCALE).then((v) => {
       if (typeof v !== 'string') return
       savedLocale = v
@@ -1429,6 +1441,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     publish(0)
     return { ok: true }
   }
+  /** 업데이트 소식 줄을 닫는다: 본 버전을 지금 버전으로 적고 열린 패널 모두에서 뺀다 */
+  orca.panels.handle('update.dismiss', async () => {
+    await boot
+    if (updateNotice) {
+      updateNotice = null
+      await orca.storage.set(SEEN_KEY, PLUGIN_VERSION).catch(() => {}) // 못 적으면 이번 실행에서만 숨는다
+      publish(0)
+    }
+    return { ok: true as const }
+  })
   /** × : 최근에 닫은 세션을 칸에서 뺀다 */
   orca.panels.handle('closed.remove', async ({ sessionId }) => {
     if (!ready) await settled()

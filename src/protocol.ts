@@ -4,8 +4,9 @@ import type { Diagnostics } from './report'
 import type { Counts, Row } from './sessions'
 
 /** 패널에 보내는 목록. rev 는 워커가 만들 때마다 1씩 오른다 (늦게 온 옛 목록을 버리는 데 씀).
- *  closed: 최근에 닫은 세션 (새로 닫은 것이 맨 앞). host API 1.9 전에는 없다 → 패널이 칸을 그리지 않는다 */
-export type Snapshot = { rev: number; rows: Row[]; counts: Counts; closed?: Closed[] }
+ *  closed: 최근에 닫은 세션 (새로 닫은 것이 맨 앞). host API 1.9 전에는 없다 → 패널이 칸을 그리지 않는다
+ *  update: 업데이트 소식을 띄울 버전 (src/update.ts). 없으면 줄을 그리지 않는다 */
+export type Snapshot = { rev: number; rows: Row[]; counts: Counts; closed?: Closed[]; update?: string }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -30,6 +31,8 @@ declare module 'orca' {
     'sessions.dismissDone': { output: { ok: true } }
     /** 처음부터 다시 읽는다 */
     'sessions.refresh': { output: Snapshot }
+    /** 업데이트 소식 줄을 닫는다 (다음 버전까지 다시 뜨지 않는다) */
+    'update.dismiss': { output: { ok: true } }
     /** 의견·문제 보내기에 붙일 진단 정보 (개수·버전만) */
     'report.diagnostics': { output: Diagnostics }
   }

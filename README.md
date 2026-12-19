@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.18.0-0891b2?style=flat-square" alt="Version 0.18.0" />
+  <img src="https://img.shields.io/badge/version-0.19.0-0891b2?style=flat-square" alt="Version 0.19.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -79,6 +79,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **Notifications**: a desktop notification when an agent starts waiting for approval or stops on a failure. Done notifications are off by default.
 - **Send feedback or report a problem**: the speech bubble button next to ⚙ at the bottom of the panel opens a new GitHub issue. Ideas for making it better are as welcome as problems. The issue comes with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
 - **Star on GitHub**: the ☆ button next to the speech bubble opens this repository in your browser. If Looknme Dam is useful to you, a ★ Star there helps others find it.
+- **What's new after an update**: when Looknme Dam moves to a new version, a line at the top of the panel says so. *What's new* opens that version's release notes and closes the line; × just closes it. Either way it stays hidden until the next update. Nothing is checked online: the panel only compares its own version with the one whose notice you last closed.
 - Covers every workspace, not just the one you are looking at.
 - **Languages**: the panel, status bar and notifications follow Orca's UI language (English, Korean, Simplified Chinese, Japanese; anything else falls back to English). Names in Orca's settings and command palette are in English.
 
@@ -112,8 +113,8 @@ The three values below (how long to keep sessions, the approval alert and the do
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing and your order.
-- The feedback and ☆ buttons only open a GitHub page in your browser (a prefilled issue, or this repository). Nothing leaves your computer until you submit or star it yourself.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing, your order and the last version whose update notice you closed.
+- The feedback and ☆ buttons and *What's new* only open a GitHub page in your browser (a prefilled issue, this repository, or the release notes). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
 
