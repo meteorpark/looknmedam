@@ -40,6 +40,7 @@ html.light { --orca-background:#fff; --orca-foreground:#212529; }
 html.dark { --orca-background:#1f2128; --orca-foreground:#f1f3f5; }
 html, body { overflow:hidden; }
 .st-waiting { animation:none !important; } /* 깜빡임 중간이 찍히지 않게 */
+.st-working .st { animation:none !important; } /* 작업 중 글자의 숨쉬기도 멈춰 찍는다 */
 </style></head><body><script>
 const q = new URLSearchParams(location.search)
 document.documentElement.className = q.get('theme')

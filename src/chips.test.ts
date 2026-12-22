@@ -492,3 +492,12 @@ test('닫은 세션 칸: 이름·id 는 이스케이프한다', () => {
   assert.ok(html.includes('data-reopen="a&#34;b&#60;c"'))
   assert.ok(html.includes('Recently closed') && html.includes('↻ Reopen'))
 })
+
+
+test('placeOf: 프로젝트가 워크스페이스 이름과 다를 때만 "프로젝트 › 워크스페이스" (#9)', () => {
+  assert.equal(sessions.placeOf({ workspaceName: 'develop', project: 'g2t' }, '현재'), 'g2t › develop')
+  assert.equal(sessions.placeOf({ workspaceName: 'my-app', project: 'my-app' }, '현재'), 'my-app')
+  assert.equal(sessions.placeOf({ workspaceName: 'my-app', project: '  ' }, '현재'), 'my-app')
+  assert.equal(sessions.placeOf({ workspaceName: 'my-app' }, '현재'), 'my-app')
+  assert.equal(sessions.placeOf({ workspaceName: '', project: 'g2t' }, '현재'), 'g2t › 현재')
+})

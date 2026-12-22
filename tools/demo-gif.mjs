@@ -69,6 +69,7 @@ const panelPage = `<!doctype html><html><head><meta charset="utf-8"><style>
 html.light { --orca-background:#fff; --orca-foreground:#212529; }
 html, body { overflow:hidden; }
 .st-waiting { animation:none !important; } /* 깜빡임은 찍는 쪽이 .glow 로 정한다 (장면마다 같은 그림) */
+.st-working .st { animation:none !important; } /* 작업 중 글자의 숨쉬기도 멈춰 찍는다 */
 html.glow .st-waiting { box-shadow:0 0 0 3px var(--wait-glow), var(--shadow) !important; }
 </style></head><body><script>
 const q = new URLSearchParams(location.search)

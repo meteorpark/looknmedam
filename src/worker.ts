@@ -23,6 +23,7 @@ import {
   hasQuestion,
   notifyKind,
   oldestWaiting,
+  placeOf,
   previewLines,
   sortRows,
   statusIcon,
@@ -354,7 +355,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const m = t(lang)
     const head = kind === 'waiting' ? m.notifyWaiting : kind === 'stopped' ? m.notifyStopped : m.notifyDone
     await orca.host
-      .call('notifications.show', { title: `${head} — ${row.workspaceName || m.currentWorkspace}`, body: displayTitle(row, lang) })
+      // 장소는 칩 둘째 줄과 같은 "프로젝트 › 워크스페이스" (#9). 제목 앞의 플러그인 id 는 Orca 가 붙인다
+      .call('notifications.show', { title: `${head} — ${placeOf(row, m.currentWorkspace)}`, body: displayTitle(row, lang) })
       .catch(() => {})
   }
 

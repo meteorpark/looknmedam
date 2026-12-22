@@ -3306,3 +3306,23 @@ test('prefs.set: 첫 목록 읽기 전에 바꿔도 빈 목록·빈 상태 표�
   assert.equal(snap.rows.length, 1) // 목록을 읽은 뒤에는 새 보관 기간(3일)으로 보인다
   await worker.deactivate()
 })
+
+
+test('알림: 장소는 칩 둘째 줄처럼 "프로젝트 › 워크스페이스"로 쓴다 (#9)', async () => {
+  const h = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ ...WS.workspaces[0], name: 'develop', project: 'g2t' }], truncated: false },
+      'agents.list': () => ({ agents: [] }),
+      'terminal.read': { lines: [], truncated: false }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.request('panel.locale', { locale: 'en-US' })
+  await worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p2', terminalId: 't2', title: 'Push', state: 'blocked', receivedAt: Date.now() })
+  await wait()
+  const last = paramsOf(h, 'notifications.show').at(-1)
+  assert.equal(last.title, 'Needs approval — g2t › develop')
+  assert.equal(last.body, 'Push')
+  await worker.deactivate()
+})

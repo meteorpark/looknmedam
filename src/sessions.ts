@@ -62,6 +62,14 @@ export function focusedKeys(rows: readonly Row[], focus: Focus): Set<string> {
   return new Set(rows.filter((r) => (r.terminalId && terminals.has(r.terminalId)) || (r.workspaceId && spaces.has(r.workspaceId))).map((r) => r.key))
 }
 
+/** 세션이 있는 곳: 프로젝트(레포) 이름이 워크스페이스 이름과 다르면 "프로젝트 › 워크스페이스", 아니면 워크스페이스.
+ *  칩 둘째 줄·칩 풍선 도움말·데스크톱 알림이 같은 이름을 쓴다. fallback 은 워크스페이스 이름이 없을 때 쓰는 글자 */
+export function placeOf(row: Pick<Row, 'workspaceName' | 'project'>, fallback: string): string {
+  const workspace = row.workspaceName || fallback
+  const project = row.project?.trim() ?? ''
+  return project && project !== workspace ? `${project} › ${workspace}` : workspace
+}
+
 /** 작업 중으로 보이지만 백그라운드 셸만 돌고 있는 세션인지 */
 export const isBackground = (row: Row): boolean => row.state === 'working' && (row.background ?? 0) > 0
 

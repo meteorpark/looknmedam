@@ -2,7 +2,7 @@
 import { type Art } from './characters'
 import type { Closed } from './closed'
 import { t, type Lang } from './i18n'
-import { categoryOf, cut, DEFAULT_ORDER, displayTitle, isBackground, matches, type Category, type Counts, type Kind, type Row } from './sessions'
+import { categoryOf, cut, DEFAULT_ORDER, displayTitle, isBackground, matches, placeOf, type Category, type Counts, type Kind, type Row } from './sessions'
 
 export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
@@ -64,7 +64,7 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
   const label = bg ? m.background(row.background as number) : m.state[cat]
   const look = bg ? 'bg' : cat
   const picture = bg ? art.idle : art[cat]
-  const place = row.project && row.project !== workspace ? `${row.project} › ${workspace}` : workspace
+  const place = placeOf(row, m.currentWorkspace)
   // 보고 있는 워크스페이스인데 다른 터미널 탭 뒤에 있다: 물들임·눈 없이 워크스페이스 이름만 강조한다 (패널 CSS 의 .here.behind)
   const behind = !!row.here && !!row.behind
   const where = row.here ? `${behind ? m.viewingOther : m.viewing}\n` : ''

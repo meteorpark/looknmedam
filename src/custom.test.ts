@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml } from './chips'
-import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, stepKeep } from './custom'
+import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, stepKeep } from './custom'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
@@ -363,4 +363,23 @@ test('설정 화면: ← 가 제목 앞에 오고, 내 캐릭터 → 크기 → 
   const none = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko')
   assert.ok(!none.includes('data-keep') && !none.includes('data-toggle') && !none.includes('id="keepT"'))
   assert.ok(none.includes('id="orderT"'))
+})
+
+
+test('keepsGif: 한도 안의 GIF data URL 만 줄이지 않고 그대로 둔다 (#8)', () => {
+  const gif = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+  assert.equal(keepsGif('image/gif', gif), true)
+  assert.equal(keepsGif('image/png', gif), false) // GIF 가 아닌 파일
+  assert.equal(keepsGif('image/gif', 'data:image/png;base64,iVBORw0KGgo='), false) // 확장자만 GIF
+  assert.equal(keepsGif('image/gif', 'data:image/gif;base64,' + 'A'.repeat(MAX_IMAGE_CHARS)), false) // 한도를 넘음 → 멈춘 그림으로 줄인다
+  assert.equal(keepsGif('image/gif', null), false)
+  // 그대로 둔 GIF 는 다시 읽을 때도 그림으로 받아들인다
+  assert.ok(parseCustom({ all: gif }))
+})
+
+test('작업 중 글자는 숨 쉬듯 움직이고, 움직임 줄이기에서는 멈춘다 (#8)', () => {
+  const css = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  assert.match(css, /\.st-working \.st \{[^}]*animation:breathe/)
+  assert.match(css, /@keyframes breathe/)
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ [^}]*\.st-working \.st \{ animation:none/)
 })

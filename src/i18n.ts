@@ -80,6 +80,8 @@ type Messages = {
   /** 설정 화면 머리줄의 ← 버튼: 목록 화면으로 돌아가기 */
   back: string
   charError: string
+  /** 150KB 를 넘는 GIF 를 멈춘 그림으로 저장했을 때 (#8) */
+  gifStill: string
   charSaveError: string
   sizeTitle: string
   /** 보고 있는 워크스페이스 색 (#7) */
@@ -166,7 +168,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveDown: (w) => `Move ${w} down`,
     resetOrder: 'Default order',
     charTitle: 'My character',
-    charHint: 'Use your own picture instead of Dam: one for every state, or a different one per state. Pictures stay on this computer.',
+    charHint: 'Use your own picture instead of Dam: one for every state, or a different one per state. A GIF up to 150 KB keeps moving. Pictures stay on this computer.',
     charSizeHint: 'A square picture of 128×128 px or larger works best. It is cropped to a centered square and shown as a circle, so keep the face in the middle.',
     charAll: 'Every state',
     choose: 'Choose picture',
@@ -174,6 +176,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetDam: 'Back to Dam',
     back: 'Back to the list',
     charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
+    gifStill: 'This GIF is over 150 KB, so it was saved as a still picture.',
     charSaveError: 'Could not save the picture. Try a smaller one.',
     sizeTitle: 'Character size',
     viewTitle: 'Color of the workspace you are viewing',
@@ -252,7 +255,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveDown: (w) => `${w} 아래로`,
     resetOrder: '기본 순서로',
     charTitle: '내 캐릭터',
-    charHint: '담이 대신 내 그림을 써요. 한 장으로 모든 상태에 쓰거나, 상태마다 따로 넣을 수 있어요. 그림은 이 컴퓨터에만 저장돼요.',
+    charHint: '담이 대신 내 그림을 써요. 한 장으로 모든 상태에 쓰거나, 상태마다 따로 넣을 수 있어요. 150KB 이하의 GIF는 움직이는 그대로 보여요. 그림은 이 컴퓨터에만 저장돼요.',
     charSizeHint: '정사각형 그림, 128×128px 이상을 권해요. 가운데를 정사각형으로 잘라 동그랗게 보여 주니 얼굴이 가운데 오게 해 주세요.',
     charAll: '모든 상태',
     choose: '그림 고르기',
@@ -260,6 +263,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetDam: '담이로 되돌리기',
     back: '목록으로',
     charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
+    gifStill: 'GIF가 150KB를 넘어서 움직이지 않는 그림으로 저장했어요.',
     charSaveError: '그림을 저장하지 못했어요. 더 작은 그림으로 해 보세요.',
     sizeTitle: '캐릭터 크기',
     viewTitle: '보고 있는 워크스페이스 색',
@@ -337,7 +341,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveDown: (w) => `${w} 下移`,
     resetOrder: '恢复默认顺序',
     charTitle: '我的角色',
-    charHint: '用你自己的图片代替 Dam：一张图用于所有状态，或每个状态各放一张。图片只保存在这台电脑上。',
+    charHint: '用你自己的图片代替 Dam：一张图用于所有状态，或每个状态各放一张。150 KB 以内的 GIF 会保持动画。图片只保存在这台电脑上。',
     charSizeHint: '建议使用 128×128px 以上的正方形图片。图片会从中间裁成正方形并显示为圆形，请把脸放在中间。',
     charAll: '所有状态',
     choose: '选择图片',
@@ -345,6 +349,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetDam: '恢复为 Dam',
     back: '返回列表',
     charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
+    gifStill: '这个 GIF 超过 150 KB，已保存为静态图片。',
     charSaveError: '无法保存图片，请换一张小一些的。',
     sizeTitle: '角色大小',
     viewTitle: '正在查看的工作区颜色',
@@ -422,7 +427,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveDown: (w) => `${w} を下へ`,
     resetOrder: '既定の順番に戻す',
     charTitle: 'マイキャラクター',
-    charHint: 'Dam の代わりに自分の画像を使います。1 枚をすべての状態に使うことも、状態ごとに別の画像を入れることもできます。画像はこのコンピューターにだけ保存されます。',
+    charHint: 'Dam の代わりに自分の画像を使います。1 枚をすべての状態に使うことも、状態ごとに別の画像を入れることもできます。150 KB までの GIF は動いたまま表示されます。画像はこのコンピューターにだけ保存されます。',
     charSizeHint: '128×128px 以上の正方形の画像がおすすめです。中央を正方形に切り抜いて丸く表示するので、顔が中央に来るようにしてください。',
     charAll: 'すべての状態',
     choose: '画像を選ぶ',
@@ -430,6 +435,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     resetDam: 'Dam に戻す',
     back: '一覧に戻る',
     charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
+    gifStill: 'この GIF は 150 KB を超えているため、静止画として保存しました。',
     charSaveError: '画像を保存できません。小さい画像で試してください。',
     sizeTitle: 'キャラクターの大きさ',
     viewTitle: '表示中のワークスペースの色',

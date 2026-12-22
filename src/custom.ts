@@ -1,5 +1,6 @@
 // 내 캐릭터: 사용자가 올린 그림으로 담이를 바꾼다 (순수 함수, DOM 을 쓰지 않아 Node 테스트가 된다).
 // 그림은 패널이 128px PNG/JPEG data URL 로 줄여 플러그인 저장소(storage:own)에 칸마다 따로(character.<칸>) 둔다.
+// GIF 는 한도 안이면 줄이지 않고 원본 그대로 둔다 (움직임이 남는다, #8). 넘으면 첫 장면만 PNG/JPEG 로 줄인다.
 // 값 하나 한도(256KiB)가 칸 하나에만 걸리고, 칸마다 따로 쓰니 연달아 올려도 서로 덮지 않는다. 밖으로 보내지 않는다.
 // 올린 SVG 도 패널에서 PNG 로 바꿔 저장하므로, 화면에는 <img> 로만 그린다 (그림 안의 스크립트가 돌 수 없다).
 import { DAM, type Art } from './characters'
@@ -22,6 +23,12 @@ const DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/
 
 export function isImageDataUrl(v: unknown): v is string {
   return typeof v === 'string' && v.length <= MAX_IMAGE_CHARS && DATA_URL.test(v)
+}
+
+/** 올린 GIF 를 줄이지 않고 그대로 저장할 수 있는가: GIF 이고, 한도 안의 GIF data URL 일 때만.
+ *  canvas 로 줄이면 첫 장면만 남아 멈춘 그림이 된다. 정사각형이 아니어도 화면에서 object-fit:cover 로 채운다 */
+export function keepsGif(type: string, dataUrl: unknown): dataUrl is string {
+  return type === 'image/gif' && isImageDataUrl(dataUrl) && dataUrl.startsWith('data:image/gif;')
 }
 
 /** 저장소에서 칸마다 읽은 값({칸: 값})을 검사한다. 쓸 그림이 하나도 없으면 null (담이) */

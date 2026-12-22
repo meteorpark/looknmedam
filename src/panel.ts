@@ -5,7 +5,7 @@ import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { changedAt, closedHtml, esc, firstFit, listItems, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, coverCrop, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
+import { artOf, coverCrop, keepsGif, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -170,7 +170,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .st-waiting { border-color:var(--wait); animation:pulse 1.4s ease-in-out infinite; } .st-waiting .st { color:var(--wait-fg); font-weight:700; }
 .st-done { border-color:var(--done); } .st-done .st { color:var(--done-fg); }
 .st-stopped { border-color:var(--stop); } .st-stopped .st { color:var(--stop-fg); font-weight:700; }
-.st-working .st { color:var(--work-fg); }
+.st-working .st { color:var(--work-fg); display:inline-block; transform-origin:right center; animation:breathe 1.8s ease-in-out infinite; } /* 작업 중 글자가 숨 쉬듯 밝기·크기가 바뀐다 (#8) */
 .st-bg .st { color:var(--muted); }
 .st-idle { opacity:.7; }
 .ok { all:unset; flex:none; width:22px; height:22px; border-radius:50%; text-align:center; line-height:22px; color:var(--done-fg);
@@ -218,7 +218,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .cl-rm { all:unset; flex:none; width:18px; height:18px; border-radius:50%; text-align:center; line-height:17px; color:var(--muted); font-size:12px; cursor:pointer; }
 .cl-rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @keyframes pulse { 0%,100% { box-shadow:var(--shadow); } 50% { box-shadow:0 0 0 3px var(--wait-glow), var(--shadow); } }
-@media (prefers-reduced-motion: reduce) { .st-waiting { animation:none; } }
+@keyframes breathe { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.45; transform:scale(.9); } }
+@media (prefers-reduced-motion: reduce) { .st-waiting, .st-working .st { animation:none; } }
 `
 
 const FILTER_KEY = 'looknmedam.filter'
@@ -680,8 +681,9 @@ async function resetDam(): Promise<void> {
 }
 
 const SIZE = PICTURE_PX
-/** 올린 그림을 128px 정사각형 PNG(크면 JPEG) data URL 로 줄인다. SVG 도 여기서 그림으로 바뀐다 */
-function shrink(file: File): Promise<string> {
+/** 올린 그림을 128px 정사각형 PNG(크면 JPEG) data URL 로 줄인다. SVG 도 여기서 그림으로 바뀐다.
+ *  GIF 는 한도 안이면 줄이지 않고 그대로 돌려준다 (움직임이 남는다). 한도를 넘은 GIF 를 멈춘 그림으로 줄였으면 still */
+function shrink(file: File): Promise<{ url: string; still: boolean }> {
   return new Promise((resolve, reject) => {
     if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type) || file.size > 20 * 1024 * 1024) return reject(new Error('type'))
     const reader = new FileReader()
@@ -691,6 +693,8 @@ function shrink(file: File): Promise<string> {
       pic.onerror = () => reject(new Error('decode'))
       pic.onload = () => {
         try {
+        // 읽을 수 있는 GIF 인지는 위에서 그림으로 열어 봤다
+        if (keepsGif(file.type, reader.result)) return resolve({ url: reader.result, still: false })
         const w = pic.naturalWidth || SIZE
         const h = pic.naturalHeight || SIZE
         const { sx, sy, size } = coverCrop(w, h)
@@ -703,7 +707,7 @@ function shrink(file: File): Promise<string> {
         let url = canvas.toDataURL('image/png')
         if (url.length > MAX_IMAGE_CHARS) url = canvas.toDataURL('image/jpeg', 0.85)
         if (url.length > MAX_IMAGE_CHARS) return reject(new Error('size'))
-        resolve(url)
+        resolve({ url, still: file.type === 'image/gif' })
         } catch (e) {
           reject(e) // 오염된 canvas(SecurityError) 등
         }
@@ -716,14 +720,16 @@ function shrink(file: File): Promise<string> {
 
 async function putPicture(slot: Slot, file: File | undefined): Promise<void> {
   if (!file) return
-  let url: string
+  let got: { url: string; still: boolean }
   try {
-    url = await shrink(file)
+    got = await shrink(file)
   } catch {
     charError(m.charError)
     return
   }
-  await saveSlot(slot, url)
+  await saveSlot(slot, got.url)
+  // 저장은 됐지만 GIF 가 커서 움직이지 않는다는 것을 알린다 (saveSlot 이 오류 글자를 지운 뒤에 적는다)
+  if (got.still && !document.getElementById('charErr')?.textContent) charError(m.gifStill)
 }
 
 let pickSlot: Slot = 'all'
