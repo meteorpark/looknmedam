@@ -2,7 +2,7 @@
 // 탭 이름·앞에 있는 탭은 플러그인 API 에 없고 CLI 에만 있다. 해석은 src/tabs.ts 가 한다.
 // 명령 이름: macOS `orca`, Windows `orca.cmd`, Linux 데스크톱 `orca-ide`.
 // Linux 에서 PATH 의 맨 이름 `orca` 는 GNOME 화면 낭독기일 수 있으니 절대 실행하지 않는다 (앱 안의 bin/orca 만 쓴다).
-// Windows 는 아직 실제로 실행해 보지 못했다 (명령 이름·셸 실행·종료 코드 9009 는 확인하지 못한 가정이다).
+// Windows 의 셸 실행·시간 초과는 GitHub Actions 에서 가짜 orca.cmd 로 확인한다 (src/cli-process.test.ts). 켜져 있는 진짜 Orca 와는 아직 확인하지 못했다.
 // @ts-expect-error 플러그인 타입에는 Node 가 없지만 워커는 Node 에서 돈다
 import { execFile } from 'node:child_process'
 // @ts-expect-error 플러그인 타입에는 Node 가 없지만 워커는 Node 에서 돈다
@@ -106,7 +106,8 @@ const exec = (deps: RunnerDeps, cmd: string, args: readonly string[], win: boole
     const done = (err: ExecError | null, stdout: unknown) => {
       if (!err) return finish({ ok: true, stdout: String(stdout) })
       if (timedOut) return finish({ ok: false, missing: false, message: '시간 초과 또는 중단 (SIGKILL)' })
-      // Windows 셸은 명령을 못 찾으면 종료 코드 9009 로 끝난다
+      // 9009 는 배치 파일 안에서 명령을 못 찾을 때의 코드다. 우리처럼 셸에 바로 넘기면 1 로 끝나(windows-latest 에서 확인)
+      // 다른 실패와 구별되지 않으므로 '실패 (1)' 로 남는다
       const missing = err.code === 'ENOENT' || (win && err.code === 9009)
       const message = missing
         ? '명령을 찾지 못함'
