@@ -86,6 +86,8 @@ export const TIMING = {
   front: 2_500,
   /** orca 명령이 실패하면 이만큼 다시 실행하지 않는다 */
   cliRetry: 60_000,
+  /** 다시 읽기(sync)가 orca 명령을 기다리는 시간. 더 걸리면 명령은 계속 두고 목록부터 맞춘다 */
+  cliWait: 5_000,
   /** 다시 읽기(sync) 때 배치 정보가 이보다 오래됐으면 먼저 읽는다 */
   layoutFresh: 10_000,
   /** 탭 이름(orca agent list)을 다시 읽는 간격. 행이 있는 터미널의 제목·자리가 바뀌었거나 터미널 행이 새로 생기면 다음 sync 에 바로 읽는다 */
@@ -942,17 +944,42 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // ── 전체 다시 읽기 ─────────────────────────────────────────────────────
+  /** orca 명령을 TIMING.cliWait 까지만 기다린다. 그 안에 안 끝났으면 true */
+  const isLate = async (run: Promise<unknown>): Promise<boolean> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<boolean>((r) => {
+      timer = setTimeout(() => r(true), TIMING.cliWait)
+    })
+    try {
+      return await Promise.race([run.then(() => false), late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  /** 탭 이름 명령이 도는 중 (늦어져 sync 가 먼저 지나갔을 때 겹쳐 띄우지 않게) */
+  let namesRunning = false
   /** 모든 워크스페이스를 다시 읽어 목록을 맞춘다. 닫힌 터미널은 빠진다 */
   const syncOnce = async () => {
-    // 탭 이름을 제목에 쓰려고 배치 정보를 먼저 읽는다 (보통 0.2초, 길어야 5초)
-    if (Date.now() - layoutAt >= TIMING.layoutFresh && !cliWaiting()) await refreshLayout(true)
+    // 탭 이름을 제목에 쓰려고 배치 정보를 먼저 읽는다 (보통 0.2초, 길어야 TIMING.cliWait).
+    // 늦으면 목록부터 맞추고, 다 읽었을 때 한 번 더 돌아 앞/뒤와 이름을 맞춘다
+    let layoutLate = false
+    if (Date.now() - layoutAt >= TIMING.layoutFresh && !cliWaiting()) {
+      const run = refreshLayout(true)
+      layoutLate = await isLate(run)
+      if (layoutLate) void run.then((done) => { if (done) syncSoon() })
+    }
     if (stopped) return
     // 이어서 탭 표시 이름(에이전트 목록). 터미널 이름은 배치 정보가 있고 터미널 행이 있을 때(첫 sync 는 행을 아직 모른다),
     // 채팅 이름은 paneKey 를 아는 채팅 행이 있을 때만. namesStale 이거나 TIMING.names 가 지났을 때만 읽는다
     const termWanted = !!nameLayout?.size && (!ready || [...rows.values()].some((r) => r.terminalId))
+    // 배치 정보가 늦는 중이면 같은 이유로 늦을 테니 다음 sync 로 미룬다
     const readNames =
-      (termWanted || chatPanes.size > 0) && Date.now() >= namesRetryAt && (namesStale || Date.now() - namesAt >= TIMING.names)
-    if (readNames) await refreshNames()
+      !layoutLate && !namesRunning && (termWanted || chatPanes.size > 0) && Date.now() >= namesRetryAt && (namesStale || Date.now() - namesAt >= TIMING.names)
+    if (readNames) {
+      namesRunning = true
+      const run = refreshNames().finally(() => { namesRunning = false })
+      if (await isLate(run)) void run.then(() => { if (!namesFailing) syncSoon() })
+    }
     if (stopped) return
     // 배치 정보를 못 읽는 일이 TIMING.namesKeep 넘게 이어지면 탭 이름도 버린다 (영영 옛 이름에 묶이지 않게)
     if (nameLayout && !layout && Date.now() - nameLayoutAt >= TIMING.namesKeep) nameLayout = null

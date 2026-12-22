@@ -1,0 +1,78 @@
+# 전체 테스트와 타입 검사를 Windows 와 macOS 에서 돌린다.
+# 테스트는 `orca plugin test` 가 필요해서 공개된 Orca 앱을 받아 그 안의 CLI(Command Line Interface)만 쓴다 (앱은 켜지 않는다).
+# Orca 버전을 올릴 때는 ORCA_VERSION 과 sha256 두 개를 함께 바꾼다 (GitHub 릴리스의 파일 digest).
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  ORCA_VERSION: 1.4.318
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: orca-windows-setup.exe
+            sha256: a87f8cf89c3de963f93c3aeb3dc3e66d4b3330019d9642d3ab6581b4aee35a62
+            orca: orca-app/resources/bin/orca.cmd
+          - os: macos-latest
+            asset: Orca-1.4.318-arm64-mac.zip
+            sha256: 54c4b8223121dcfeff71d52762373e9e5c9f7d8270fb2e21f4c829eadaeb3c12
+            orca: orca-app/Orca.app/Contents/Resources/bin/orca
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download Orca
+        working-directory: ${{ runner.temp }}
+        env:
+          ASSET: ${{ matrix.asset }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          curl -fsSL --retry 3 -o "$ASSET" "https://github.com/stablyai/orca/releases/download/v$ORCA_VERSION/$ASSET"
+          if [ "$RUNNER_OS" = Windows ]; then sum=$(sha256sum "$ASSET"); else sum=$(shasum -a 256 "$ASSET"); fi
+          [ "${sum%% *}" = "$SHA256" ] || { echo "sha256 mismatch: $sum"; exit 1; }
+
+      - name: Unpack Orca
+        working-directory: ${{ runner.temp }}
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x -y -bso0 -bsp0 -oorca-setup "$ASSET"
+            7z x -y -bso0 -bsp0 -oorca-app 'orca-setup/$PLUGINSDIR/app-64.7z'
+          else
+            ditto -xk "$ASSET" orca-app
+          fi
+
+      - name: Versions
+        run: node --version && "$RUNNER_TEMP/${{ matrix.orca }}" --version
+
+      - name: Tests
+        run: '"$RUNNER_TEMP/${{ matrix.orca }}" plugin test .'
+
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/${{ matrix.orca }}" plugin types .
+          npx -y -p typescript@7.1.2 tsc -p . --noEmit
+
+      - name: Validate plugin
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/${{ matrix.orca }}" plugin validate .'
