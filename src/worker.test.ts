@@ -2796,6 +2796,62 @@ tabTest('워크트리 목록 명령은 어떤 경우에도 실행하지 않는�
   assert.ok(cliArgs.every((a) => a[0] === 'terminal' || a[0] === 'agent'), JSON.stringify([...new Set(cliArgs.map((a) => a[0]))]))
 })
 
+/** 끝나는 때를 테스트가 정하는 명령. 3초 안에 답하지 않으면 실패로 끝난다 (기다리는 코드가 테스트를 멈춰 세우지 않게) */
+const heldAnswer = (hold: (answer: (r: CliResult) => void) => void) =>
+  new Promise<CliResult>((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, reason: 'error', message: '늦음' }), 3_000)
+    hold((r) => {
+      clearTimeout(timer)
+      resolve(r)
+    })
+  })
+
+tabTest('느린 orca 명령: 배치 정보가 늦어도 목록은 기다리지 않고 나오고, 늦게 온 앞/뒤·탭 이름도 버리지 않는다', async () => {
+  let answer: (r: CliResult) => void = () => {}
+  const runs = { layout: 0, names: 0 }
+  CLI.run = (args) => {
+    const kind = kindOf(args)
+    if (kind === 'names') {
+      runs.names++
+      return Promise.resolve(namesFrom(twoTabs('tab1', ['이름 하나', '이름 둘'])))
+    }
+    runs.layout++
+    return heldAnswer((r) => { answer = r })
+  }
+  const h = host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')])
+  const worker = await mount(h)
+  // 명령이 아직 안 끝났는데도 목록이 나온다. 그동안 탭 이름 명령을 더 띄우지 않는다
+  const rows = (await worker.request('sessions.get')).rows
+  assert.deepEqual(rows.map((r) => [r.key, r.title]).sort(), [['t1', 'a'], ['t2', 'b']])
+  await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+  await worker.request('sessions.refresh') // 도는 명령이 있으면 새로 띄우지 않고 그것을 쓴다
+  assert.deepEqual(runs, { layout: 1, names: 0 })
+  answer({ ok: true, json: twoTabs('tab1', ['이름 하나', '이름 둘']) })
+  await until(() => lastPost(worker)?.rows.find((r) => r.key === 't2')?.title === '이름 둘')
+  assert.deepEqual(markOf(worker, 't2'), [true, true])
+  const d = await worker.request('report.diagnostics')
+  assert.equal(d.tabs, 'ok')
+  assert.deepEqual(d.errors, [])
+}, { cliWait: 50 })
+
+tabTest('느린 orca 명령: 탭 이름이 늦어도 목록은 기다리지 않고, 늦게 온 이름을 쓰며 겹쳐 실행하지 않는다', async () => {
+  let answer: (r: CliResult) => void = () => {}
+  let names = 0
+  const json = twoTabs('tab1', ['이름 하나', '이름 둘'])
+  CLI.run = (args) => {
+    if (kindOf(args) !== 'names') return Promise.resolve({ ok: true, json })
+    names++
+    return heldAnswer((r) => { answer = r })
+  }
+  const worker = await mount(host([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]))
+  assert.equal((await worker.request('sessions.get')).rows.length, 2)
+  await worker.request('sessions.refresh')
+  assert.equal(names, 1)
+  answer(namesFrom(json))
+  await until(() => lastPost(worker)?.rows.find((r) => r.key === 't2')?.title === '이름 둘')
+  assert.deepEqual((await worker.request('report.diagnostics')).errors, [])
+}, { cliWait: 50, names: 0 })
+
 test('진단 정보: 탭 정보를 읽었으면 tabs 가 ok, 명령이 없으면 none', async () => {
   fakeCli({ layout: okJson(layoutJson()) })
   try {

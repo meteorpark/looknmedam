@@ -124,3 +124,12 @@ test('실행기: 자식이 끝나지 않아도 상한 시간(시간 초과 + 1�
   }
   assert.deepEqual(await runner(throwing)(['x']), { ok: false, reason: 'error', message: '실행하지 못함 (EACCES)' })
 })
+
+test('실행기: 기본 시간 제한은 Orca 가 목록 하나에 스스로 쓰는 상한(저장소 5초 + 터미널 3초)보다 길다', async () => {
+  // 같거나 짧으면 Orca 가 곧 답할 명령을 우리가 먼저 끝내 "시간 초과 또는 중단 (SIGKILL)" 이 남는다 (0.20.1 까지는 5초)
+  for (const platform of ['darwin', 'win32']) {
+    const fake = fakeExec(() => ({ stdout: '{}' }))
+    await runner(fake.execFile, platform)(['terminal', 'list'])
+    assert.ok(Number(fake.calls[0].options.timeout) > 8_000, `${platform}: ${String(fake.calls[0].options.timeout)}`)
+  }
+})

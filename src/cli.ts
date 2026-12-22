@@ -11,7 +11,13 @@ import { existsSync } from 'node:fs'
 /** `orca <args>` 를 실행해 JSON 을 돌려준다. 못 찾음 = 'none', 실행·해석 실패 = 'error' */
 export type CliResult = { ok: true; json: unknown } | { ok: false; reason: 'none' | 'error'; message: string }
 
-const TIMEOUT_MS = 5_000
+/** Orca 는 목록 하나를 답하기 전에 저장소마다 git 작업 폴더를 확인하고(동시에, 길어야 5초. 넘으면 저장해 둔 목록으로 답한다)
+ *  이어서 터미널 목록을 확인한다(길어야 3초). 우리 상한이 이보다 짧으면 곧 답할 명령을 먼저 끊는다 (0.20.1 까지는 5초였다).
+ *  근거: stablyai/orca 의 RESOLVED_WORKTREE_REPO_TIMEOUT_MS, PTY_CONTROLLER_LIST_TIMEOUT_MS */
+const ORCA_LIST_MAX_MS = 5_000 + 3_000
+/** 명령이 켜지는 시간의 여유. Windows 는 cmd → orca.cmd → orca.exe → Orca 런타임을 차례로 띄운다 */
+const START_MS = 4_000
+const TIMEOUT_MS = ORCA_LIST_MAX_MS + START_MS
 /** 자식이 시간 초과 신호에도 끝나지 않을 때, 이만큼 더 기다린 뒤에는 끝난 것으로 치고 실패로 돌려준다 */
 const HARD_EXTRA_MS = 1_000
 const MAX_BUFFER = 8 * 1024 * 1024
