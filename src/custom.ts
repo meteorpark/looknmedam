@@ -1,7 +1,7 @@
 // 내 캐릭터: 사용자가 올린 그림으로 담이를 바꾼다 (순수 함수, DOM 을 쓰지 않아 Node 테스트가 된다).
 // 그림은 패널이 128px PNG/JPEG data URL 로 줄여 플러그인 저장소(storage:own)에 칸마다 따로(character.<칸>) 둔다.
-// GIF 는 한도 안이면 줄이지 않고 원본 그대로 둔다 (움직임이 남는다, #8). 넘으면 첫 장면만 PNG/JPEG 로 줄인다.
-// 값 하나 한도(256KiB)가 칸 하나에만 걸리고, 칸마다 따로 쓰니 연달아 올려도 서로 덮지 않는다. 밖으로 보내지 않는다.
+// GIF 는 한도 안이면 줄이지 않고 원본 그대로 둔다 (움직임이 남는다, #8). 넘으면 움직이는 WebP 로 줄인다 (gif.ts, #11).
+// 저장 한도(MAX_SAVE_CHARS)가 칸 하나에만 걸리고, 칸마다 따로 쓰니 연달아 올려도 서로 덮지 않는다. 밖으로 보내지 않는다.
 // 올린 SVG 도 패널에서 PNG 로 바꿔 저장하므로, 화면에는 <img> 로만 그린다 (그림 안의 스크립트가 돌 수 없다).
 import { DAM, type Art } from './characters'
 import { esc, EYE } from './chips'
@@ -15,10 +15,15 @@ export type CustomArt = Partial<Record<Slot, string>>
 export const keyOf = (s: Slot): string => `character.${s}`
 export const isCharacterKey = (key: string): boolean => SLOTS.some((s) => keyOf(s) === key)
 
-/** 저장소 값 하나 한도는 256KiB (칸 하나). 넉넉히 남기고 자른다 */
+/** 저장된 그림을 읽을 때의 길이 한도 (저장소 값 하나 한도 256KiB 안) */
 export const MAX_IMAGE_CHARS = 200_000
+/** 새로 저장할 때의 길이 한도. 패널이 Orca 에 보내는 요청 하나는 64KiB 까지라, 저장소 한도보다 먼저 걸린다
+ *  (Orca 1.4.320 에서 잰 값: storage.set 의 값 65,429자까지, 넘으면 too_large. #11). 칸 이름과 요청 모양의 몫을 남긴다 */
+export const MAX_SAVE_CHARS = 60_000
 /** 올린 그림을 줄여 저장하는 한 변 길이(px). 가장 큰 캐릭터(48px)를 2배 화면에 그려도 남는다. 안내 문구의 권장 크기와 같다 */
 export const PICTURE_PX = 128
+/** 줄인 GIF 의 한 변 길이(px). 가장 큰 캐릭터(48px)를 2배 화면에 그리는 크기. 장면이 많아 멈춘 그림보다 작게 한다 */
+export const MOVING_PX = 96
 const DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/
 
 export function isImageDataUrl(v: unknown): v is string {
@@ -26,9 +31,9 @@ export function isImageDataUrl(v: unknown): v is string {
 }
 
 /** 올린 GIF 를 줄이지 않고 그대로 저장할 수 있는가: GIF 이고, 한도 안의 GIF data URL 일 때만.
- *  canvas 로 줄이면 첫 장면만 남아 멈춘 그림이 된다. 정사각형이 아니어도 화면에서 object-fit:cover 로 채운다 */
+ *  canvas 로 줄이면 첫 장면만 남으므로, 넘는 것은 gif.ts 가 장면마다 줄인다. 정사각형이 아니어도 화면에서 object-fit:cover 로 채운다 */
 export function keepsGif(type: string, dataUrl: unknown): dataUrl is string {
-  return type === 'image/gif' && isImageDataUrl(dataUrl) && dataUrl.startsWith('data:image/gif;')
+  return type === 'image/gif' && isImageDataUrl(dataUrl) && dataUrl.length <= MAX_SAVE_CHARS && dataUrl.startsWith('data:image/gif;')
 }
 
 /** 저장소에서 칸마다 읽은 값({칸: 값})을 검사한다. 쓸 그림이 하나도 없으면 null (담이) */
@@ -58,6 +63,24 @@ export function artOf(custom: CustomArt | null): Art {
 export function coverCrop(w: number, h: number): { sx: number; sy: number; size: number } {
   const size = Math.min(w, h)
   return { sx: Math.round((w - size) / 2), sy: Math.round((h - size) / 2), size }
+}
+
+/** 칸마다 가장 나중에 시킨 일을 가린다. 번호는 시킨 차례대로 커진다.
+ *  take 는 이 일이 칸을 맡는다는 뜻이고, 더 나중 일이 이미 맡았으면 false. 거절된 파일은 take 하지 않아 하던 일이 이어진다 */
+export function slotJobs(): { next(): number; take(slot: Slot, job: number): boolean; isLast(slot: Slot, job: number): boolean; isOlder(slot: Slot, job: number): boolean } {
+  let count = 0
+  const last: Partial<Record<Slot, number>> = {}
+  const isOlder = (slot: Slot, job: number) => job < (last[slot] ?? 0)
+  return {
+    next: () => ++count,
+    take(slot, job) {
+      if (isOlder(slot, job)) return false
+      last[slot] = job
+      return true
+    },
+    isLast: (slot, job) => last[slot] === job,
+    isOlder
+  }
 }
 
 /** 칩의 캐릭터 크기. 보통은 예전부터 쓰던 크기 그대로다 */
@@ -240,7 +263,7 @@ export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
   return (
     `<section aria-labelledby="charT"><h4 id="charT">${esc(m.charTitle)}</h4>` +
     `<p>${esc(m.charHint)}</p><p>${esc(m.charSizeHint)}</p><div class="slots">${slots}</div>` +
-    `<div id="charErr" role="alert"></div>` +
+    `<div id="charBusy" role="status"></div><div id="charErr" role="alert"></div>` +
     (custom ? `<div class="sec-foot"><button type="button" id="resetDam">${esc(m.resetDam)}</button></div>` : '') +
     `</section>`
   )

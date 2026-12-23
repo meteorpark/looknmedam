@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml } from './chips'
-import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, stepKeep } from './custom'
+import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep } from './custom'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
@@ -371,7 +371,7 @@ test('keepsGif: 한도 안의 GIF data URL 만 줄이지 않고 그대로 둔다
   assert.equal(keepsGif('image/gif', gif), true)
   assert.equal(keepsGif('image/png', gif), false) // GIF 가 아닌 파일
   assert.equal(keepsGif('image/gif', 'data:image/png;base64,iVBORw0KGgo='), false) // 확장자만 GIF
-  assert.equal(keepsGif('image/gif', 'data:image/gif;base64,' + 'A'.repeat(MAX_IMAGE_CHARS)), false) // 한도를 넘음 → 멈춘 그림으로 줄인다
+  assert.equal(keepsGif('image/gif', 'data:image/gif;base64,' + 'A'.repeat(MAX_SAVE_CHARS)), false) // 한도를 넘음 → 움직이는 WebP 로 줄인다 (gif.ts)
   assert.equal(keepsGif('image/gif', null), false)
   // 그대로 둔 GIF 는 다시 읽을 때도 그림으로 받아들인다
   assert.ok(parseCustom({ all: gif }))
@@ -382,4 +382,21 @@ test('작업 중 글자는 숨 쉬듯 움직이고, 움직임 줄이기에서는
   assert.match(css, /\.st-working \.st \{[^}]*animation:breathe/)
   assert.match(css, /@keyframes breathe/)
   assert.match(css, /prefers-reduced-motion: reduce\) \{ [^}]*\.st-working \.st \{ animation:none/)
+})
+
+test('칸마다 나중에 고른 그림만 남기고, 거절된 파일은 하던 일을 멈추게 하지 않는다 (#11)', () => {
+  const jobs = slotJobs()
+  const first = jobs.next()
+  assert.ok(jobs.take('all', first))
+  jobs.next() // 거절된 파일: 번호만 받고 칸을 맡지 않는다
+  assert.ok(jobs.isLast('all', first))
+  assert.ok(jobs.take('done', jobs.next())) // 다른 칸의 일
+  assert.ok(jobs.isLast('all', first))
+  const slow = jobs.next()
+  const quick = jobs.next()
+  assert.ok(jobs.take('all', quick)) // 나중에 골랐지만 먼저 읽혔다
+  assert.equal(jobs.isLast('all', first), false)
+  assert.equal(jobs.take('all', slow), false)
+  assert.ok(jobs.isOlder('all', slow))
+  assert.ok(jobs.isLast('all', quick))
 })

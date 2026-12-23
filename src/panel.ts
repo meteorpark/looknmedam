@@ -5,7 +5,8 @@ import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { changedAt, closedHtml, esc, firstFit, listItems, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, coverCrop, keepsGif, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_IMAGE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, PICTURE_PX, settingsHtml, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
+import { artOf, coverCrop, keepsGif, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, settingsHtml, slotJobs, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
+import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -140,7 +141,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 /* 아이콘 세 개(⚙ 💬 ☆)는 너비 26px (눌러지는 곳 24px 이상) */
 #foot #setBtn, #foot #reportBtn, #foot #starBtn { padding:0 6px; } #foot #setBtn svg, #foot #reportBtn svg, #foot #starBtn svg { display:block; }
 #foot #starBtn { margin-right:auto; }
-#charErr { color:var(--orca-destructive, #e03131); font-size:11px; margin-top:6px; } #charErr:empty { display:none; }
+#charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
 .body { flex:1; min-width:0; display:flex; flex-direction:column; }
 .line { display:flex; align-items:baseline; gap:8px; min-width:0; }
@@ -500,6 +501,7 @@ function renderChar(): void {
   if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
   box.innerHTML = html
   charShown = html
+  showNotes()
 }
 
 function openChar(): void {
@@ -512,7 +514,8 @@ function openChar(): void {
 
 function closeChar(focusButton: boolean): void {
   setOpen = false
-  charError('')
+  for (const [s, n] of slotNotes) if (!n.busy) slotNotes.delete(s)
+  showNotes()
   render()
   // 숨어 있는 동안 fitTabs 는 높이 0 으로 재므로, 탭이 다시 보이는 이 작업 안에서 다시 잰다 (깜빡이지 않게)
   fitTabs()
@@ -656,80 +659,165 @@ async function loadCustom(): Promise<void> {
   useCustom(got)
 }
 
-function charError(text: string): void {
-  const el = document.getElementById('charErr')
-  if (el) el.textContent = text
+/** 칸마다 지금 알릴 말. busy 는 진행 중이라는 안내, 아니면 오류. 한 칸의 일이 다른 칸의 말을 지우지 않는다 */
+const slotNotes = new Map<Slot, { text: string; busy: boolean }>()
+function showNotes(): void {
+  for (const [id, busy] of [['charBusy', true], ['charErr', false]] as const) {
+    const el = document.getElementById(id)
+    const text = [...new Set([...slotNotes.values()].filter((n) => n.busy === busy).map((n) => n.text))].join('\n')
+    if (el && el.textContent !== text) el.textContent = text
+  }
+}
+function note(slot: Slot, text: string | null, busy = false): void {
+  if (text) slotNotes.set(slot, { text, busy })
+  else slotNotes.delete(slot)
+  showNotes()
 }
 
-/** 칸 하나만 바꾼다 (url 이 null 이면 뺀다). 칸마다 키가 달라 연달아 바꿔도 서로 덮지 않는다 */
-async function saveSlot(slot: Slot, url: string | null): Promise<void> {
-  charError('')
+/** 칸 하나만 바꾼다 (url 이 null 이면 뺀다). 칸마다 키가 달라 연달아 바꿔도 서로 덮지 않는다.
+ *  after 는 저장한 뒤 남길 말, failed 는 저장하지 못했을 때의 말 */
+async function saveSlot(slot: Slot, url: string | null, job: number, failed: string, after: string | null = null): Promise<void> {
+  let text = after
   try {
     if (url) await orca.storage.set(keyOf(slot), url)
     else await orca.storage.delete(keyOf(slot))
   } catch (e) {
     console.warn('looknmedam: could not save picture', e)
-    charError(m.charSaveError)
+    text = failed
   }
+  // 알릴 말이 없으면 진행 안내만 지운다: 그 사이 거절된 다른 파일의 말은 남긴다
+  if (jobs.isLast(slot, job) && (text || slotNotes.get(slot)?.busy)) note(slot, text)
   await loadCustom()
 }
 
 async function resetDam(): Promise<void> {
-  charError('')
+  for (const s of SLOTS) {
+    jobs.take(s, jobs.next())
+    note(s, null)
+  }
   await Promise.all(SLOTS.map((s) => orca.storage.delete(keyOf(s)).catch(() => {})))
   await loadCustom()
 }
 
 const SIZE = PICTURE_PX
-/** 올린 그림을 128px 정사각형 PNG(크면 JPEG) data URL 로 줄인다. SVG 도 여기서 그림으로 바뀐다.
- *  GIF 는 한도 안이면 줄이지 않고 그대로 돌려준다 (움직임이 남는다). 한도를 넘은 GIF 를 멈춘 그림으로 줄였으면 still */
-function shrink(file: File): Promise<{ url: string; still: boolean }> {
+/** 읽는 그림 파일의 크기 한도 */
+const MAX_FILE_BYTES = 20 * 1024 * 1024
+
+/** 그림을 가운데 정사각형으로 잘라 한 변 px 인 canvas 에 그린다 */
+function squareCanvas(pic: CanvasImageSource, w: number, h: number, px: number): HTMLCanvasElement {
+  const { sx, sy, size } = coverCrop(w, h)
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = px
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('canvas')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(pic, sx, sy, size, size, 0, 0, px, px)
+  return canvas
+}
+
+function readDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type) || file.size > 20 * 1024 * 1024) return reject(new Error('type'))
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('read'))
-    reader.onload = () => {
-      const pic = new Image()
-      pic.onerror = () => reject(new Error('decode'))
-      pic.onload = () => {
-        try {
-        // 읽을 수 있는 GIF 인지는 위에서 그림으로 열어 봤다
-        if (keepsGif(file.type, reader.result)) return resolve({ url: reader.result, still: false })
-        const w = pic.naturalWidth || SIZE
-        const h = pic.naturalHeight || SIZE
-        const { sx, sy, size } = coverCrop(w, h)
-        const canvas = document.createElement('canvas')
-        canvas.width = canvas.height = SIZE
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return reject(new Error('canvas'))
-        ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(pic, sx, sy, size, size, 0, 0, SIZE, SIZE)
-        let url = canvas.toDataURL('image/png')
-        if (url.length > MAX_IMAGE_CHARS) url = canvas.toDataURL('image/jpeg', 0.85)
-        if (url.length > MAX_IMAGE_CHARS) return reject(new Error('size'))
-        resolve({ url, still: file.type === 'image/gif' })
-        } catch (e) {
-          reject(e) // 오염된 canvas(SecurityError) 등
-        }
-      }
-      pic.src = reader.result as string
-    }
+    reader.onload = () => resolve(reader.result as string)
     reader.readAsDataURL(file)
   })
 }
 
+function openPicture(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const pic = new Image()
+    pic.onerror = () => reject(new Error('decode'))
+    pic.onload = () => resolve(pic)
+    pic.src = url
+  })
+}
+
+/** 큰 GIF 를 96px 의 움직이는 WebP 로 줄인다 (#11). 하지 못하면 null */
+async function shrinkGif(gif: Gif, stopped: () => boolean): Promise<string | null> {
+  try {
+    const screen = document.createElement('canvas')
+    screen.width = gif.width
+    screen.height = gif.height
+    const ctx = screen.getContext('2d')
+    if (!ctx) return null
+    const whole = ctx.createImageData(gif.width, gif.height)
+    const toThumb = (pixels: Uint8ClampedArray) => {
+      whole.data.set(pixels)
+      ctx.putImageData(whole, 0, 0)
+      return squareCanvas(screen, gif.width, gif.height, MOVING_PX)
+    }
+    const encode = (thumb: HTMLCanvasElement, quality: number) => {
+      const url = thumb.toDataURL('image/webp', quality)
+      return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0))
+    }
+    return await movingWebp(gif, MOVING_PX, toThumb, encode, MAX_SAVE_CHARS, stopped)
+  } catch (e) {
+    console.warn('looknmedam: could not shrink the GIF', e)
+    return null
+  }
+}
+
+/** 올린 그림을 128px 정사각형 PNG(크면 JPEG) data URL 로 줄인다. SVG 도 여기서 그림으로 바뀐다.
+ *  GIF 는 한도 안이면 그대로, 넘으면 움직이는 WebP 로 줄인다. 움직이던 GIF 를 멈춘 그림으로밖에 줄이지 못했으면 still.
+ *  opened: 읽을 수 있는 그림임을 확인했을 때 (이 일이 뒤로 밀렸으면 false). 읽지 못한 파일은 하던 일을 멈추게 하지 않는다.
+ *  slow: 오래 걸리는 일을 시작할 때. 뒤에 시킨 일이 있어 그만뒀으면 null */
+async function shrink(file: File, on: { opened: () => boolean; slow: () => void; stopped: () => boolean }): Promise<{ url: string; still: boolean } | null> {
+  // GIF 인지는 내용으로 본다: file.type 은 확장자로 정해져서 비어 있거나 틀릴 수 있다
+  const isGifFile = isGif(new Uint8Array(await file.slice(0, 6).arrayBuffer()))
+  if (!isGifFile && !/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) throw new Error('type')
+  let bytes: Uint8Array | null = null
+  let source: string
+  if (isGifFile) {
+    bytes = new Uint8Array(await file.arrayBuffer())
+    source = gifDataUrl(bytes)
+  } else source = await readDataUrl(file)
+  const pic = await openPicture(source)
+  if (!on.opened()) return null
+  let still = false
+  if (bytes) {
+    // 읽을 수 있는 GIF 인지는 위에서 그림으로 열어 봤다
+    if (keepsGif('image/gif', source)) return { url: source, still }
+    on.slow()
+    const gif = parseGif(bytes)
+    const url = gif && (await shrinkGif(gif, on.stopped))
+    if (on.stopped()) return null
+    if (url) return { url, still }
+    still = gif?.frames.length !== 1 // 처음부터 한 장면뿐인 GIF 는 멈춘 그림이 맞다
+  }
+  const canvas = squareCanvas(pic, pic.naturalWidth || SIZE, pic.naturalHeight || SIZE, SIZE)
+  let url = canvas.toDataURL('image/png')
+  if (url.length > MAX_SAVE_CHARS) url = canvas.toDataURL('image/jpeg', 0.85)
+  if (url.length > MAX_SAVE_CHARS) throw new Error('size')
+  return { url, still }
+}
+
+/** GIF 를 줄이는 동안 같은 칸에 다른 그림을 고르거나 뺐으면 나중에 시킨 쪽만 남긴다 */
+const jobs = slotJobs()
+
 async function putPicture(slot: Slot, file: File | undefined): Promise<void> {
   if (!file) return
-  let got: { url: string; still: boolean }
+  const job = jobs.next()
+  const size = fileSizeText(file.size)
+  if (file.size > MAX_FILE_BYTES) return note(slot, m.charTooBig(size, fileSizeText(MAX_FILE_BYTES)))
+  let got: { url: string; still: boolean } | null
   try {
-    got = await shrink(file)
+    got = await shrink(file, {
+      opened: () => {
+        if (!jobs.take(slot, job)) return false
+        note(slot, null) // 앞서 남은 말
+        return true
+      },
+      slow: () => note(slot, m.gifShrinking(size), true),
+      stopped: () => !jobs.isLast(slot, job)
+    })
   } catch {
-    charError(m.charError)
+    if (!jobs.isOlder(slot, job)) note(slot, m.charError)
     return
   }
-  await saveSlot(slot, got.url)
-  // 저장은 됐지만 GIF 가 커서 움직이지 않는다는 것을 알린다 (saveSlot 이 오류 글자를 지운 뒤에 적는다)
-  if (got.still && !document.getElementById('charErr')?.textContent) charError(m.gifStill)
+  if (!got || !jobs.isLast(slot, job)) return
+  // 저장은 됐지만 움직이지 않으면 그것을 알린다
+  await saveSlot(slot, got.url, job, m.charSaveError(size), got.still ? m.gifStill(size) : null)
 }
 
 let pickSlot: Slot = 'all'
@@ -836,7 +924,10 @@ function charClick(t: HTMLElement): boolean {
   const clear = t.closest<HTMLElement>('[data-clear]')
   if (clear) {
     const slot = clear.dataset.clear as Slot
-    void saveSlot(slot, null).then(() => document.querySelector<HTMLElement>(`[data-pick="${slot}"]`)?.focus())
+    const job = jobs.next()
+    jobs.take(slot, job)
+    note(slot, null)
+    void saveSlot(slot, null, job, m.charClearError).then(() => document.querySelector<HTMLElement>(`[data-pick="${slot}"]`)?.focus())
     return true
   }
   return false
