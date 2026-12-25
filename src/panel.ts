@@ -107,10 +107,20 @@ body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:
 .ord li span { flex:1; font-size:12px; }
 .ord li i { width:7px; height:7px; border-radius:50%; }
 .ord button { font-size:13px !important; width:22px; padding:1px 0 !important; }
-/* 캐릭터 크기: 나란히 붙은 버튼 셋, 고른 것만 밝게 */
+/* 캐릭터 크기(다섯)·진하기(셋): 나란히 붙은 버튼, 고른 것만 밝게 */
 .sizes { display:flex; gap:2px; margin-top:6px; padding:2px; border-radius:9px; background:var(--tab-hover); }
 #set .sizes button { flex:1; padding:4px 6px; border-radius:7px; font-size:11px; color:var(--chip-fg); }
 #set .sizes button[aria-pressed="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); font-weight:600; }
+/* 크기는 다섯이라 똑같이 나누지 않고 글자 길이에 맞춰 나눈다 (긴 이름이 두 줄로 꺾이지 않게).
+   한 줄에 다 들어가지 않는 좁은 패널에서는 버튼이 다음 줄로 넘어가고, 패널이 옆으로 넘치지 않는다 (#13) */
+.sizes.fit { flex-wrap:wrap; } #set .sizes.fit button { flex:1 1 auto; }
+/* 고른 버튼만 굵은 글씨라 너비가 달라진다 (영어는 굵은 쪽이, 한글은 띄어 쓴 이름에서 보통 쪽이 조금 넓다).
+   모든 버튼이 두 굵기의 너비를 미리 차지해 두어 (보이지 않는 ::before·::after), 크기를 고를 때마다 버튼이 밀리거나 줄바꿈이 바뀌지 않게 한다 */
+#set .sizes.fit button::before, #set .sizes.fit button::after { content:attr(data-label); display:block; height:0; overflow:hidden; visibility:hidden; }
+#set .sizes.fit button::before { font-weight:400; } #set .sizes.fit button::after { font-weight:600; }
+/* 캐릭터 크기 미리보기 (#13): 목록의 칩과 같은 모양·크기라 고르면 바로 보인다. 누르는 곳이 아니라 가리킴·눌림 표시가 없고, 상태 글자도 숨 쉬지 않는다
+   (.chip 까지 적어 아래의 .st-working .st 보다 우선순위를 높인다) */
+.size-demo { margin-top:8px; pointer-events:none; } .size-demo .chip .st { animation:none; }
 /* 보고 있는 워크스페이스 색: 동그란 견본(테마별 색) + 직접 고르기, 미리보기는 보고 있는 칩과 같은 배경·글자색 */
 .swatches { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:2px; }
 #set .vsw { box-sizing:border-box; width:20px; height:20px; padding:0; border-radius:50%; background:var(--sw-l); box-shadow:inset 0 0 0 1px rgba(0,0,0,.12); }

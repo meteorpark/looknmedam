@@ -155,7 +155,7 @@ for (const s of SHOTS) {
   if (s.settings) {
     await inFrame("document.getElementById('setBtn').click()")
     await inFrame('await ' + PICTURE)
-    for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip .art.badge img').length === 6")); i++) await sleep(50)
+    for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('#list .chip .art.badge img').length === 6")); i++) await sleep(50)
     await inFrame("document.activeElement?.blur()")
   }
   await sleep(200)

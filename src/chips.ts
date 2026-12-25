@@ -53,6 +53,9 @@ export function subHtml(row: Row, now: number, lang: Lang): string {
 /** 보고 있는 워크스페이스 표시 (설정 화면 미리보기도 쓴다) */
 export const EYE = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M1.4 8s2.4-4.6 6.6-4.6S14.6 8 14.6 8s-2.4 4.6-6.6 4.6S1.4 8 1.4 8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/></svg>'
 
+/** 칩의 캐릭터 자리. 내 그림(<img>)이면 상태 표시(badge)를 단다. 설정 화면의 크기 미리보기도 쓴다 (#13) */
+export const artHtml = (picture: string): string => `<span class="art${picture.startsWith('<img') ? ' badge' : ''}">${picture}</span>`
+
 export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
   const m = t(lang)
   const cat = categoryOf(row)
@@ -79,7 +82,7 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang): string {
     : ''
   return (
     `<div class="chip st-${look}${row.here ? ' here' : ''}${behind ? ' behind' : ''}" data-open="${key}" role="button" tabindex="0" title="${tip}">` +
-    `<span class="art${picture.startsWith('<img') ? ' badge' : ''}">${picture}</span>` +
+    artHtml(picture) +
     `<span class="body"><span class="line">${row.here && !behind ? `<span class="eye" aria-hidden="true">${EYE}</span>` : ''}<span class="name">${esc(cut(title, 40))}</span></span>` +
     subHtml(row, now, lang) +
     preview +

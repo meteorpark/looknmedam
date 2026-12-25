@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml } from './chips'
-import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep } from './custom'
+import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep } from './custom'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
@@ -79,29 +79,116 @@ test('설정 화면: 여섯 칸(모든 상태 + 다섯 상태), 넣은 칸만 �
 
 test('캐릭터 크기: 저장 값 검사(모르는 값은 보통), 크기별 CSS 변수', () => {
   assert.equal(SIZE_KEY, 'size')
-  for (const ok of ['normal', 'large', 'xlarge'] as const) assert.equal(parseSize(ok), ok)
-  for (const bad of [null, undefined, 'huge', 36, {}, ['large']]) assert.equal(parseSize(bad), 'normal')
-  assert.deepEqual(SIZE_PX, { normal: 28, large: 36, xlarge: 48 })
+  for (const ok of ['normal', 'large', 'xlarge', 'xxlarge', 'xxxlarge'] as const) assert.equal(parseSize(ok), ok)
+  for (const bad of [null, undefined, 'huge', 'XLARGE', 'xxxxlarge', 36, 64, {}, ['large']]) assert.equal(parseSize(bad), 'normal')
+  assert.deepEqual(SIZE_PX, { normal: 28, large: 36, xlarge: 48, xxlarge: 64, xxxlarge: 80 })
   // 보통은 지금까지의 크기 그대로 (그림 28px, 상태 표시 12px·글자 8px)
   assert.deepEqual(sizeVars('normal'), { '--art': '28px', '--badge': '12px', '--badge-font': '8px' })
   // 내 그림의 상태 표시도 같은 비율로 커진다
   assert.deepEqual(sizeVars('large'), { '--art': '36px', '--badge': '15px', '--badge-font': '10px' })
   assert.deepEqual(sizeVars('xlarge'), { '--art': '48px', '--badge': '21px', '--badge-font': '14px' })
+  // 더 큰 두 단계도 같은 비율 (#13)
+  assert.deepEqual(sizeVars('xxlarge'), { '--art': '64px', '--badge': '27px', '--badge-font': '18px' })
+  assert.deepEqual(sizeVars('xxxlarge'), { '--art': '80px', '--badge': '34px', '--badge-font': '23px' })
 })
 
-test('설정 화면 크기 부분: 세 단계 중 지금 크기만 눌린 상태로, 내 캐릭터와 순서 사이에', () => {
-  const ko = sizeSectionHtml('large', 'ko')
+test('캐릭터 크기: 0.22 까지 저장한 값은 이름도 크기도 그대로이고, 더 큰 단계는 그 뒤에 붙는다 (#13)', () => {
+  // 예전 버전이 저장소·localStorage 에 둔 값 → 같은 이름, 같은 px (업데이트해도 고른 크기가 바뀌지 않는다)
+  const before = { normal: 28, large: 36, xlarge: 48 }
+  for (const [name, px] of Object.entries(before)) {
+    assert.equal(parseSize(name), name)
+    assert.equal(SIZE_PX[parseSize(name)], px)
+  }
+  assert.deepEqual(SIZES.slice(0, 3), Object.keys(before))
+  // 버튼은 작은 것부터 큰 것 순서이고, 같은 크기가 없다
+  const px = SIZES.map((s) => SIZE_PX[s])
+  assert.deepEqual(px, [...new Set(px)].sort((a, b) => a - b))
+  // '아주 크게'(48px)보다 큰 단계가 있다
+  assert.deepEqual(px.filter((v) => v > before.xlarge), [64, 80])
+})
+
+test('설정 화면 크기 부분: 다섯 단계 중 지금 크기만 눌린 상태로, 내 캐릭터와 순서 사이에', () => {
+  const ko = sizeSectionHtml('large', null, 'ko')
   assert.match(ko, /<h4 id="sizeT">캐릭터 크기<\/h4>/)
   assert.equal(ko.split('aria-labelledby="sizeT"').length - 1, 1) // 이름표는 section 에 한 번만
-  assert.match(ko, /data-size="normal" aria-pressed="false">보통</)
-  assert.match(ko, /data-size="large" aria-pressed="true">크게</)
-  assert.match(ko, /data-size="xlarge" aria-pressed="false">아주 크게</)
-  assert.match(sizeSectionHtml('normal', 'en'), /data-size="normal" aria-pressed="true">Normal<.*data-size="xlarge" aria-pressed="false">Extra large</)
-  assert.match(sizeSectionHtml('xlarge', 'zh'), /角色大小.*data-size="xlarge" aria-pressed="true">特大</)
-  assert.match(sizeSectionHtml('normal', 'ja'), /キャラクターの大きさ.*>標準<.*>大<.*>特大</)
+  assert.equal(ko.split('data-size=').length - 1, 5)
+  assert.equal(ko.split('aria-pressed="true"').length - 1, 1)
+  assert.match(ko, /data-size="normal" aria-pressed="false"[^>]*>보통</)
+  assert.match(ko, /data-size="large" aria-pressed="true"[^>]*>크게</)
+  assert.match(ko, /data-size="xlarge" aria-pressed="false"[^>]*>아주 크게</)
+  assert.match(ko, /data-size="xxlarge" aria-pressed="false"[^>]*>훨씬 크게</)
+  assert.match(ko, /data-size="xxxlarge" aria-pressed="false"[^>]*>가장 크게</)
+  assert.match(sizeSectionHtml('normal', null, 'en'), /data-size="normal" aria-pressed="true"[^>]*>Normal<.*data-size="xlarge" aria-pressed="false"[^>]*>Extra large<.*data-size="xxlarge" aria-pressed="false"[^>]*>Huge<.*data-size="xxxlarge" aria-pressed="false"[^>]*>Largest</)
+  // 중국어·일본어는 特大 다음이 超特大 라서 이름만으로도 순서가 보인다
+  assert.match(sizeSectionHtml('xlarge', null, 'zh'), /角色大小.*>标准<.*>大<.*data-size="xlarge" aria-pressed="true"[^>]*>特大<.*>超特大<.*>最大</)
+  assert.match(sizeSectionHtml('xxxlarge', null, 'ja'), /キャラクターの大きさ.*>標準<.*>大<.*>特大<.*>超特大<.*data-size="xxxlarge" aria-pressed="true"[^>]*>最大</)
+  // 네 언어 모두 다섯 이름이 서로 다르다
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) assert.equal(new Set(SIZES.map((s) => t(lang).size[s])).size, 5, lang)
   const all = settingsHtml(null, DEFAULT_ORDER, 'xlarge', DEFAULT_VIEW, null, 'ko')
   assert.ok(all.indexOf('id="charT"') < all.indexOf('id="sizeT"') && all.indexOf('id="sizeT"') < all.indexOf('id="orderT"'))
   assert.match(all, /data-size="xlarge" aria-pressed="true"/)
+})
+
+test('크기 미리보기: 버튼 바로 아래에 목록의 칩과 같은 모양으로 지금 캐릭터와 고른 크기를 보여 준다 (#13)', () => {
+  const html = sizeSectionHtml('xxlarge', null, 'ko')
+  assert.ok(html.indexOf('data-size="xxxlarge"') < html.indexOf('class="size-demo"')) // 버튼 다음: 미리보기 높이가 바뀌어도 버튼은 밀리지 않는다
+  const demo = html.slice(html.indexOf('<div class="size-demo"'))
+  assert.equal(html.split('class="size-demo"').length - 1, 1)
+  // 목록의 칩과 같은 클래스로 그린다: 크기는 패널 CSS 의 .art(--art) 하나가 정하므로 목록과 어긋날 수 없다
+  assert.ok(demo.startsWith('<div class="size-demo" aria-hidden="true"><div class="chip st-working"><span class="art">'))
+  const artPart = (chip: string) => chip.match(/<span class="art[^"]*">.*?<\/span><span class="body">/)?.[0]
+  assert.ok(artPart(demo))
+  assert.equal(artPart(demo), artPart(chipHtml(row('working'), 0, DAM, 'ko')))
+  // 제목, 고른 크기의 이름과 px, 상태 글자
+  assert.match(demo, /<span class="name">미리보기<\/span>/)
+  assert.match(demo, /<span class="sub"><span class="ws">훨씬 크게<\/span><span class="rest">&nbsp;· 64px<\/span><\/span>/)
+  assert.match(demo, /<span class="side"><span class="st">작업 중<\/span><\/span>/)
+  // 고른 크기마다 그 이름과 px, 네 언어 모두
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) {
+    assert.ok(t(lang).sizeDemo.length > 0, lang)
+    for (const s of SIZES) {
+      const each = sizeSectionHtml(s, null, lang)
+      assert.ok(each.includes(`<span class="name">${t(lang).sizeDemo}</span>`), `${lang} ${s}`)
+      assert.ok(each.includes(`<span class="ws">${t(lang).size[s]}</span><span class="rest">&nbsp;· ${SIZE_PX[s]}px</span>`), `${lang} ${s}`)
+    }
+  }
+})
+
+test('크기 미리보기: 내 그림을 넣었으면 그 그림과 상태 표시로 그리고, 누르는 곳이 아니다 (#13)', () => {
+  // 작업 중 그림 → 공통 그림 → 담이 순서 (목록의 작업 중 칩과 같다)
+  const mine = sizeSectionHtml('xxxlarge', { all: PNG, working: JPG }, 'en')
+  assert.match(mine, /class="size-demo" aria-hidden="true"><div class="chip st-working"><span class="art badge"><img src="data:image\/jpeg/)
+  assert.match(sizeSectionHtml('normal', { all: PNG }, 'en'), /class="chip st-working"><span class="art badge"><img src="data:image\/png/)
+  assert.match(sizeSectionHtml('normal', { done: PNG }, 'en'), /class="chip st-working"><span class="art"><svg/)
+  // 설정 화면 전체에서도 내 그림으로
+  assert.match(settingsHtml({ all: PNG }, DEFAULT_ORDER, 'large', DEFAULT_VIEW, null, 'ko'), /class="size-demo"[^>]*><div class="chip st-working"><span class="art badge"><img src="data:image\/png/)
+  // 칩처럼 보이지만 누르는 곳이 아니다: 여는 표시·포커스·버튼이 없고 화면 낭독기에도 읽히지 않는다 (크기는 눌린 버튼이 알린다)
+  const demo = mine.slice(mine.indexOf('<div class="size-demo"'))
+  for (const no of ['data-open', 'data-size', 'tabindex', 'role=', '<button', 'title=']) assert.ok(!demo.includes(no), no)
+  assert.ok(demo.startsWith('<div class="size-demo" aria-hidden="true">'))
+})
+
+test('크기 미리보기·버튼 줄의 CSS: 목록과 같은 --art 로 커지고, 미리보기는 누름에 반응하지 않고, 버튼은 좁으면 다음 줄로 넘어간다 (#13)', () => {
+  const css = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  // 목록의 칩과 미리보기 칩의 캐릭터 크기는 같은 변수 하나
+  assert.match(css, /\n\.art \{[^}]*width:var\(--art, 28px\); height:var\(--art, 28px\);/)
+  assert.match(css, /\.size-demo \{[^}]*pointer-events:none;[^}]*\}/)
+  // 상태 글자는 숨 쉬지 않는다: 뒤에 오는 .st-working .st (클래스 둘)보다 우선순위가 높아야 한다 (클래스 셋)
+  assert.match(css, /\.size-demo \.chip \.st \{ animation:none; \}/)
+  assert.match(css, /\n\.st-working \.st \{[^}]*animation:breathe/)
+  // 다섯 버튼: 글자 길이만큼씩 나누고, 한 줄에 안 들어가면 다음 줄로 (패널이 옆으로 넘치지 않는다)
+  assert.match(css, /\.sizes\.fit \{ flex-wrap:wrap; \}/)
+  assert.match(css, /#set \.sizes\.fit button \{ flex:1 1 auto; \}/)
+  assert.match(sizeSectionHtml('normal', null, 'en'), /<div class="sizes fit"><button type="button" data-size="normal"/)
+  // 고른 버튼만 굵은 글씨라, 모든 버튼이 보통·굵은 글씨 너비를 미리 차지한다 (고를 때마다 버튼이 밀리지 않게).
+  // 그 너비는 버튼의 data-label 로 재므로 보이는 이름과 같아야 한다
+  assert.match(css, /#set \.sizes\.fit button::before, #set \.sizes\.fit button::after \{ content:attr\(data-label\); display:block; height:0; overflow:hidden; visibility:hidden; \}/)
+  assert.match(css, /#set \.sizes\.fit button::before \{ font-weight:400; \} #set \.sizes\.fit button::after \{ font-weight:600; \}/)
+  assert.match(css, /#set \.sizes button\[aria-pressed="true"\] \{[^}]*font-weight:600;/)
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) {
+    const html = sizeSectionHtml('large', null, lang)
+    for (const s of SIZES) assert.ok(html.includes(`data-size="${s}" aria-pressed="${s === 'large'}" data-label="${t(lang).size[s]}">${t(lang).size[s]}</button>`), `${lang} ${s}`)
+  }
 })
 
 // ── 보고 있는 워크스페이스 색 (#7) ─────────────────────────────────────────
