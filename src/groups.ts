@@ -51,21 +51,30 @@ export function withoutFolds(folds: Folds, keys: readonly string[]): Folds {
 }
 
 /** 저장소 읽기가 겹치면 마지막에 시작한 것만 쓴다 (늦게 온 옛 값이 화면을 덮지 않게). 못 읽으면 지금 값을 둔다.
- *  drop: 사람이 값을 바꿨다. 지금 읽는 중인 값은 더 옛것이라 버린다 */
+ *  run 이 준 약속은 자기 읽기가 아니라 유효한(마지막) 읽기가 끝날 때 끝난다.
+ *  drop: 사람이 값을 바꿨다. 지금 읽는 중인 값은 더 옛것이라 버리고, 기다리던 쪽도 놓아준다 */
 export function latestRead(read: () => Promise<unknown>, use: (v: unknown) => void): { run(): Promise<void>; drop(): void } {
   let last = 0
+  let waiting: (() => void)[] = []
+  const finish = () => {
+    for (const done of waiting) done()
+    waiting = []
+  }
+  const start = async (mine: number) => {
+    const got = await read().then((v) => ({ v }), () => null)
+    if (mine !== last) return
+    finish()
+    if (got) use(got.v)
+  }
   return {
-    async run() {
-      const mine = ++last
-      let v: unknown
-      try {
-        v = await read()
-      } catch {
-        return
-      }
-      if (mine === last) use(v)
-    },
-    drop: () => void last++
+    run: () => new Promise((done) => {
+      waiting.push(done)
+      void start(++last)
+    }),
+    drop() {
+      last++
+      finish()
+    }
   }
 }
 
@@ -80,14 +89,19 @@ export const settledWithin = (p: Promise<unknown>, ms: number): Promise<void> =>
  *  아직 저장되지 않은 변경은 붙들어 두어, 다시 읽어도 화면에 남기고 다음 저장 때 함께 보낸다. id 없는 묶음의 것은 보내지 않고 계속 붙든다 */
 export function foldMemory(io: { read(): Promise<unknown>; save(changes: Folds): Promise<unknown>; use(folds: Folds): void }) {
   let unsaved: Folds = {}
+  /** 묶음마다 마지막으로 바꾼 차례 */
+  const changedAt = new Map<string, number>()
+  let turn = 0
   const reads = latestRead(io.read, (v) => io.use(mergeFolds(parseFolds(v), unsaved)))
   return {
     load: reads.run,
     async fold(now: Folds, keys: readonly string[], open: boolean): Promise<void> {
-      const mine = (unsaved = withFolds(unsaved, keys, open))
+      const mine = ++turn
+      for (const k of keys) changedAt.set(k, mine)
+      unsaved = withFolds(unsaved, keys, open)
       reads.drop()
       io.use(withFolds(now, keys, open))
-      const changes = parseFolds(mine)
+      const changes = parseFolds(unsaved)
       if (!Object.keys(changes).length) return
       try {
         await io.save(changes)
@@ -95,8 +109,8 @@ export function foldMemory(io: { read(): Promise<unknown>; save(changes: Folds):
         console.warn('looknmedam: could not save folded workspaces', e)
         return
       }
-      if (unsaved !== mine) return // 그 사이 또 바꿨다: 그 저장이 이것까지 함께 보냈다
-      unsaved = withoutFolds(mine, Object.keys(changes))
+      // 보낸 묶음은 놓는다. 보낸 뒤에 또 바꾼 묶음만 그 저장이 끝날 때까지 붙든다
+      unsaved = withoutFolds(unsaved, Object.keys(changes).filter((k) => (changedAt.get(k) ?? 0) <= mine))
       await reads.run()
     }
   }

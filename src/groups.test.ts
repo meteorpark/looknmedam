@@ -136,6 +136,11 @@ function manual<T>() {
   return { calls, call: () => new Promise<T>((ok, no) => calls.push({ ok, fail: () => no(new Error('x')) })) }
 }
 const tick = () => new Promise((r) => setTimeout(r, 0))
+/** 끝나지 않으면 시험이 멈추지 않고 실패하게 한다 */
+const ends = (p: Promise<unknown>) => new Promise<void>((ok, no) => {
+  const timer = setTimeout(() => no(new Error('끝나지 않음')), 1000)
+  p.then(() => ok(), no).finally(() => clearTimeout(timer))
+})
 
 test('읽기가 겹치면 마지막에 시작한 것만 쓴다 (먼저 시작한 옛 값이 늦게 와도 버린다)', async () => {
   const io = manual<unknown>()
@@ -154,7 +159,7 @@ test('읽기가 겹치면 마지막에 시작한 것만 쓴다 (먼저 시작한
   io.calls[2].ok('stale')
   const failed = reads.run()
   io.calls[3].fail()
-  await failed
+  await ends(failed)
   assert.deepEqual(used, ['new'])
 })
 
@@ -206,10 +211,38 @@ test('접힘 저장: 앞 저장이 먼저 끝나도, 아직 저장 중인 변경
   assert.deepEqual(f.shown(), { 'w:a': false })
 })
 
+test('접힘 저장: 저장된 묶음은 뒤 저장이 실패해도 더 붙들지 않는다 (다른 패널이 바꾸면 따르고, 다시 보내지 않는다)', async () => {
+  const f = memory()
+  const a = f.fold('w:a', true)
+  const b = f.fold('w:b', false)
+  f.saves[0].ok()
+  await ends(a)
+  f.saves[1].fail()
+  await ends(b)
+  f.store.folds = { 'w:a': false } // 다른 패널이 A 를 접었다
+  await ends(f.load())
+  assert.deepEqual(f.shown(), { 'w:a': false, 'w:b': false })
+  void f.fold('w:c', true)
+  assert.deepEqual(f.sent[2], { 'w:b': false, 'w:c': true })
+})
+
+test('접힘 저장: 같은 값으로 돌아왔어도, 더 새 조작은 그 저장이 끝날 때까지 붙든다', async () => {
+  const f = memory()
+  const a = f.fold('w:a', true)
+  void f.fold('w:a', false)
+  void f.fold('w:a', true)
+  f.saves[0].ok()
+  await ends(a)
+  f.saves[1].ok()
+  await tick()
+  await ends(f.load())
+  assert.deepEqual(f.shown(), { 'w:a': true })
+})
+
 test('id 없는 묶음의 접힘은 저장하지 않고(이름이 들어 있다) 이 패널에서만 기억한다', async () => {
   const f = memory()
   const k = groupKey(row('x', null, 'working', { workspaceName: 'main' }))
-  await f.fold(k, true)
+  await ends(f.fold(k, true))
   assert.deepEqual(f.sent, [])
   assert.deepEqual(f.shown(), { [k]: true })
   const a = f.fold('w:a', true)
@@ -232,8 +265,37 @@ test('첫 화면: 목록 모양 읽기를 기다리되, 늦거나 실패해도 �
   assert.equal(drawn, 1)
   const failed = io.call()
   io.calls[1].fail()
-  await settledWithin(failed, 10_000)
-  await settledWithin(new Promise(() => {}), 5)
+  await ends(settledWithin(failed, 10_000))
+  await ends(settledWithin(new Promise(() => {}), 5))
+})
+
+test('첫 화면: 기다리는 사이 다시 읽기 시작하면, 무효가 된 읽기가 아니라 유효한 읽기가 끝날 때 그린다', async () => {
+  for (const first of ['ok', 'fail'] as const) {
+    const io = manual<unknown>()
+    const log: unknown[] = []
+    const reads = latestRead(io.call, (v) => log.push(v))
+    void settledWithin(reads.run(), 10_000).then(() => log.push('draw'))
+    void reads.run()
+    io.calls[0][first]('old')
+    await tick()
+    assert.deepEqual(log, [])
+    io.calls[1].ok('flat')
+    await tick()
+    assert.deepEqual(log, ['flat', 'draw'])
+  }
+  // 유효한 읽기가 먼저 끝나면 옛 읽기를 기다리지 않는다. 유효한 읽기가 실패해도, 사람이 직접 골라도 끝난다
+  for (const end of [(c: ReturnType<typeof manual<unknown>>['calls']) => c[1].ok('flat'), (c: ReturnType<typeof manual<unknown>>['calls']) => c[1].fail()]) {
+    const io = manual<unknown>()
+    const reads = latestRead(io.call, () => {})
+    const wait = reads.run()
+    void reads.run()
+    end(io.calls)
+    await ends(wait)
+  }
+  const reads = latestRead(() => new Promise(() => {}), () => {})
+  const wait = reads.run()
+  reads.drop()
+  await ends(wait)
 })
 
 /** 요소 대신 { html } 을 쓰는 가짜 목록. 넣고 뺀 일을 적는다 */
