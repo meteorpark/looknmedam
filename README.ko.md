@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.22.0-0891b2?style=flat-square" alt="Version 0.22.0" />
+  <img src="https://img.shields.io/badge/version-0.23.0-0891b2?style=flat-square" alt="Version 0.23.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="네트워크 요청 없음" />
 </p>
 
@@ -50,7 +50,7 @@ Orca는 탭, 워크트리 카드, Agents 피드에 에이전트 상태를 보여
 
 <p align="center">
   <img src="assets/screenshot-dark.png" alt="어두운 테마의 패널" width="440" />
-  <img src="assets/screenshot-settings-ko.png" alt="설정: 내 캐릭터·크기와 분류 순서" width="440" />
+  <img src="assets/screenshot-settings-ko.png" alt="설정: 내 캐릭터와 크기 미리보기, 보고 있는 워크스페이스 색" width="440" />
 </p>
 
 ## 기능

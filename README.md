@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.22.0-0891b2?style=flat-square" alt="Version 0.22.0" />
+  <img src="https://img.shields.io/badge/version-0.23.0-0891b2?style=flat-square" alt="Version 0.23.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -50,7 +50,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 
 <p align="center">
   <img src="assets/screenshot-dark.png" alt="The panel in the dark theme" width="440" />
-  <img src="assets/screenshot-settings.png" alt="Settings: your own character, its size and the order of the groups" width="440" />
+  <img src="assets/screenshot-settings.png" alt="Settings: your own character, its size with a preview, and the color of the workspace you are viewing" width="440" />
 </p>
 
 ## Features

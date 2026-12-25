@@ -154,12 +154,13 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #foot #starBtn { margin-right:auto; }
 #charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
-.body { flex:1; min-width:0; display:flex; flex-direction:column; }
+/* 제목 칸(48px)이 들어갈 자리가 없으면(좁은 패널 + 큰 캐릭터) 상태 글자와 버튼이 아래 줄 오른쪽으로 내려간다 (제목이 사라지지 않게) */
+.chip { flex-wrap:wrap; row-gap:0; } .body { flex:1 1 48px; min-width:0; display:flex; flex-direction:column; }
 .line { display:flex; align-items:baseline; gap:8px; min-width:0; }
 .name { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 .st { flex:none; font-size:12px; line-height:22px; color:var(--muted); }
 /* 오른쪽 묶음: 상태 글자 + ✓ + ×. 칩 높이의 가운데에 한 줄로 */
-.side { flex:none; align-self:center; display:flex; align-items:center; gap:6px; height:22px; margin-left:4px; }
+.side { flex:none; align-self:center; display:flex; align-items:center; gap:6px; height:22px; margin-left:auto; padding-left:4px; }
 .st-waiting .side { align-self:flex-start; margin-top:3px; }
 .sub { display:flex; min-width:0; overflow:hidden; font-size:10.5px; color:var(--muted); white-space:nowrap; }
 /* 좁아지면 긴 프로젝트 이름의 앞쪽(끝 10글자 .pt 는 남김) → 워크스페이스·짧은 프로젝트 이름(끝) 순서로 줄인다.

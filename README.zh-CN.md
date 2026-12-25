@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.22.0-0891b2?style=flat-square" alt="Version 0.22.0" />
+  <img src="https://img.shields.io/badge/version-0.23.0-0891b2?style=flat-square" alt="Version 0.23.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="无网络请求" />
 </p>
 
@@ -50,7 +50,7 @@ Orca 会在标签页、工作树卡片和 Agents 动态中显示智能体状态�
 
 <p align="center">
   <img src="assets/screenshot-dark.png" alt="深色主题下的面板" width="440" />
-  <img src="assets/screenshot-settings.png" alt="设置：自己的角色图片、大小和分组顺序" width="440" />
+  <img src="assets/screenshot-settings.png" alt="设置：自己的角色图片、大小预览和正在查看的工作区颜色" width="440" />
 </p>
 
 ## 功能

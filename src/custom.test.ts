@@ -528,6 +528,12 @@ test('멈춤 칩의 ✓ 는 완료 색(초록)으로 칠하지 않는다: 완료
   assert.ok(done.includes('class="chip st-done"') && done.includes(ok), done)
 })
 
+test('좁은 패널에서 캐릭터가 커도 제목 자리를 남긴다: 자리가 없으면 상태 글자가 아래 줄로 내려간다', () => {
+  assert.ok(styleRules().some(([sel, body]) => sel.includes('.chip') && body.includes('flex-wrap:wrap')))
+  assert.equal(styleRule('.body').flex, '1 1 48px')
+  assert.equal(styleRule('.side')['margin-left'], 'auto')
+})
+
 test('칸마다 나중에 고른 그림만 남기고, 거절된 파일은 하던 일을 멈추게 하지 않는다 (#11)', () => {
   const jobs = slotJobs()
   const first = jobs.next()
