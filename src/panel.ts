@@ -176,6 +176,12 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .st-idle { opacity:.7; }
 .ok { all:unset; flex:none; width:22px; height:22px; border-radius:50%; text-align:center; line-height:22px; color:var(--done-fg);
   background:var(--ok-bg); cursor:pointer; font-size:12px; } .ok:hover { background:var(--done); color:#fff; }
+/* 멈춤 칩의 ✓ 는 완료 색(초록)으로 칠하지 않는다: 빨간 '멈춤' 글자 옆의 초록 ✓ 가 완료 표시로 읽혔다 (#14).
+   상태는 왼쪽 그림의 표시·테두리·상태 글자가 알리고 ✓ 는 누르는 버튼이므로, 아래 바의 버튼 글자와 같은 무채색으로 그린다.
+   --pj-fg 를 쓰는 까닭: 그 무채색(--bar-fg)과 값이 같으면서, 보고 있는 칩의 물든 배경에서도 대비가 맞춰지는 칩 글자 변수다 (custom.ts 의 CHIP_TEXT).
+   마우스를 올리면 두 색을 뒤집는다: 배경이 그 무채색, 글자가 칩 배경색 (보고 있는 칩이면 물든 배경 --chip-here. --pj-fg 는 그 배경에 맞춰진 색이라 --chip 과는 대비가 안 날 수 있다).
+   빨강은 쓰지 않는다 (지우는 버튼처럼 보이고, 적록 색각에서는 완료의 초록과 구별하기 어려울 수 있다) */
+.st-stopped .ok { color:var(--pj-fg); } .st-stopped .ok:hover { background:var(--pj-fg); color:var(--chip-here, var(--chip)); }
 .ok:focus-visible, .rm:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 /* × 는 자리를 차지하지 않게 칩 오른쪽 위 모서리에 띄운다 (✓·상태 글자가 오른쪽 끝에 붙도록) */
 .rm { all:unset; position:absolute; top:-6px; right:-4px; width:18px; height:18px; border-radius:50%; text-align:center; line-height:17px;

@@ -384,6 +384,63 @@ test('작업 중 글자는 숨 쉬듯 움직이고, 움직임 줄이기에서는
   assert.match(css, /prefers-reduced-motion: reduce\) \{ [^}]*\.st-working \.st \{ animation:none/)
 })
 
+/** 패널 STYLE 의 규칙들: [쉼표로 나눈 선택자들, 선언들]. 주석은 빼고 읽는다 (@media 안의 규칙도 낱개로 나온다) */
+const styleRules = (): [string[], string][] => {
+  const css: string = PANEL.slice(PANEL.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((x): [string[], string] => [x[1].split(',').map((s) => s.trim()), x[2]])
+}
+/** 그 선택자 하나만 쓴 규칙의 선언들 (속성 → 값). 없으면 빈 객체 */
+const styleRule = (selector: string): Record<string, string> => {
+  const body = styleRules().find(([sel]) => sel.length === 1 && sel[0] === selector)?.[1] ?? ''
+  return Object.fromEntries(body.split(';').map((d) => d.split(':').map((x) => x.trim())).filter((d) => d.length === 2))
+}
+
+test('멈춤 칩의 ✓ 는 완료 색(초록)으로 칠하지 않는다: 완료 칩만 초록이고, 멈춤 칩은 평소에도 마우스를 올려도 무채색 (#14)', () => {
+  // ✓ 를 가리키는 규칙은 이 다섯뿐이다. 뒤에서 덮어쓰는 규칙이 생기면 아래 확인이 헛돌므로 목록을 고정한다
+  const okSelectors = styleRules().flatMap(([sel]) => sel).filter((s) => /\.ok(?![\w-])/.test(s)).sort()
+  assert.deepEqual(okSelectors, ['.ok', '.ok:focus-visible', '.ok:hover', '.st-stopped .ok', '.st-stopped .ok:hover'])
+  // 완료 칩의 ✓ (기본 규칙)은 그대로 완료 색
+  assert.equal(styleRule('.ok').color, 'var(--done-fg)')
+  assert.equal(styleRule('.ok:hover').background, 'var(--done)')
+  // 멈춤 칩의 ✓: 글자색도, 올렸을 때의 배경·글자색도 따로 정한다 (하나라도 빠지면 기본 규칙의 초록이 비친다). 상태 색은 쓰지 않는다
+  const varNames = (v: string | undefined) => [...(v ?? '').matchAll(/--[a-z-]+/g)].map((x) => x[0])
+  const hover = styleRule('.st-stopped .ok:hover')
+  const [fg, hoverBg, hoverFg] = [varNames(styleRule('.st-stopped .ok').color), varNames(hover.background), varNames(hover.color)]
+  for (const v of [...fg, ...hoverBg, ...hoverFg]) assert.ok(!/^--(done|stop|wait|work)/.test(v), `멈춤 칩 ✓ 에 상태 색: ${v}`)
+  // 글자색은 보고 있는 칩(물든 배경)에서도 대비가 맞춰지는 칩 글자 변수 하나
+  assert.equal(fg.length, 1, `멈춤 칩 ✓ 의 글자색: '${fg}'`)
+  const ink = fg[0]
+  assert.ok(CHIP_TEXT.includes(ink), ink)
+  // 마우스를 올리면 두 색을 뒤집는다: 배경이 그 글자색, 글자가 칩의 실제 배경 (보고 있는 칩은 물든 배경 --chip-here, 아니면 --chip).
+  // 글자를 --chip 으로만 두면, 보고 있는 칩에서는 글자색 변수가 물든 배경에 맞춰 옮겨져 있어 서로 대비가 안 날 수 있다
+  assert.deepEqual(hoverBg, fg)
+  assert.deepEqual(hoverFg, ['--chip-here', '--chip'])
+  // 흐려서 꺼진 버튼처럼 보이지 않게 3:1 이상. 평소(글자가 그 색, 바탕이 칩)와 올렸을 때(바탕이 그 색, 글자가 칩 배경)는 같은 두 색을 뒤집은 것이라 한 번에 본다.
+  // 평소의 옅은 동그라미(--ok-bg)는 계산에 넣지 않은 어림값이다
+  for (const [theme, root, chip] of [['light', 'html:not(.dark)', 'html:not(.dark) .chip.here:not(.behind)'], ['dark', 'html.dark', 'html.dark .chip.here:not(.behind)']] as const) {
+    const base = BASE[theme]
+    for (const bg of ['--chip', '--chip-hover']) assert.ok(ratio(rgbOf(base[ink]), rgbOf(base[bg])) >= 3, `${theme} ${ink} / ${bg}`)
+    // 보고 있는 칩: 물든 배경과, 그 배경에 맞춰 옮겨진 글자색으로 잰다. 아주 밝거나 어두운 색을 직접 골라 글자색이 반대쪽 끝으로 넘어가도 지켜져야 한다
+    for (const color of [...VIEW_COLORS, '#ffffff', '#000000', '#ffffcc']) {
+      const css = viewCss({ color, strength: 'strong' })
+      const v = ruleVars(css, root)
+      const pct = Number(v['--view-mix'].replace('%', ''))
+      const own = ruleVars(css, chip)[ink] ?? base[ink]
+      for (const bg of ['--chip', '--chip-hover']) {
+        const r = ratio(rgbOf(own), mixed(base[bg], v['--view'], pct))
+        assert.ok(r >= 3, `${theme} 보고 있는 칩 ${color}: ${own} / ${bg} ${r.toFixed(2)}`)
+      }
+    }
+  }
+  // 그 규칙이 걸리는 칩은 멈춤뿐이다: 멈춤 칩은 st-stopped 안에 ✓ 버튼(class="ok")이 있고, 완료 칩은 st-stopped 가 아니다
+  const finished = (stopped: boolean): Row => ({ key: 't1', terminalId: 't1', workspaceId: 'w1', workspaceName: 'ws', title: 'x', agent: 'claude', state: 'done', since: 0, dismissed: false, ...(stopped ? { stopped: true } : {}) })
+  const ok = '<button class="ok" data-dismiss="t1"'
+  const [stopped, viewed, done] = [chipHtml(finished(true), 0, DAM, 'ko'), chipHtml({ ...finished(true), here: true }, 0, DAM, 'ko'), chipHtml(finished(false), 0, DAM, 'ko')]
+  assert.ok(stopped.includes('class="chip st-stopped"') && stopped.includes(ok), stopped)
+  assert.ok(viewed.includes('class="chip st-stopped here"') && viewed.includes(ok), viewed)
+  assert.ok(done.includes('class="chip st-done"') && done.includes(ok), done)
+})
+
 test('칸마다 나중에 고른 그림만 남기고, 거절된 파일은 하던 일을 멈추게 하지 않는다 (#11)', () => {
   const jobs = slotJobs()
   const first = jobs.next()
