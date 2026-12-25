@@ -10,6 +10,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { runOrca } from './cli'
 import { addClosed, liveClosed, parseClosed, RESUMABLE, type Closed } from './closed'
 import { parsePrefs, PREF_KEYS, PREFS_KEY, type PrefKey, type Prefs } from './custom'
+import { capFolds, FOLDS_KEY, groupKey, mergeFolds, parseFolds, removedKeys, withoutFolds, type Folds } from './groups'
 import { langOf, t, type Lang } from './i18n'
 import type { Snapshot } from './protocol'
 import { PLUGIN_VERSION } from './report'
@@ -1329,7 +1330,25 @@ export default function activate(orca: OrcaWorkerApi): void {
     layoutNow() // 새로 본 워크스페이스의 앞 탭 (빠른 확인도 다시 시작한다)
   })
   orca.events.on('workspace.created', syncSoon)
-  orca.events.on('workspace.removed', syncSoon)
+  // 직접 접거나 펼친 묶음의 기억 (storage 'folds'). 이 워커만 쓰고, 저장과 정리를 온 차례대로 하나씩 한다 (서로 덮지 않게).
+  // 기억은 지웠다고 확인된 워크스페이스(workspace.removed)의 것만 지운다. 목록에 없는 것은 근거가 못 된다 (SSH 가 끊긴 호스트의 것도 빠진다).
+  // 플러그인이 꺼진 사이 지운 것은 남지만, 한도(capFolds)가 오래된 것부터 버린다
+  let foldsQueue: Promise<unknown> = Promise.resolve()
+  const changeFolds = (change: (folds: Folds) => Folds): Promise<void> => {
+    const run = foldsQueue.then(async () => {
+      const folds = parseFolds(await orca.storage.get(FOLDS_KEY)) // 못 읽으면 여기서 실패한다 (빈 값으로 덮지 않게)
+      const next = change(folds)
+      if (next === folds) return
+      // 첫 sync 전에는 지금 있는 묶음을 몰라 자르지 않는다
+      await orca.storage.set(FOLDS_KEY, ready ? capFolds(next, new Set([...rows.values()].map(groupKey))) : next)
+    })
+    foldsQueue = run.catch(() => {})
+    return run
+  }
+  orca.events.on('workspace.removed', (e) => {
+    syncSoon()
+    changeFolds((folds) => withoutFolds(folds, removedKeys(e))).catch((err) => logError(`접힘 기억 정리 실패: ${(err as Error).message}`))
+  })
 
   // ── 패널 요청 ──────────────────────────────────────────────────────────
   orca.panels.handle('sessions.get', async () => {
@@ -1518,6 +1537,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('closed.remove', async ({ sessionId }) => {
     if (!ready) await settled()
     if (dropClosed(sessionId)) publish(0)
+    return { ok: true as const }
+  })
+  orca.panels.handle('groups.fold', async ({ folds: changes }) => {
+    await changeFolds((folds) => mergeFolds(folds, parseFolds(changes)))
     return { ok: true as const }
   })
   /** 패널이 살아 있다고 알린다 (언제 시작한 패널인지와 함께) */

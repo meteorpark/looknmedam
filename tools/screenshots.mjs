@@ -57,13 +57,13 @@ writeFileSync(join(work, 'panel.html'), panelPage)
 
 const SHOTS = [
   { file: 'screenshot-light.png', lang: 'en', theme: 'light', title: 'One glance, every agent',
-    bullets: ['Approval requests first, with what they ask', 'Click a chip to jump to its terminal', 'Done stays 7 days, or remove it with ×', '"Background shell": finished, but a server it started is still running'] },
+    bullets: ['Approval requests first, with what they ask', 'Everything else folds under its workspace, with counts', 'The workspace you are viewing is open', 'Click a chip to jump to its terminal'] },
   { file: 'screenshot-settings.png', lang: 'en', theme: 'light', settings: true, title: 'Make it yours',
     bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Choose the character size and the tab order', 'Pictures stay on this computer'] },
   { file: 'screenshot-dark.png', lang: 'en', theme: 'dark', title: 'Follows your Orca theme',
     bullets: ['Light and dark', 'English, 한국어, 中文, 日本語', 'Status bar count + Cmd+Option+L jumps to the oldest approval'] },
   { file: 'screenshot-ko.png', lang: 'ko', theme: 'light', title: '한눈에 보는 에이전트',
-    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '칩을 누르면 그 터미널로 이동', '완료는 7일 보관, × 로 바로 빼기', '설정에서 내 그림·탭 순서로 바꾸기'] },
+    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '나머지는 워크스페이스마다 접어 두고 개수만', '보고 있는 워크스페이스는 펼쳐서', '칩을 누르면 그 터미널로 이동'] },
   { file: 'screenshot-settings-ko.png', lang: 'ko', theme: 'light', settings: true, title: '내 마음대로',
     bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '캐릭터 크기와 탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
 ]
@@ -141,21 +141,22 @@ const PICTURE = `(async () => { const c = document.createElement('canvas'); c.wi
   const blob = await new Promise((r) => c.toBlob(r, 'image/png')); const dt = new DataTransfer(); dt.items.add(new File([blob], 'cat.png', { type: 'image/png' }));
   document.querySelector('[data-slot=all]').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })) })()`
 
+// 묶은 목록이라 보이는 칩은 넷: 내 차례 둘(승인·멈춤) + 펼쳐진 '보고 있는 워크스페이스'의 둘
 for (const s of SHOTS) {
   const snapRows = rows(s.lang)
   const counts = { all: 6, waiting: 1, stopped: 1, done: 1, working: 2, idle: 1 }
   const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts, closed: closedList(s.lang) }))
-  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=' + (s.settings ? 0.78 : 0.84) // 설정 칸은 여섯 칸이 한 줄에, 목록은 탭 여섯 개가 한 줄에 + 최근에 닫은 세션 칸과 아래 버튼 줄까지 들어가게
+  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=' + (s.settings ? 0.78 : 0.79) // 설정 칸은 여섯 칸이 한 줄에, 목록은 탭 여섯 개가 한 줄에 + 최근에 닫은 세션 칸과 아래 버튼 줄까지 들어가게
   writeFileSync(join(work, 'frame.html'), frame(s, url))
   await send('Page.navigate', { url: base + '/frame.html?' + Date.now() })
   await sleep(300)
   const inFrame = (code) => run('const w = document.querySelector("iframe").contentWindow; const document_ = w.document; return await (async (document, window) => {' + code + '})(document_, w)')
-  for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip').length === 6")); i++) await sleep(50)
+  for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip').length === 4")); i++) await sleep(50)
   await inFrame("document.activeElement?.blur()")
   if (s.settings) {
     await inFrame("document.getElementById('setBtn').click()")
     await inFrame('await ' + PICTURE)
-    for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('#list .chip .art.badge img').length === 6")); i++) await sleep(50)
+    for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('#list .chip .art.badge img').length === 4")); i++) await sleep(50)
     await inFrame("document.activeElement?.blur()")
   }
   await sleep(200)

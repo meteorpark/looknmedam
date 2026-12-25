@@ -122,6 +122,16 @@ type Messages = {
   reopenTip: string
   reopening: string
   reopenFailed: string
+  /** 묶은 목록의 맨 위 칸: 승인·멈춤 세션 */
+  myTurn: string
+  /** 묶은 목록의 워크스페이스 칸 제목 */
+  groupsTitle: string
+  foldAll: string
+  unfoldAll: string
+  /** 설정 화면 '목록 모양' 부분 */
+  layoutTitle: string
+  layoutHint: string
+  layout: { groups: string; flat: string }
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
@@ -215,7 +225,14 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopen: '↻ Reopen',
     reopenTip: 'Continue this conversation in a new tab',
     reopening: 'Opening…',
-    reopenFailed: "Couldn't reopen it"
+    reopenFailed: "Couldn't reopen it",
+    myTurn: 'Your turn',
+    groupsTitle: 'Workspaces',
+    foldAll: 'Collapse all',
+    unfoldAll: 'Expand all',
+    layoutTitle: 'List layout',
+    layoutHint: 'By workspace keeps approval and stopped sessions on top and folds the rest under their workspaces.',
+    layout: { groups: 'By workspace', flat: 'One list' }
   },
   ko: {
     tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
@@ -306,7 +323,14 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopen: '↻ 다시 열기',
     reopenTip: '새 탭에서 이 대화를 이어서 엽니다',
     reopening: '여는 중…',
-    reopenFailed: '열지 못했습니다'
+    reopenFailed: '열지 못했습니다',
+    myTurn: '내 차례',
+    groupsTitle: '워크스페이스',
+    foldAll: '모두 접기',
+    unfoldAll: '모두 펼치기',
+    layoutTitle: '목록 모양',
+    layoutHint: '워크스페이스로 묶으면 승인·멈춤은 맨 위에 펼쳐 두고 나머지는 워크스페이스마다 접어 둬요.',
+    layout: { groups: '워크스페이스로 묶기', flat: '한 목록' }
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
@@ -396,7 +420,14 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopen: '↻ 重新打开',
     reopenTip: '在新标签页中继续此对话',
     reopening: '正在打开…',
-    reopenFailed: '无法重新打开'
+    reopenFailed: '无法重新打开',
+    myTurn: '待你处理',
+    groupsTitle: '工作区',
+    foldAll: '全部折叠',
+    unfoldAll: '全部展开',
+    layoutTitle: '列表样式',
+    layoutHint: '按工作区分组时，待批准和已停止的会话始终显示在最上方，其余会话折叠在各自的工作区下。',
+    layout: { groups: '按工作区分组', flat: '单一列表' }
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
@@ -486,7 +517,14 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopen: '↻ もう一度開く',
     reopenTip: '新しいタブでこの会話を続けます',
     reopening: '開いています…',
-    reopenFailed: '開けませんでした'
+    reopenFailed: '開けませんでした',
+    myTurn: 'あなたの番',
+    groupsTitle: 'ワークスペース',
+    foldAll: 'すべて折りたたむ',
+    unfoldAll: 'すべて展開',
+    layoutTitle: 'リストの表示',
+    layoutHint: 'ワークスペースでまとめると、承認と停止は常に一番上に表示し、残りはワークスペースごとに折りたたみます。',
+    layout: { groups: 'ワークスペースでまとめる', flat: '1 つのリスト' }
   }
 }
 

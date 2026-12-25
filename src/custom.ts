@@ -5,6 +5,7 @@
 // 올린 SVG 도 패널에서 PNG 로 바꿔 저장하므로, 화면에는 <img> 로만 그린다 (그림 안의 스크립트가 돌 수 없다).
 import { DAM, type Art } from './characters'
 import { artHtml, esc, EYE } from './chips'
+import { layoutSectionHtml, type ListLayout } from './groups'
 import { t, type Lang } from './i18n'
 import { isDefaultOrder, type Kind } from './sessions'
 
@@ -346,15 +347,16 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   )
 }
 
-/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기(미리보기) + 순서 + 보관 + 알림.
+/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 보관 + 알림.
  *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 보관·알림은 그리지 않는다 */
-export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang): string {
+export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang, layout: ListLayout = 'groups'): string {
   const m = t(lang)
   return (
     `<div class="set-head"><button type="button" id="setClose" aria-label="${esc(m.back)}" title="${esc(m.back)}">←</button><b id="setT">${esc(m.settings)}</b></div>` +
     charSectionHtml(custom, lang) +
     sizeSectionHtml(size, custom, lang) +
     viewSectionHtml(view, lang) +
+    layoutSectionHtml(layout, lang) +
     orderSectionHtml(order, lang) +
     (prefs ? prefsSectionHtml(prefs, lang) : '')
   )

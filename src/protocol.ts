@@ -32,6 +32,8 @@ declare module 'orca' {
     'sessions.dismissDone': { output: { ok: true } }
     /** 처음부터 다시 읽는다 */
     'sessions.refresh': { output: Snapshot }
+    /** 접거나(false) 펼친(true) 묶음들을 기억한다 (groups.ts 의 groupKey → 펼침). 저장은 워커만 한다: 지운 워크스페이스 정리와 겹쳐도 서로 덮지 않게 */
+    'groups.fold': { input: { folds: Record<string, boolean> }; output: { ok: true } }
     /** 업데이트 소식 줄을 닫는다 (다음 버전까지 다시 뜨지 않는다) */
     'update.dismiss': { output: { ok: true } }
     /** 보관·알림 설정 (패널 ⚙ 화면). 워커가 플러그인 저장소에 갖는다 */
