@@ -3,7 +3,7 @@ import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
-import { anyOpen, capFolds, focusTargets, groupKey, groupRows, layoutSectionHtml, listEntries, MAX_FOLDS, parseFolds, parseLayout, patchList, removedKeys, withFolds, withoutFolds, type Folds } from './groups'
+import { anyOpen, capFolds, focusTargets, foldMemory, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, parseFolds, parseLayout, patchList, removedKeys, settledWithin, withFolds, withoutFolds, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -115,13 +115,125 @@ test('접힘 기억: 지운 워크스페이스는 이벤트의 두 id 로 찾아
   assert.equal(withoutFolds(folds, ['w:x']), folds)
 })
 
-test('포커스: 칩과 ✓·× 버튼을 되살리고, 사라졌으면 칩 → 묶음 머리 줄 순서로 옮긴다', () => {
-  const rows = [row('a1', 'a', 'done')]
-  assert.deepEqual(focusTargets({ open: 'a1' }, rows), [['open', 'a1'], ['fold', 'w:a']])
-  assert.deepEqual(focusTargets({ dismiss: 'a1' }, rows), [['dismiss', 'a1'], ['open', 'a1'], ['fold', 'w:a']])
-  assert.deepEqual(focusTargets({ hide: 'a1' }, rows), [['hide', 'a1'], ['open', 'a1'], ['fold', 'w:a']])
-  assert.deepEqual(focusTargets({ hide: 'zz' }, rows), [['hide', 'zz'], ['open', 'zz']])
-  assert.equal(focusTargets({ filter: 'all' }, rows), null)
+test('포커스: 칩과 ✓·× 버튼을 되살리고, 사라졌으면 칩 → 그 묶음 머리 줄 → 가까운 머리 줄 → 켜진 탭', () => {
+  const rows = [row('b1', 'b', 'done')]
+  const heads = ['w:a', 'w:b', 'w:c', 'w:d']
+  const rest = [['fold', 'w:b'], ['fold', 'w:c'], ['fold', 'w:a'], ['fold', 'w:d'], ['filter', 'all']]
+  assert.deepEqual(focusTargets({ open: 'b1' }, rows, heads, 'all'), [['open', 'b1'], ...rest])
+  assert.deepEqual(focusTargets({ dismiss: 'b1' }, rows, heads, 'all'), [['dismiss', 'b1'], ['open', 'b1'], ...rest])
+  assert.deepEqual(focusTargets({ hide: 'b1' }, rows, heads, 'all'), [['hide', 'b1'], ['open', 'b1'], ...rest])
+  // 내 차례에만 있던 칩: 묶음이 그려져 있지 않았으면 위쪽 머리 줄부터
+  assert.deepEqual(focusTargets({ hide: 'b1' }, rows, ['w:c', 'w:d'], 'all')?.slice(2), [['fold', 'w:b'], ['fold', 'w:c'], ['fold', 'w:d'], ['filter', 'all']])
+  // 묶지 않은 목록에는 머리 줄이 없다
+  assert.deepEqual(focusTargets({ hide: 'b1' }, rows, [], 'done')?.at(-1), ['filter', 'done'])
+  assert.equal(focusTargets({ filter: 'all' }, rows, heads, 'all'), null)
+})
+
+// ── 저장소 읽기·저장이 겹칠 때 ──────────────────────────────────────────
+/** 부를 때마다 멈춰 있고, 시험이 순서를 정해 끝내는 약속들 */
+function manual<T>() {
+  const calls: { ok: (v: T) => void; fail: () => void }[] = []
+  return { calls, call: () => new Promise<T>((ok, no) => calls.push({ ok, fail: () => no(new Error('x')) })) }
+}
+const tick = () => new Promise((r) => setTimeout(r, 0))
+
+test('읽기가 겹치면 마지막에 시작한 것만 쓴다 (먼저 시작한 옛 값이 늦게 와도 버린다)', async () => {
+  const io = manual<unknown>()
+  const used: unknown[] = []
+  const reads = latestRead(io.call, (v) => used.push(v))
+  void reads.run()
+  void reads.run()
+  io.calls[1].ok('new')
+  await tick()
+  io.calls[0].ok('old')
+  await tick()
+  assert.deepEqual(used, ['new'])
+  // 읽는 사이에 사람이 바꿨으면 그 읽기는 버린다. 실패하면 지금 값을 둔다
+  void reads.run()
+  reads.drop()
+  io.calls[2].ok('stale')
+  const failed = reads.run()
+  io.calls[3].fail()
+  await failed
+  assert.deepEqual(used, ['new'])
+})
+
+/** 저장소를 흉내 낸 접힘 기억. 저장은 시험이 끝낸다 */
+function memory(saved: Folds = {}) {
+  const store = { folds: saved }
+  let shown: Folds = {}
+  const sent: Folds[] = []
+  const save = manual<void>()
+  const mem = foldMemory({
+    read: async () => store.folds,
+    save: async (f) => { sent.push(f); await save.call(); store.folds = { ...store.folds, ...f } },
+    use: (f) => { shown = f }
+  })
+  return { store, sent, saves: save.calls, load: mem.load, fold: (k: string, open: boolean) => mem.fold(shown, [k], open), shown: () => shown }
+}
+
+test('접힘 저장: 실패한 변경은 화면에 남고, 다음 저장 때 함께 보낸다', async () => {
+  const f = memory({ 'w:z': true })
+  await f.load()
+  const a = f.fold('w:a', true)
+  f.saves[0].fail()
+  await a
+  await f.load() // 다른 패널이 저장소를 바꿔 다시 읽어도
+  assert.deepEqual(f.shown(), { 'w:z': true, 'w:a': true })
+  const b = f.fold('w:b', false)
+  assert.deepEqual(f.sent[1], { 'w:a': true, 'w:b': false })
+  f.saves[1].ok()
+  await b
+  assert.deepEqual(f.store.folds, { 'w:z': true, 'w:a': true, 'w:b': false })
+  assert.deepEqual(f.shown(), f.store.folds)
+  // 저장된 것은 더 붙들지 않는다: 저장소에서 지워지면 화면도 따른다
+  f.store.folds = { 'w:b': false }
+  await f.load()
+  assert.deepEqual(f.shown(), { 'w:b': false })
+})
+
+test('접힘 저장: 앞 저장이 먼저 끝나도, 아직 저장 중인 변경을 옛 값으로 되돌리지 않는다', async () => {
+  const f = memory()
+  const a = f.fold('w:a', true)
+  const b = f.fold('w:a', false)
+  f.saves[0].ok()
+  await a
+  await f.load()
+  assert.deepEqual(f.shown(), { 'w:a': false })
+  f.saves[1].fail()
+  await b
+  await f.load()
+  assert.deepEqual(f.shown(), { 'w:a': false })
+})
+
+test('id 없는 묶음의 접힘은 저장하지 않고(이름이 들어 있다) 이 패널에서만 기억한다', async () => {
+  const f = memory()
+  const k = groupKey(row('x', null, 'working', { workspaceName: 'main' }))
+  await f.fold(k, true)
+  assert.deepEqual(f.sent, [])
+  assert.deepEqual(f.shown(), { [k]: true })
+  const a = f.fold('w:a', true)
+  assert.deepEqual(f.sent, [{ 'w:a': true }])
+  f.saves[0].ok()
+  await a
+  await f.load()
+  assert.deepEqual(f.shown(), { 'w:a': true, [k]: true })
+  assert.deepEqual(parseFolds({ [k]: true, 'w:a': true }), { 'w:a': true })
+})
+
+test('첫 화면: 목록 모양 읽기를 기다리되, 늦거나 실패해도 상한 안에 그린다', async () => {
+  const io = manual<void>()
+  let drawn = 0
+  void settledWithin(io.call(), 10_000).then(() => drawn++)
+  await tick()
+  assert.equal(drawn, 0) // 읽기 전에는 그리지 않는다
+  io.calls[0].ok()
+  await tick()
+  assert.equal(drawn, 1)
+  const failed = io.call()
+  io.calls[1].fail()
+  await settledWithin(failed, 10_000)
+  await settledWithin(new Promise(() => {}), 5)
 })
 
 /** 요소 대신 { html } 을 쓰는 가짜 목록. 넣고 뺀 일을 적는다 */

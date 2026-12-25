@@ -3393,7 +3393,7 @@ test('접힘 기억: 목록에 없는 워크스페이스(SSH 가 끊긴 호스�
   const worker = await mountWorker(main, { host: h })
   await worker.request('sessions.get')
   await worker.request('sessions.refresh') // truncated 는 false 인데 remote 가 목록에 없다
-  await worker.request('groups.fold', { keys: ['w:w1'], open: true })
+  await worker.request('groups.fold', { folds: { 'w:w1': true } })
   assert.deepEqual(foldsOf(h), { 'w:remote': true, 'w:w1': true })
   await worker.deactivate()
 })
@@ -3403,7 +3403,7 @@ test('접힘 기억: workspace.removed 가 오면 두 id 모두 지운다. 세�
   const worker = await mountWorker(main, { host: h })
   await worker.request('sessions.get')
   await worker.emit('workspace.removed', { workspaceId: 'inner', workspaceListId: 'repo::x', kind: 'worktree', path: '/x' })
-  await worker.request('groups.fold', { keys: [], open: true }) // 앞선 정리가 끝날 때까지 기다린다
+  await worker.request('groups.fold', { folds: {} }) // 앞선 정리가 끝날 때까지 기다린다
   assert.deepEqual(foldsOf(h), { 'w:keep': true })
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
@@ -3426,8 +3426,8 @@ test('접힘 기억: 정리와 저장이 겹쳐도 새 접힘을 덮지 않는�
   const worker = await mountWorker(main, { host: h })
   await worker.request('sessions.get')
   await worker.emit('workspace.removed', { workspaceId: 'x', kind: 'worktree', path: '/x' })
-  // 그 묶음이 다시 나타나 사람이 펼쳤고, 다른 묶음도 접었다
-  await Promise.all([worker.request('groups.fold', { keys: ['w:x'], open: true }), worker.request('groups.fold', { keys: ['w:b'], open: false })])
+  // 그 묶음이 다시 나타나 사람이 펼쳤고, 다른 묶음도 접었다 (id 없는 묶음은 이름이 들어 있어 저장하지 않는다)
+  await Promise.all([worker.request('groups.fold', { folds: { 'w:x': true } }), worker.request('groups.fold', { folds: { 'w:b': false, 'n:["p","main"]': true } })])
   assert.deepEqual(folds, { 'w:keep': true, 'w:x': true, 'w:b': false })
   await worker.deactivate()
 })
@@ -3436,7 +3436,7 @@ test('접힘 기억: 저장소를 못 읽으면 실패를 돌려주고 덮어쓰
   const h = foldHost({}, { 'storage.get': (p: { key: string }) => { if (p.key === 'folds') throw hostError('internal', 'disk'); return { value: null } } })
   const worker = await mountWorker(main, { host: h })
   await worker.request('sessions.get')
-  await assert.rejects(worker.request('groups.fold', { keys: ['w:a'], open: true }))
+  await assert.rejects(worker.request('groups.fold', { folds: { 'w:a': true } }))
   assert.equal(paramsOf(h, 'storage.set').filter((p) => p.key === 'folds').length, 0)
   await worker.deactivate()
 })

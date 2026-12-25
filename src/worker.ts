@@ -10,7 +10,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { runOrca } from './cli'
 import { addClosed, liveClosed, parseClosed, RESUMABLE, type Closed } from './closed'
 import { parsePrefs, PREF_KEYS, PREFS_KEY, type PrefKey, type Prefs } from './custom'
-import { capFolds, FOLDS_KEY, groupKey, parseFolds, removedKeys, withFolds, withoutFolds, type Folds } from './groups'
+import { capFolds, FOLDS_KEY, groupKey, mergeFolds, parseFolds, removedKeys, withoutFolds, type Folds } from './groups'
 import { langOf, t, type Lang } from './i18n'
 import type { Snapshot } from './protocol'
 import { PLUGIN_VERSION } from './report'
@@ -1539,8 +1539,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (dropClosed(sessionId)) publish(0)
     return { ok: true as const }
   })
-  orca.panels.handle('groups.fold', async ({ keys, open }) => {
-    await changeFolds((folds) => withFolds(folds, keys, open))
+  orca.panels.handle('groups.fold', async ({ folds: changes }) => {
+    await changeFolds((folds) => mergeFolds(folds, parseFolds(changes)))
     return { ok: true as const }
   })
   /** 패널이 살아 있다고 알린다 (언제 시작한 패널인지와 함께) */

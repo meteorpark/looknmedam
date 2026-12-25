@@ -7,7 +7,7 @@ import { closedHtml, esc, firstFit, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { artOf, coverCrop, keepsGif, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, settingsHtml, slotJobs, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, FOLDS_KEY, focusTargets, groupRows, LAYOUT_KEY, listEntries, parseFolds, parseLayout, patchList, withFolds, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, parseFolds, parseLayout, patchList, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -287,14 +287,16 @@ const VIEW_SAVE_MS = 600
 const LAYOUT_LOCAL_KEY = 'looknmedam.layout'
 const FOLDS_LOCAL_KEY = 'looknmedam.folds'
 let layout: ListLayout = 'groups'
+/** 목록을 그려도 되는가. 지난번 모양을 모르면 처음 한 번만 저장소 읽기를 기다린다 (한 목록을 고른 사람에게 묶음이 번쩍이지 않게) */
+let layoutReady = false
+const LAYOUT_WAIT_MS = 500
 let folds: Folds = {}
 try {
-  layout = parseLayout(localStorage.getItem(LAYOUT_LOCAL_KEY))
+  const known = localStorage.getItem(LAYOUT_LOCAL_KEY)
+  layout = parseLayout(known)
+  layoutReady = known !== null
   folds = parseFolds(JSON.parse(localStorage.getItem(FOLDS_LOCAL_KEY) ?? 'null'))
 } catch {}
-/** 이 패널이 접힘을 바꿀 때마다 늘린다. 그 전에 시작한 저장소 읽기는 끝나도 버린다. foldsSaving 은 저장 중인 수 */
-let foldsGen = 0
-let foldsSaving = 0
 let counts: Counts = EMPTY
 let loaded = false
 /** 최근에 닫은 세션 (옛 Orca 라 워커가 보내지 않으면 undefined → 칸을 그리지 않는다) */
@@ -380,7 +382,7 @@ new ResizeObserver(() => requestAnimationFrame(fitTabs)).observe($('tabs'))
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
   const active = document.activeElement as HTMLElement | null
-  const chipFocus = active && focusTargets(active.dataset, [...rows, ...rowsShown])
+  const chipFocus = active && focusTargets(active.dataset, [...rows, ...rowsShown], [...listShown.keys()].filter((k) => k.startsWith('head:')).map((k) => k.slice(5)), filter)
   const focusSel = chipFocus
     ? null
     : active?.dataset.filter !== undefined
@@ -410,7 +412,7 @@ function render(): void {
                     : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
-  if (loaded) setList(listEntries(sortRows(rows, order), counts, filter, Date.now(), art, lang, layout, folds, order))
+  if (loaded && layoutReady) setList(listEntries(sortRows(rows, order), counts, filter, Date.now(), art, lang, layout, folds, order))
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   $('dismissAll').style.display = counts.done ? '' : 'none'
@@ -418,9 +420,9 @@ function render(): void {
   rowsShown = rows
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
-  for (const [name, value] of chipFocus || []) {
+  for (const [i, [name, value]] of (chipFocus || []).entries()) {
     const el = document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)
-    if (el) return el.focus()
+    if (el) return el.focus({ preventScroll: i > 0 }) // 대신 고른 곳이 멀어도 보던 자리에서 화면이 튀지 않게
   }
 }
 
@@ -649,18 +651,11 @@ function useLayout(v: unknown): void {
   render()
 }
 
-async function loadLayout(): Promise<void> {
-  let saved: unknown
-  try {
-    saved = await orca.storage.get(LAYOUT_KEY)
-  } catch {
-    return // 저장소를 못 읽으면 지금 모양을 그대로 둔다
-  }
-  useLayout(saved)
-}
+const layoutReads = latestRead(() => orca.storage.get(LAYOUT_KEY), useLayout)
 
 /** 목록 모양을 바꾸고 저장한다. 화면은 먼저 바꾼다 */
 async function saveLayout(next: ListLayout): Promise<void> {
+  layoutReads.drop()
   useLayout(next)
   await orca.storage.set(LAYOUT_KEY, next).catch(() => {})
 }
@@ -668,49 +663,28 @@ async function saveLayout(next: ListLayout): Promise<void> {
 function useFolds(next: Folds): void {
   folds = next
   try {
-    localStorage.setItem(FOLDS_LOCAL_KEY, JSON.stringify(folds))
+    localStorage.setItem(FOLDS_LOCAL_KEY, JSON.stringify(parseFolds(folds)))
   } catch {}
   render()
 }
 
-async function loadFolds(): Promise<void> {
-  const gen = foldsGen
-  let saved: unknown
-  try {
-    saved = await orca.storage.get(FOLDS_KEY)
-  } catch {
-    return // 저장소를 못 읽으면 지금 접힘을 그대로 둔다
-  }
-  if (gen !== foldsGen || foldsSaving) return // 그 사이 이 패널이 접거나 펼쳤다: 읽은 값이 더 옛것이다
-  useFolds(parseFolds(saved))
-}
-
-/** 묶음들을 접거나 펼친다. 화면은 먼저 바꾸고 저장은 워커에 맡긴다 (지운 워크스페이스 정리와 겹쳐도 서로 덮지 않게) */
-async function fold(keys: string[], open: boolean): Promise<void> {
-  foldsGen++
-  foldsSaving++
-  useFolds(withFolds(folds, keys, open))
-  let ok = true
-  try {
-    await orca.plugin.request('groups.fold', { keys, open })
-  } catch (e) {
-    ok = false // 화면은 바꾼 대로 둔다
-    console.warn('looknmedam: could not save folded workspaces', e)
-  }
-  foldsSaving--
-  if (ok && !foldsSaving) await loadFolds() // 저장하는 동안 건너뛴 읽기 (다른 패널이 바꾼 것, 정리된 것)
-}
+/** 저장은 워커에 맡긴다 (지운 워크스페이스 정리와 겹쳐도 서로 덮지 않게) */
+const foldMem = foldMemory({
+  read: () => orca.storage.get(FOLDS_KEY),
+  save: (changes) => orca.plugin.request('groups.fold', { folds: changes }),
+  use: useFolds
+})
 
 /** 묶음 머리 줄과 모두 접기·펼치기의 누름. 처리했으면 true */
 function foldClick(t: HTMLElement): boolean {
   const head = t.closest<HTMLElement>('[data-fold]')
   if (head) {
-    void fold([head.dataset.fold as string], head.getAttribute('aria-expanded') !== 'true')
+    void foldMem.fold(folds, [head.dataset.fold as string], head.getAttribute('aria-expanded') !== 'true')
     return true
   }
   if (t.id !== 'foldAll') return false
   const { groups } = groupRows(sortRows(rows, order), folds)
-  void fold(groups.map((g) => g.key), !anyOpen(groups))
+  void foldMem.fold(folds, groups.map((g) => g.key), !anyOpen(groups))
   return true
 }
 
@@ -1140,8 +1114,12 @@ void loadCustom()
 void loadOrder()
 void loadSize()
 void loadView()
-void loadLayout()
-void loadFolds()
+void settledWithin(layoutReads.run(), LAYOUT_WAIT_MS).then(() => {
+  if (layoutReady) return
+  layoutReady = true
+  render()
+})
+void foldMem.load()
 // 보관·알림: 다른 패널에서 바꾼 값도 따라간다 (워커가 저장소에 쓰면 아래 구독으로 다시 읽는다)
 void loadPrefs()
 orca.storage.onDidChange(({ key }) => {
@@ -1150,8 +1128,8 @@ orca.storage.onDidChange(({ key }) => {
   if (key === ORDER_KEY) void loadOrder()
   if (key === SIZE_KEY) void loadSize()
   if (key === VIEW_KEY) void loadView()
-  if (key === LAYOUT_KEY) void loadLayout()
-  if (key === FOLDS_KEY) void loadFolds()
+  if (key === LAYOUT_KEY) void layoutReads.run()
+  if (key === FOLDS_KEY) void foldMem.load()
 })
 // 직접 고르기 (#viewPick): 색을 끄는 동안(input)은 화면에 바로 보이고, 멈추거나(VIEW_SAVE_MS) 고르기를 마치면(change) 저장한다.
 // macOS 의 고르기 창은 떠 있어서 닫지 않고 진하기·← 를 누를 수 있다. 그때도 고르던 색이 남게 지금 색(view)에 바로 넣는다

@@ -18,19 +18,25 @@ export function parseLayout(v: unknown): ListLayout {
 /** 사람이 직접 접거나(false) 펼친(true) 묶음. 여기 없는 묶음은 기본(보고 있는 곳만 펼침)을 따른다 */
 export type Folds = Record<string, boolean>
 export const FOLDS_KEY = 'folds'
+/** id 로 나눈 묶음의 key 앞머리 (groupKey) */
+const WITH_ID = 'w:'
 /** 저장하는 기억의 한도. 넘으면 지금 목록에 없는 묶음의 오래된 기억부터 버린다 (capFolds) */
 export const MAX_FOLDS = 200
 
+/** 저장된 값(또는 저장하려는 값) 검사. id 로 나눈 묶음만 남긴다: id 없는 묶음의 key 에는 프로젝트·워크스페이스 이름이 들어 있어 저장하지 않는다 */
 export function parseFolds(v: unknown): Folds {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-  return Object.fromEntries(Object.entries(v).filter(([, open]) => typeof open === 'boolean'))
+  return Object.fromEntries(Object.entries(v).filter(([k, open]) => k.startsWith(WITH_ID) && typeof open === 'boolean'))
 }
 
-/** 묶음들을 접거나 펼친 것으로 적는다. 방금 적은 것이 맨 뒤 */
-export function withFolds(folds: Folds, keys: readonly string[], open: boolean): Folds {
-  const rest = Object.entries(folds).filter(([k]) => !keys.includes(k))
-  return Object.fromEntries([...rest, ...keys.map((k) => [k, open] as const)])
+/** 바뀐 접힘을 더한다. 방금 더한 것이 맨 뒤이고, 바뀐 것이 없으면 받은 객체 그대로 */
+export function mergeFolds(folds: Folds, changes: Folds): Folds {
+  if (!Object.keys(changes).length) return folds
+  return Object.fromEntries([...Object.entries(folds).filter(([k]) => !Object.hasOwn(changes, k)), ...Object.entries(changes)])
 }
+
+/** 묶음들을 접거나 펼친 것으로 적는다 */
+export const withFolds = (folds: Folds, keys: readonly string[], open: boolean): Folds => mergeFolds(folds, Object.fromEntries(keys.map((k) => [k, open])))
 
 /** 저장하기 전에 한도에 맞춘다. 지금 있는 묶음(keep)은 한도를 넘어도 버리지 않는다 (화면의 접힘이 저절로 바뀌지 않게) */
 export function capFolds(folds: Folds, keep: ReadonlySet<string>): Folds {
@@ -44,7 +50,58 @@ export function withoutFolds(folds: Folds, keys: readonly string[]): Folds {
   return left.length === Object.keys(folds).length ? folds : Object.fromEntries(left)
 }
 
-const WITH_ID = 'w:'
+/** 저장소 읽기가 겹치면 마지막에 시작한 것만 쓴다 (늦게 온 옛 값이 화면을 덮지 않게). 못 읽으면 지금 값을 둔다.
+ *  drop: 사람이 값을 바꿨다. 지금 읽는 중인 값은 더 옛것이라 버린다 */
+export function latestRead(read: () => Promise<unknown>, use: (v: unknown) => void): { run(): Promise<void>; drop(): void } {
+  let last = 0
+  return {
+    async run() {
+      const mine = ++last
+      let v: unknown
+      try {
+        v = await read()
+      } catch {
+        return
+      }
+      if (mine === last) use(v)
+    },
+    drop: () => void last++
+  }
+}
+
+/** 약속이 끝나거나(실패 포함) ms 가 지날 때까지 기다린다 */
+export const settledWithin = (p: Promise<unknown>, ms: number): Promise<void> =>
+  new Promise((done) => {
+    const timer = setTimeout(done, ms)
+    p.catch(() => {}).then(() => { clearTimeout(timer); done() })
+  })
+
+/** 패널의 접힘 기억. 화면(use)은 먼저 바꾸고 저장(save)은 뒤에 한다.
+ *  아직 저장되지 않은 변경은 붙들어 두어, 다시 읽어도 화면에 남기고 다음 저장 때 함께 보낸다. id 없는 묶음의 것은 보내지 않고 계속 붙든다 */
+export function foldMemory(io: { read(): Promise<unknown>; save(changes: Folds): Promise<unknown>; use(folds: Folds): void }) {
+  let unsaved: Folds = {}
+  const reads = latestRead(io.read, (v) => io.use(mergeFolds(parseFolds(v), unsaved)))
+  return {
+    load: reads.run,
+    async fold(now: Folds, keys: readonly string[], open: boolean): Promise<void> {
+      const mine = (unsaved = withFolds(unsaved, keys, open))
+      reads.drop()
+      io.use(withFolds(now, keys, open))
+      const changes = parseFolds(mine)
+      if (!Object.keys(changes).length) return
+      try {
+        await io.save(changes)
+      } catch (e) {
+        console.warn('looknmedam: could not save folded workspaces', e)
+        return
+      }
+      if (unsaved !== mine) return // 그 사이 또 바꿨다: 그 저장이 이것까지 함께 보냈다
+      unsaved = withoutFolds(mine, Object.keys(changes))
+      await reads.run()
+    }
+  }
+}
+
 /** 묶음을 가르는 값. 이름이 같은 다른 워크스페이스를 합치지 않게 id 로 나눈다.
  *  id 를 모르는 세션(옛 Orca 등)은 프로젝트·워크스페이스 이름으로 묶는다 */
 export function groupKey(row: Row): string {
@@ -138,16 +195,23 @@ export function patchList<E>(
 }
 
 /** 다시 그린 뒤 포커스를 줄 곳 [data-이름, 값], 앞에서부터 있는 것. 칩이나 칩의 ✓·× 에 포커스가 있었을 때만 (아니면 null).
- *  버튼이 사라졌으면 그 칩, 칩도 사라졌으면(묶음이 접혔거나 목록에서 빠짐) 그 묶음의 머리 줄 */
-export function focusTargets(data: { open?: string; dismiss?: string; hide?: string } & Record<string, string | undefined>, rows: readonly Row[]): [name: string, value: string][] | null {
+ *  버튼이 사라졌으면 그 칩, 칩도 사라졌으면 그 묶음의 머리 줄, 묶음도 사라졌으면 가까운 머리 줄(아래쪽 먼저), 없으면 켜진 탭.
+ *  heads: 다시 그리기 전에 보이던 머리 줄의 묶음 key 들 */
+export function focusTargets(
+  data: { open?: string; dismiss?: string; hide?: string } & Record<string, string | undefined>,
+  rows: readonly Row[], heads: readonly string[], filter: Category
+): [name: string, value: string][] | null {
   const name = (['dismiss', 'hide', 'open'] as const).find((n) => data[n] !== undefined)
   if (!name) return null
   const key = data[name] as string
   const row = rows.find((r) => r.key === key)
+  const own = row && groupKey(row)
+  const at = own ? heads.indexOf(own) : -1
+  const near = heads.map((h, i) => ({ h, far: Math.abs(i - at) - (i > at ? 0.5 : 0) })).filter((x) => x.h !== own).sort((a, b) => a.far - b.far)
   const out: [string, string][] = [[name, key]]
   if (name !== 'open') out.push(['open', key])
-  if (row) out.push(['fold', groupKey(row)])
-  return out
+  if (own) out.push(['fold', own])
+  return [...out, ...near.map((x): [string, string] => ['fold', x.h]), ['filter', filter]]
 }
 
 /** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로 */
