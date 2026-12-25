@@ -4,7 +4,7 @@
 // 저장 한도(MAX_SAVE_CHARS)가 칸 하나에만 걸리고, 칸마다 따로 쓰니 연달아 올려도 서로 덮지 않는다. 밖으로 보내지 않는다.
 // 올린 SVG 도 패널에서 PNG 로 바꿔 저장하므로, 화면에는 <img> 로만 그린다 (그림 안의 스크립트가 돌 수 없다).
 import { DAM, type Art } from './characters'
-import { esc, EYE } from './chips'
+import { artHtml, esc, EYE } from './chips'
 import { t, type Lang } from './i18n'
 import { isDefaultOrder, type Kind } from './sessions'
 
@@ -20,9 +20,10 @@ export const MAX_IMAGE_CHARS = 200_000
 /** 새로 저장할 때의 길이 한도. 패널이 Orca 에 보내는 요청 하나는 64KiB 까지라, 저장소 한도보다 먼저 걸린다
  *  (Orca 1.4.320 에서 잰 값: storage.set 의 값 65,429자까지, 넘으면 too_large. #11). 칸 이름과 요청 모양의 몫을 남긴다 */
 export const MAX_SAVE_CHARS = 60_000
-/** 올린 그림을 줄여 저장하는 한 변 길이(px). 가장 큰 캐릭터(48px)를 2배 화면에 그려도 남는다. 안내 문구의 권장 크기와 같다 */
+/** 올린 그림을 줄여 저장하는 한 변 길이(px). '훨씬 크게'(64px)까지는 2배 화면에서도 선명하고,
+ *  '가장 크게'(80px)는 2배 화면에서 조금 늘려 그린다 (#13). 안내 문구의 권장 크기와 같다 */
 export const PICTURE_PX = 128
-/** 줄인 GIF 의 한 변 길이(px). 가장 큰 캐릭터(48px)를 2배 화면에 그리는 크기. 장면이 많아 멈춘 그림보다 작게 한다 */
+/** 줄인 GIF 의 한 변 길이(px). '아주 크게'(48px)를 2배 화면에 그리는 크기이고, 그보다 크면 조금 늘려 그린다. 장면이 많아 멈춘 그림보다 작게 한다 */
 export const MOVING_PX = 96
 const DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/
 
@@ -83,11 +84,12 @@ export function slotJobs(): { next(): number; take(slot: Slot, job: number): boo
   }
 }
 
-/** 칩의 캐릭터 크기. 보통은 예전부터 쓰던 크기 그대로다 */
-export const SIZES = ['normal', 'large', 'xlarge'] as const
+/** 칩의 캐릭터 크기. 보통은 예전부터 쓰던 크기 그대로다.
+ *  이름은 저장소에 남는 값이라 바꾸지 않는다: 앞의 셋은 0.22 까지의 값 그대로이고, 더 큰 두 단계는 뒤에 붙였다 (#13) */
+export const SIZES = ['normal', 'large', 'xlarge', 'xxlarge', 'xxxlarge'] as const
 export type Size = (typeof SIZES)[number]
 export const SIZE_KEY = 'size'
-export const SIZE_PX: Record<Size, number> = { normal: 28, large: 36, xlarge: 48 }
+export const SIZE_PX: Record<Size, number> = { normal: 28, large: 36, xlarge: 48, xxlarge: 64, xxxlarge: 80 }
 
 /** 저장소 값 검사. 모르는 값은 보통 */
 export function parseSize(v: unknown): Size {
@@ -100,13 +102,22 @@ export function sizeVars(size: Size): Record<'--art' | '--badge' | '--badge-font
   return { '--art': `${px}px`, '--badge': `${Math.round((px * 12) / 28)}px`, '--badge-font': `${Math.round((px * 8) / 28)}px` }
 }
 
-/** 설정 화면의 '캐릭터 크기' 부분: 세 단계 중 하나를 고른다 (지금 크기만 눌린 상태) */
-export function sizeSectionHtml(size: Size, lang: Lang): string {
+/** 설정 화면의 '캐릭터 크기' 부분: 다섯 단계 중 하나를 고르고 (지금 크기만 눌린 상태), 바로 아래 미리보기 칩으로 그 크기를 본다 (#13).
+ *  설정 화면에서는 목록이 숨어 있어, 미리보기가 없으면 목록으로 돌아가야 고른 크기가 보인다.
+ *  미리보기는 목록의 칩과 같은 클래스(.chip·.art)로 그려 크기·모양이 같고, 지금 쓰는 캐릭터(작업 중 그림)를 보여 준다.
+ *  누르는 곳이 아니라서 data-open·tabindex 가 없고, 화면 낭독기에는 눌린 버튼이 크기를 알리므로 읽히지 않게 한다 */
+export function sizeSectionHtml(size: Size, custom: CustomArt | null, lang: Lang): string {
   const m = t(lang)
-  const buttons = SIZES.map((s) => `<button type="button" data-size="${s}" aria-pressed="${s === size}">${esc(m.size[s])}</button>`).join('')
+  // data-label: 굵은 글씨일 때의 너비를 미리 차지하는 데 쓴다 (패널 CSS 의 .sizes.fit button::after)
+  const buttons = SIZES.map((s) => `<button type="button" data-size="${s}" aria-pressed="${s === size}" data-label="${esc(m.size[s])}">${esc(m.size[s])}</button>`).join('')
+  const demo =
+    `<div class="size-demo" aria-hidden="true"><div class="chip st-working">${artHtml(artOf(custom).working)}` +
+    `<span class="body"><span class="line"><span class="name">${esc(m.sizeDemo)}</span></span>` +
+    `<span class="sub"><span class="ws">${esc(m.size[size])}</span><span class="rest">&nbsp;· ${SIZE_PX[size]}px</span></span></span>` +
+    `<span class="side"><span class="st">${esc(m.state.working)}</span></span></div></div>`
   return (
     `<section aria-labelledby="sizeT"><h4 id="sizeT">${esc(m.sizeTitle)}</h4>` +
-    `<div class="sizes">${buttons}</div></section>`
+    `<div class="sizes fit">${buttons}</div>${demo}</section>`
   )
 }
 
@@ -335,14 +346,14 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   )
 }
 
-/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기 + 순서 + 보관 + 알림.
+/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기(미리보기) + 순서 + 보관 + 알림.
  *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 보관·알림은 그리지 않는다 */
 export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang): string {
   const m = t(lang)
   return (
     `<div class="set-head"><button type="button" id="setClose" aria-label="${esc(m.back)}" title="${esc(m.back)}">←</button><b id="setT">${esc(m.settings)}</b></div>` +
     charSectionHtml(custom, lang) +
-    sizeSectionHtml(size, lang) +
+    sizeSectionHtml(size, custom, lang) +
     viewSectionHtml(view, lang) +
     orderSectionHtml(order, lang) +
     (prefs ? prefsSectionHtml(prefs, lang) : '')
