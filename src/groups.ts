@@ -18,18 +18,24 @@ export function parseLayout(v: unknown): ListLayout {
 /** 사람이 직접 접거나(false) 펼친(true) 묶음. 여기 없는 묶음은 기본(보고 있는 곳만 펼침)을 따른다 */
 export type Folds = Record<string, boolean>
 export const FOLDS_KEY = 'folds'
-/** 기억하는 묶음 수 한도. 저장 요청 하나(64KiB)에 들어가게 */
+/** 저장하는 기억의 한도. 넘으면 지금 목록에 없는 묶음의 오래된 기억부터 버린다 (capFolds) */
 export const MAX_FOLDS = 200
 
 export function parseFolds(v: unknown): Folds {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-  return Object.fromEntries(Object.entries(v).filter(([, open]) => typeof open === 'boolean').slice(-MAX_FOLDS))
+  return Object.fromEntries(Object.entries(v).filter(([, open]) => typeof open === 'boolean'))
 }
 
-/** 묶음들을 접거나 펼친 것으로 적는다. 방금 적은 것이 맨 뒤이고, 한도를 넘으면 앞(오래된 것)부터 버린다 */
+/** 묶음들을 접거나 펼친 것으로 적는다. 방금 적은 것이 맨 뒤 */
 export function withFolds(folds: Folds, keys: readonly string[], open: boolean): Folds {
   const rest = Object.entries(folds).filter(([k]) => !keys.includes(k))
-  return Object.fromEntries([...rest, ...keys.map((k) => [k, open] as const)].slice(-MAX_FOLDS))
+  return Object.fromEntries([...rest, ...keys.map((k) => [k, open] as const)])
+}
+
+/** 저장하기 전에 한도에 맞춘다. 지금 있는 묶음(keep)은 한도를 넘어도 버리지 않는다 (화면의 접힘이 저절로 바뀌지 않게) */
+export function capFolds(folds: Folds, keep: ReadonlySet<string>): Folds {
+  let extra = Object.keys(folds).length - MAX_FOLDS
+  return Object.fromEntries(Object.entries(folds).filter(([k]) => extra <= 0 || keep.has(k) || extra-- <= 0))
 }
 
 /** 그 묶음들의 기억을 지운다. 지울 것이 없으면 받은 객체 그대로 */
@@ -45,11 +51,9 @@ export function groupKey(row: Row): string {
   return row.workspaceId ? WITH_ID + row.workspaceId : `n:${JSON.stringify([row.project?.trim() ?? '', row.workspaceName])}`
 }
 
-/** 기억한 묶음 가운데 워크스페이스가 사라진 것. 세션이 잠시 없을 뿐인 워크스페이스는 남긴다.
- *  rows 의 묶음은 목록(workspace.list)에 없어도 살아 있는 것으로 본다 (이벤트가 준 id 는 목록의 id 와 다를 수 있다) */
-export function goneGroups(keys: readonly string[], workspaceIds: Pick<ReadonlySet<string>, 'has'>, rows: readonly Row[]): string[] {
-  const shown = new Set(rows.map(groupKey))
-  return keys.filter((k) => !shown.has(k) && !(k.startsWith(WITH_ID) && workspaceIds.has(k.slice(WITH_ID.length))))
+/** 지운 워크스페이스(workspace.removed)의 묶음. 이벤트의 두 id 는 다를 수 있고, 행에는 어느 쪽이든 들어 있을 수 있다 */
+export function removedKeys(e: { workspaceId: string; workspaceListId?: string }): string[] {
+  return [e.workspaceId, e.workspaceListId].filter((id) => !!id).map((id) => WITH_ID + id)
 }
 
 export type Group = { key: string; rows: Row[]; here: boolean; open: boolean }
@@ -103,6 +107,48 @@ function headHtml(g: Group, lang: Lang, order: readonly Kind[]): string {
 
 /** 목록의 맨 바깥 요소 하나. key 는 목록 안에서 하나뿐이라, 패널이 바뀐 줄만 갈아 끼울 때 쓴다 */
 export type Entry = { key: string; html: string }
+
+export type Drawn<E> = Map<string, { html: string; el: E }>
+/** 목록을 items 에 맞춘다: key 와 HTML 이 그대로인 줄은 요소를 남기고, 바뀐 줄만 새로 만든다. 다음에 넘길 상태를 돌려준다.
+ *  제자리인 줄은 건드리지 않는다 (DOM 에서 빼거나 옮기면 애니메이션이 처음부터 다시 돈다). dom 은 패널이 넘기는 실제 목록 */
+export function patchList<E>(
+  drawn: Drawn<E>, items: readonly Entry[],
+  dom: { make(html: string): E; children(): E[]; remove(el: E): void; insertBefore(el: E, at: E | null): void }
+): Drawn<E> {
+  const next: Drawn<E> = new Map()
+  for (const { key, html } of items) {
+    const old = drawn.get(key)
+    next.set(key, old?.html === html ? old : { html, el: dom.make(html) })
+  }
+  const want = [...next.values()].map((x) => x.el)
+  const keep = new Set(want)
+  // 빠진 줄을 먼저 치우고, 제자리가 아닌 줄만 넣는다
+  for (const el of dom.children()) if (!keep.has(el)) dom.remove(el)
+  const left = dom.children()
+  for (const el of want) {
+    if (left[0] === el) {
+      left.shift()
+      continue
+    }
+    dom.insertBefore(el, left[0] ?? null)
+    const at = left.indexOf(el)
+    if (at >= 0) left.splice(at, 1)
+  }
+  return next
+}
+
+/** 다시 그린 뒤 포커스를 줄 곳 [data-이름, 값], 앞에서부터 있는 것. 칩이나 칩의 ✓·× 에 포커스가 있었을 때만 (아니면 null).
+ *  버튼이 사라졌으면 그 칩, 칩도 사라졌으면(묶음이 접혔거나 목록에서 빠짐) 그 묶음의 머리 줄 */
+export function focusTargets(data: { open?: string; dismiss?: string; hide?: string } & Record<string, string | undefined>, rows: readonly Row[]): [name: string, value: string][] | null {
+  const name = (['dismiss', 'hide', 'open'] as const).find((n) => data[n] !== undefined)
+  if (!name) return null
+  const key = data[name] as string
+  const row = rows.find((r) => r.key === key)
+  const out: [string, string][] = [[name, key]]
+  if (name !== 'open') out.push(['open', key])
+  if (row) out.push(['fold', groupKey(row)])
+  return out
+}
 
 /** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로 */
 export function listEntries(

@@ -3383,19 +3383,60 @@ test('알림: 장소는 칩 둘째 줄처럼 "프로젝트 › 워크스페이�
   await worker.deactivate()
 })
 
-// ── 접어 둔 묶음의 기억 정리 (groups.gone) ──────────────────────────────────────────
-test('groups.gone: 사라진 워크스페이스의 묶음만 알려 준다. 세션이 없는 워크스페이스는 남긴다', async () => {
-  const h = host([agent('t1', 'working', 'a')])
+// ── 접거나 펼친 묶음의 기억 (groups.fold, storage 'folds') ──────────────────────────────
+const foldsOf = (h: MockHost) => h.data().storage.folds
+const foldHost = (folds: Record<string, boolean>, results: Record<string, unknown> = {}) =>
+  mockHost({ results: { 'workspace.list': WS, 'agents.list': { agents: [] }, ...results }, storage: { ...KO, prefs: PREFS0, folds } })
+
+test('접힘 기억: 목록에 없는 워크스페이스(SSH 가 끊긴 호스트 등)의 기억은 지우지 않는다', async () => {
+  const h = foldHost({ 'w:remote': true })
   const worker = await mountWorker(main, { host: h })
-  // 막 시작했을 때 물어도 목록을 다 읽은 뒤에 답한다
-  assert.deepEqual(await worker.request('groups.gone', { keys: ['w:w1', 'w:w2', 'w:removed'] }), { gone: ['w:removed'] })
+  await worker.request('sessions.get')
+  await worker.request('sessions.refresh') // truncated 는 false 인데 remote 가 목록에 없다
+  await worker.request('groups.fold', { keys: ['w:w1'], open: true })
+  assert.deepEqual(foldsOf(h), { 'w:remote': true, 'w:w1': true })
   await worker.deactivate()
 })
 
-test('groups.gone: 워크스페이스 목록이 잘렸거나 못 읽었으면 모른다고 한다 (기억을 지우지 않게)', async () => {
-  for (const list of [{ ...WS, truncated: true }, () => { throw hostError('internal', 'x') }]) {
-    const worker = await mountWorker(main, { host: host([], { 'workspace.list': list }) })
-    assert.deepEqual(await worker.request('groups.gone', { keys: ['w:removed'] }), { gone: null })
-    await worker.deactivate()
-  }
+test('접힘 기억: workspace.removed 가 오면 두 id 모두 지운다. 세션이 없던 워크스페이스도', async () => {
+  const h = foldHost({ 'w:keep': true, 'w:inner': true, 'w:repo::x': false })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('workspace.removed', { workspaceId: 'inner', workspaceListId: 'repo::x', kind: 'worktree', path: '/x' })
+  await worker.request('groups.fold', { keys: [], open: true }) // 앞선 정리가 끝날 때까지 기다린다
+  assert.deepEqual(foldsOf(h), { 'w:keep': true })
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('접힘 기억: 정리와 저장이 겹쳐도 새 접힘을 덮지 않는다 (읽기가 늦어도 온 차례대로)', async () => {
+  let folds: Record<string, boolean> = { 'w:x': false, 'w:keep': true }
+  const h = foldHost({}, {
+    'storage.get': async (p: { key: string }) => {
+      if (p.key !== 'folds') return { value: p.key === 'prefs' ? PREFS0 : null }
+      const value = folds
+      await new Promise((r) => setTimeout(r, 20))
+      return { value }
+    },
+    'storage.set': async (p: { key: string; value: unknown }) => {
+      if (p.key === 'folds') folds = p.value as Record<string, boolean>
+      return { ok: true }
+    }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('workspace.removed', { workspaceId: 'x', kind: 'worktree', path: '/x' })
+  // 그 묶음이 다시 나타나 사람이 펼쳤고, 다른 묶음도 접었다
+  await Promise.all([worker.request('groups.fold', { keys: ['w:x'], open: true }), worker.request('groups.fold', { keys: ['w:b'], open: false })])
+  assert.deepEqual(folds, { 'w:keep': true, 'w:x': true, 'w:b': false })
+  await worker.deactivate()
+})
+
+test('접힘 기억: 저장소를 못 읽으면 실패를 돌려주고 덮어쓰지 않는다', async () => {
+  const h = foldHost({}, { 'storage.get': (p: { key: string }) => { if (p.key === 'folds') throw hostError('internal', 'disk'); return { value: null } } })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await assert.rejects(worker.request('groups.fold', { keys: ['w:a'], open: true }))
+  assert.equal(paramsOf(h, 'storage.set').filter((p) => p.key === 'folds').length, 0)
+  await worker.deactivate()
 })

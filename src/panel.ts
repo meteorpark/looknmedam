@@ -7,7 +7,7 @@ import { closedHtml, esc, firstFit, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { artOf, coverCrop, keepsGif, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, settingsHtml, slotJobs, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, FOLDS_KEY, groupKey, groupRows, LAYOUT_KEY, listEntries, parseFolds, parseLayout, withFolds, withoutFolds, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, FOLDS_KEY, focusTargets, groupRows, LAYOUT_KEY, listEntries, parseFolds, parseLayout, patchList, withFolds, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -334,34 +334,26 @@ function setHtml(el: Element, html: string): boolean {
   return true
 }
 
-/** 지난번에 그린 목록 줄: key → 그린 HTML 과 요소 */
-let listShown = new Map<string, { html: string; el: Element }>()
-/** 목록은 바뀐 줄만 갈아 끼운다. 보고 있는 곳이 바뀌거나 묶음을 접을 때마다 모든 칩을 다시 만들면 승인 칩 깜빡임이 처음부터 다시 돌고,
- *  내 그림이 번쩍이고, 누른 칩의 눌림 표시(.opening)가 바로 사라진다. 줄을 key 로 찾으므로 줄 수나 자리가 바뀌어도 그대로인 줄은 남는다 */
+/** 지난번에 그린 목록 줄 */
+let listShown: Drawn<Element> = new Map()
+/** 지난번에 그린 세션들 (× 로 막 빠진 칩이 어느 묶음에 있었는지 찾는 데 쓴다) */
+let rowsShown: Row[] = []
+/** 목록은 바뀐 줄만 갈아 끼운다 (patchList). 보고 있는 곳이 바뀌거나 묶음을 접을 때마다 모든 칩을 다시 만들면 승인 칩 깜빡임이 처음부터 다시 돌고,
+ *  내 그림이 번쩍이고, 누른 칩의 눌림 표시(.opening)가 바로 사라진다 */
 function setList(items: readonly Entry[]): void {
   const list = $('list')
   // 누르는 중인 칩은 다시 그린 뒤에도 눌림 표시를 잇는다 (누르면 그 워크스페이스로 가면서 보고 있는 곳 표시가 붙거나 자리가 바뀐다)
   const opening = list.querySelector<HTMLElement>('.opening')?.dataset.open
-  const next = new Map<string, { html: string; el: Element }>()
-  for (const { key, html } of items) {
-    const old = listShown.get(key)
-    if (old?.html === html) {
-      next.set(key, old)
-      continue
-    }
-    const tpl = document.createElement('template')
-    tpl.innerHTML = html
-    next.set(key, { html, el: tpl.content.firstElementChild as Element })
-  }
-  const keep = new Set([...next.values()].map((x) => x.el))
-  // 빠진 줄을 먼저 치우고 제자리가 아닌 줄만 넣는다 (그대로인 줄을 옮기면 애니메이션이 처음부터 다시 돈다)
-  for (const el of [...list.children]) if (!keep.has(el)) el.remove()
-  let at = list.firstElementChild
-  for (const el of keep) {
-    if (el === at) at = at.nextElementSibling
-    else list.insertBefore(el, at)
-  }
-  listShown = next
+  listShown = patchList<Element>(listShown, items, {
+    make: (html) => {
+      const tpl = document.createElement('template')
+      tpl.innerHTML = html
+      return tpl.content.firstElementChild as Element
+    },
+    children: () => [...list.children],
+    remove: (el) => el.remove(),
+    insertBefore: (el, at) => void list.insertBefore(el, at)
+  })
   if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
 }
 
@@ -388,8 +380,9 @@ new ResizeObserver(() => requestAnimationFrame(fitTabs)).observe($('tabs'))
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
   const active = document.activeElement as HTMLElement | null
-  const focusSel = active?.dataset.open !== undefined
-    ? `[data-open="${CSS.escape(active.dataset.open)}"]`
+  const chipFocus = active && focusTargets(active.dataset, [...rows, ...rowsShown])
+  const focusSel = chipFocus
+    ? null
     : active?.dataset.filter !== undefined
       ? `[data-filter="${CSS.escape(active.dataset.filter)}"]`
       : active?.dataset.pick !== undefined
@@ -422,12 +415,13 @@ function render(): void {
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   $('dismissAll').style.display = counts.done ? '' : 'none'
   $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
-  if (!focusSel) return
-  const again = document.querySelector<HTMLElement>(focusSel)
-  if (again) return again.focus()
-  // 포커스가 있던 칩이 접힌 묶음 안으로 들어갔으면 그 묶음의 머리 줄로 (키보드 자리를 잃지 않게)
-  const row = active?.dataset.open !== undefined && rows.find((r) => r.key === active.dataset.open)
-  if (row) document.querySelector<HTMLElement>(`[data-fold="${CSS.escape(groupKey(row))}"]`)?.focus()
+  rowsShown = rows
+  if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
+  // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
+  for (const [name, value] of chipFocus || []) {
+    const el = document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)
+    if (el) return el.focus()
+  }
 }
 
 function apply(snap: Snapshot): void {
@@ -442,7 +436,6 @@ function apply(snap: Snapshot): void {
   loaded = true
   $('err').style.display = 'none'
   render()
-  void forgetGone()
 }
 
 /** 업데이트 소식 줄을 닫는다 (새로워진 점이면 그 버전의 릴리스 노트를 먼저 연다). 화면에서 먼저 빼고 워커에 알린다.
@@ -690,46 +683,34 @@ async function loadFolds(): Promise<void> {
   }
   if (gen !== foldsGen || foldsSaving) return // 그 사이 이 패널이 접거나 펼쳤다: 읽은 값이 더 옛것이다
   useFolds(parseFolds(saved))
-  void forgetGone()
 }
 
-/** 접힘을 바꾸고 저장한다. 화면은 먼저 바꾼다 */
-async function saveFolds(next: Folds): Promise<void> {
+/** 묶음들을 접거나 펼친다. 화면은 먼저 바꾸고 저장은 워커에 맡긴다 (지운 워크스페이스 정리와 겹쳐도 서로 덮지 않게) */
+async function fold(keys: string[], open: boolean): Promise<void> {
   foldsGen++
   foldsSaving++
-  useFolds(next)
-  await orca.storage.set(FOLDS_KEY, next).catch(() => {})
-  foldsSaving--
-}
-
-/** 지금 목록에 없는 묶음의 기억이 있으면, 워크스페이스가 사라진 것인지 워커에 물어 지운다. 같은 것을 거듭 묻지 않는다 */
-let goneAsked = ''
-async function forgetGone(): Promise<void> {
-  if (!loaded) return
-  const shown = new Set(rows.map(groupKey))
-  const keys = Object.keys(folds).filter((k) => !shown.has(k))
-  const sig = JSON.stringify(keys)
-  if (!keys.length || sig === goneAsked) return
-  goneAsked = sig
-  const gone = await orca.plugin.request('groups.gone', { keys }).then((r) => r.gone, () => null)
-  if (!gone) {
-    goneAsked = '' // 아직 모른다 → 다음 목록이 올 때 다시 묻는다
-    return
+  useFolds(withFolds(folds, keys, open))
+  let ok = true
+  try {
+    await orca.plugin.request('groups.fold', { keys, open })
+  } catch (e) {
+    ok = false // 화면은 바꾼 대로 둔다
+    console.warn('looknmedam: could not save folded workspaces', e)
   }
-  const next = withoutFolds(folds, gone)
-  if (next !== folds) await saveFolds(next)
+  foldsSaving--
+  if (ok && !foldsSaving) await loadFolds() // 저장하는 동안 건너뛴 읽기 (다른 패널이 바꾼 것, 정리된 것)
 }
 
 /** 묶음 머리 줄과 모두 접기·펼치기의 누름. 처리했으면 true */
 function foldClick(t: HTMLElement): boolean {
   const head = t.closest<HTMLElement>('[data-fold]')
   if (head) {
-    void saveFolds(withFolds(folds, [head.dataset.fold as string], head.getAttribute('aria-expanded') !== 'true'))
+    void fold([head.dataset.fold as string], head.getAttribute('aria-expanded') !== 'true')
     return true
   }
   if (t.id !== 'foldAll') return false
   const { groups } = groupRows(sortRows(rows, order), folds)
-  void saveFolds(withFolds(folds, groups.map((g) => g.key), !anyOpen(groups)))
+  void fold(groups.map((g) => g.key), !anyOpen(groups))
   return true
 }
 

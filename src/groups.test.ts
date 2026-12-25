@@ -3,7 +3,7 @@ import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
-import { anyOpen, goneGroups, groupKey, groupRows, layoutSectionHtml, listEntries, MAX_FOLDS, parseFolds, parseLayout, withFolds, withoutFolds, type Folds } from './groups'
+import { anyOpen, capFolds, focusTargets, groupKey, groupRows, layoutSectionHtml, listEntries, MAX_FOLDS, parseFolds, parseLayout, patchList, removedKeys, withFolds, withoutFolds, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -86,26 +86,96 @@ test('모두 접기·펼치기: 하나라도 펼쳐져 있으면 접기, 다 접
   assert.deepEqual(chips(entries(rows, { folds: withFolds(shut, groups.map((g) => g.key), true) })), ['a1', 'b1'])
 })
 
-test('접힘 기억: 저장 값 검사, 개수 한도(오래된 것부터 버림)', () => {
+test('접힘 기억: 저장 값 검사, 다시 누른 것은 새것으로 친다', () => {
   for (const bad of [null, undefined, 'x', 3, [true]]) assert.deepEqual(parseFolds(bad), {})
   assert.deepEqual(parseFolds({ 'w:a': true, 'w:b': 'yes', 'w:c': false }), { 'w:a': true, 'w:c': false })
-  const many = Array.from({ length: MAX_FOLDS + 5 }, (_, i) => `w:${i}`)
-  const capped = withFolds({ 'w:old': true }, many, true)
-  assert.equal(Object.keys(capped).length, MAX_FOLDS)
-  assert.ok(!('w:old' in capped) && many.slice(-1)[0] in capped)
-  // 다시 누른 것은 새것으로 친다
   assert.deepEqual(Object.keys(withFolds({ 'w:a': true, 'w:b': true }, ['w:a'], false)), ['w:b', 'w:a'])
 })
 
-test('접힘 기억: 사라진 워크스페이스만 지운다. 세션이 잠시 없는 워크스페이스는 둔다', () => {
-  const rows = [row('x', 'event-id', 'working'), row('n', null, 'working', { workspaceName: 'main' })]
-  const all = ['w:live', 'w:gone', ...rows.map(groupKey), 'n:["shop","old"]']
-  const gone = goneGroups(all, new Set(['live']), rows)
-  assert.deepEqual(gone, ['w:gone', 'n:["shop","old"]'])
-  assert.deepEqual(withoutFolds({ 'w:live': true, 'w:gone': false }, gone), { 'w:live': true })
+test('접힘 기억 한도: 한도보다 많은 묶음을 모두 펼쳐도 화면에는 다 펼쳐지고, 저장할 때도 지금 있는 묶음은 자르지 않는다', () => {
+  const rows = Array.from({ length: MAX_FOLDS + 1 }, (_, i) => row(`k${i}`, `ws${i}`, 'working'))
+  const keysAll = rows.map(groupKey)
+  const folds = withFolds({ 'w:old': true }, keysAll, true)
+  assert.ok(groupRows(rows, folds).groups.every((g) => g.open))
+  const saved = capFolds(folds, new Set(keysAll))
+  assert.deepEqual(Object.keys(saved), keysAll) // 지금 없는 옛것만 버린다
+  assert.ok(groupRows(rows, parseFolds(saved)).groups.every((g) => g.open)) // 다시 읽어도 그대로
+  // 지금 없는 것끼리는 오래된 것부터, 한도까지만
+  const old = withFolds({}, keysAll, true)
+  assert.deepEqual(Object.keys(capFolds(old, new Set(['w:ws0']))), keysAll.filter((k) => k !== 'w:ws1'))
+  assert.equal(capFolds({ 'w:a': true }, new Set())['w:a'], true)
+})
+
+test('접힘 기억: 지운 워크스페이스는 이벤트의 두 id 로 찾아 지운다', () => {
+  assert.deepEqual(removedKeys({ workspaceId: 'x', workspaceListId: 'repo::x' }), ['w:x', 'w:repo::x'])
+  assert.deepEqual(removedKeys({ workspaceId: 'x' }), ['w:x'])
+  assert.deepEqual(withoutFolds({ 'w:live': true, 'w:x': false }, ['w:x']), { 'w:live': true })
   // 지울 것이 없으면 같은 객체 (저장하지 않게)
   const folds = { 'w:live': true }
-  assert.equal(withoutFolds(folds, ['w:gone']), folds)
+  assert.equal(withoutFolds(folds, ['w:x']), folds)
+})
+
+test('포커스: 칩과 ✓·× 버튼을 되살리고, 사라졌으면 칩 → 묶음 머리 줄 순서로 옮긴다', () => {
+  const rows = [row('a1', 'a', 'done')]
+  assert.deepEqual(focusTargets({ open: 'a1' }, rows), [['open', 'a1'], ['fold', 'w:a']])
+  assert.deepEqual(focusTargets({ dismiss: 'a1' }, rows), [['dismiss', 'a1'], ['open', 'a1'], ['fold', 'w:a']])
+  assert.deepEqual(focusTargets({ hide: 'a1' }, rows), [['hide', 'a1'], ['open', 'a1'], ['fold', 'w:a']])
+  assert.deepEqual(focusTargets({ hide: 'zz' }, rows), [['hide', 'zz'], ['open', 'zz']])
+  assert.equal(focusTargets({ filter: 'all' }, rows), null)
+})
+
+/** 요소 대신 { html } 을 쓰는 가짜 목록. 넣고 뺀 일을 적는다 */
+function fakeList() {
+  type El = { html: string }
+  const children: El[] = []
+  const log: string[] = []
+  const take = (el: El) => { const i = children.indexOf(el); if (i >= 0) children.splice(i, 1) }
+  return {
+    children, log,
+    dom: {
+      make: (html: string): El => ({ html }),
+      children: () => [...children],
+      remove: (el: El) => { log.push(`- ${el.html}`); take(el) },
+      insertBefore: (el: El, at: El | null) => {
+        log.push(`+ ${el.html}`)
+        take(el)
+        children.splice(at ? children.indexOf(at) : children.length, 0, el)
+      }
+    }
+  }
+}
+const items = (...list: string[]) => list.map((x) => ({ key: x.split('=')[0], html: x }))
+
+test('줄 갈아 끼우기: 줄 수가 바뀌어도 그대로인 줄은 같은 요소로 남고 건드리지 않는다', () => {
+  const l = fakeList()
+  let shown = patchList(new Map(), items('a', 'head=0', 'z'), l.dom)
+  const [a, , z] = l.children
+  l.log.length = 0
+  shown = patchList(shown, items('a', 'head=1', 'kid', 'z'), l.dom) // 묶음을 펼침
+  assert.deepEqual(l.children.map((x) => x.html), ['a', 'head=1', 'kid', 'z'])
+  assert.ok(l.children[0] === a && l.children[3] === z)
+  assert.deepEqual(l.log, ['- head=0', '+ head=1', '+ kid'])
+  l.log.length = 0
+  shown = patchList(shown, items('a', 'head=1', 'kid', 'z'), l.dom)
+  assert.deepEqual(l.log, []) // 같은 목록이면 아무 일도 하지 않는다
+  patchList(shown, [], l.dom)
+  assert.equal(l.children.length, 0)
+})
+
+test('줄 갈아 끼우기: 순서가 바뀌면 요소를 다시 만들지 않고 옮긴다. 처음부터 있던 다른 요소(불러오는 중)는 치운다', () => {
+  const l = fakeList()
+  l.children.push({ html: 'loading' })
+  const shown = patchList(new Map(), items('a', 'b', 'c', 'd'), l.dom)
+  assert.deepEqual(l.children.map((x) => x.html), ['a', 'b', 'c', 'd'])
+  const [a, b, c, d] = l.children
+  patchList(shown, items('d', 'b', 'a', 'c'), l.dom)
+  assert.ok([d, b, a, c].every((el, i) => l.children[i] === el))
+  // 맨 앞 승인이 풀려 아래로 가면(내용이 바뀜) 뒤에 있던 승인 줄은 건드리지 않는다
+  const m = fakeList()
+  const was = patchList(new Map(), items('w1=wait', 'w2=wait', 'x'), m.dom)
+  m.log.length = 0
+  patchList(was, items('w2=wait', 'w1=work', 'x'), m.dom)
+  assert.deepEqual(m.log, ['- w1=wait', '+ w1=work'])
 })
 
 test('순서: 사용자가 정한 상태 순서를 내 차례·묶음 안에서 지키고, 묶음끼리는 첫 세션이 앞선 순서', () => {
