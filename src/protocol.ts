@@ -32,6 +32,8 @@ declare module 'orca' {
     'sessions.dismissDone': { output: { ok: true } }
     /** 처음부터 다시 읽는다 */
     'sessions.refresh': { output: Snapshot }
+    /** 접힘을 기억한 묶음(groups.ts 의 groupKey) 가운데 워크스페이스가 사라진 것. null: 전체 목록을 읽지 못해 모른다 */
+    'groups.gone': { input: { keys: string[] }; output: { gone: string[] | null } }
     /** 업데이트 소식 줄을 닫는다 (다음 버전까지 다시 뜨지 않는다) */
     'update.dismiss': { output: { ok: true } }
     /** 보관·알림 설정 (패널 ⚙ 화면). 워커가 플러그인 저장소에 갖는다 */

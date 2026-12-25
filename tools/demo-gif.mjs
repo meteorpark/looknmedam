@@ -1,6 +1,7 @@
 // README·소개 글용 시연 그림(assets/demo.gif, assets/demo-ko.gif)을 실제 패널 코드로 만든다.
 // 필요: bun(패널 번들), Google Chrome(헤드리스), Python 3 + Pillow(GIF 묶기). 실행: node tools/demo-gif.mjs
 // 패널을 가짜 orca 객체(예시 세션)로 띄우고, 장면마다 세션 상태를 바꿔 보낸 뒤 찍어 이어 붙인다.
+// 시연은 상태가 바뀌는 칩이 모두 보이게 '한 목록' 모양으로 찍는다 (묶으면 접힌 묶음 안에서 바뀐다).
 // 왼쪽에는 지금 장면을 짚는 설명 네 줄을 붙인다.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -75,7 +76,7 @@ html.glow .st-waiting { box-shadow:0 0 0 3px var(--wait-glow), var(--shadow) !im
 const q = new URLSearchParams(location.search)
 document.documentElement.className = 'light'
 document.documentElement.style.zoom = q.get('zoom')
-const store = {}; const listeners = []; const on = {}
+const store = { layout: 'flat' }; const listeners = []; const on = {}
 window.__snap = JSON.parse(decodeURIComponent(q.get('snap')))
 window.__push = (s) => { window.__snap = s; (on['sessions.changed'] || []).forEach((f) => f(s)) }
 window.orca = { locale: q.get('lang'),

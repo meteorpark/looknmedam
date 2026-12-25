@@ -1,7 +1,7 @@
 // 패널 칩 HTML·상태 표시줄 문구·화면 글자 (순수 함수)
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
-import { ago, changedAt, chipHtml, closedHtml, esc, firstFit, listHtml, listItems, splitProject, tabsHtml } from './chips'
+import { ago, chipHtml, closedHtml, esc, firstFit, listHtml, listItems, splitProject, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, waitScreen, type Row } from './sessions'
@@ -406,17 +406,6 @@ test('목록 조각: 칩마다 하나, 빈 안내도 하나. listHtml 은 이어
   assert.equal(items.join(''), listHtml(rows, c, 'all', NOW, BLOB, 'ko'))
   assert.deepEqual(listItems(rows, c, 'waiting', NOW, BLOB, 'ko'), ['<div class="empty">해당 세션 없음</div>'])
   assert.equal(listItems([], countByCategory([]), 'all', NOW, BLOB, 'ko').length, 1)
-})
-
-test('바뀐 칩 찾기: 개수가 같으면 다른 자리만, 처음이거나 개수가 다르면 null (전부 다시 그림)', () => {
-  assert.equal(changedAt(undefined, ['a']), null)
-  assert.equal(changedAt(['a', 'b'], ['a']), null)
-  assert.equal(changedAt(['a'], ['a', 'b']), null)
-  assert.deepEqual(changedAt(['a', 'b', 'c'], ['a', 'b', 'c']), [])
-  assert.deepEqual(changedAt(['a', 'b', 'c'], ['a', 'x', 'y']), [1, 2])
-  // 순서만 바뀌어도 자리별로 비교한다 (자리 i 에는 늘 i 번째 칩이 온다)
-  assert.deepEqual(changedAt(['a', 'b'], ['b', 'a']), [0, 1])
-  assert.deepEqual(changedAt([], []), [])
 })
 
 test('탭 여백 고르기: 들어가는 첫 단계, 하나도 안 들어가면 첫 단계(넉넉한 여백으로 줄바꿈)', () => {

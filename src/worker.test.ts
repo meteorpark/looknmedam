@@ -3382,3 +3382,20 @@ test('알림: 장소는 칩 둘째 줄처럼 "프로젝트 › 워크스페이�
   assert.equal(last.body, 'Push')
   await worker.deactivate()
 })
+
+// ── 접어 둔 묶음의 기억 정리 (groups.gone) ──────────────────────────────────────────
+test('groups.gone: 사라진 워크스페이스의 묶음만 알려 준다. 세션이 없는 워크스페이스는 남긴다', async () => {
+  const h = host([agent('t1', 'working', 'a')])
+  const worker = await mountWorker(main, { host: h })
+  // 막 시작했을 때 물어도 목록을 다 읽은 뒤에 답한다
+  assert.deepEqual(await worker.request('groups.gone', { keys: ['w:w1', 'w:w2', 'w:removed'] }), { gone: ['w:removed'] })
+  await worker.deactivate()
+})
+
+test('groups.gone: 워크스페이스 목록이 잘렸거나 못 읽었으면 모른다고 한다 (기억을 지우지 않게)', async () => {
+  for (const list of [{ ...WS, truncated: true }, () => { throw hostError('internal', 'x') }]) {
+    const worker = await mountWorker(main, { host: host([], { 'workspace.list': list }) })
+    assert.deepEqual(await worker.request('groups.gone', { keys: ['w:removed'] }), { gone: null })
+    await worker.deactivate()
+  }
+})

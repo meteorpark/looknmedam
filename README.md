@@ -59,6 +59,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **Shortcut `Cmd+Option+L`** (command palette: `Looknme Dam: Go to the session waiting for approval`): jump straight to the terminal that has waited longest for approval.
 - **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Stopped · Done · Working · Seen` tabs. In a narrow sidebar the tab row tightens its spacing and then hides the color dots to stay on one line, and wraps only when even that does not fit.
   - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border, stopped chips a red one.
+  - Under `All`, approval and stopped sessions stay open at the top as **Your turn**. The rest is grouped by workspace, folded into one line with its counts per state; only the workspace you are viewing starts unfolded. Click a workspace to fold or unfold it, or use **Collapse all** / **Expand all**. What you fold or unfold yourself is remembered and wins over that default, also when you go to that workspace later. The other tabs show a plain list, and **⚙ Settings** → *List layout* → *One list* brings the plain list back under `All` too.
   - Order: approval → stopped → done → working → seen; within a group, the one waiting longest comes first.
   - Click a chip to jump to its terminal. Opening a done or stopped chip, or pressing `✓`, moves it to `Seen`. `Mark all done as seen` does it for every done chip (stopped ones stay).
   - Hover a done, stopped or seen chip to show `×`, which removes it from the list. It comes back if that session starts working again.
@@ -75,6 +76,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **My character**: press **⚙** at the bottom of the panel and the whole panel becomes the settings screen; **←** at the top takes you back to the list. In these **⚙ Settings** you can use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle (a GIF keeps moving: up to about 43 KB it is kept as it is, and a larger one, up to 20 MB, is made into a small moving WebP; an extremely long or wide one is saved as a still, and the screen says so) and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
 - **Character size**: in the same **⚙ Settings**, choose Normal, Large or Extra large for the character on each chip. Normal is the size it has always been; the chips grow a little with the larger sizes.
 - **Color of the workspace you are viewing**: in the same **⚙ Settings**, pick one of eight colors, or your own, for the chip background, the eye and the workspace name of the workspace you are viewing, and choose Subtle, Normal or Strong. It is adjusted for light and dark themes, and the dark theme's default is stronger than before.
+- **List layout**: in the same **⚙ Settings**, choose *By workspace* (default) or *One list* for the `All` tab.
 - **Order**: in the same **⚙ Settings**, move Approval, Stopped, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back. An order you set in an earlier version is kept, with Stopped placed right after Approval.
 - **Notifications**: a desktop notification when an agent starts waiting for approval or stops on a failure. The title says what happened and where, e.g. `Done — my-app › develop` (project › workspace, as on the chip). Done notifications are off by default.
 - **Send feedback or report a problem**: the speech bubble button next to ⚙ at the bottom of the panel opens a new GitHub issue. Ideas for making it better are as welcome as problems. The issue comes with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
@@ -99,7 +101,7 @@ Done / Stopped / Seen ──(new instructions)──▶ Working
 
 ## Settings
 
-Press **⚙** at the bottom of the panel. Next to your character, its size, the order and the color of the workspace you are viewing, the settings screen has these three:
+Press **⚙** at the bottom of the panel. Next to your character, its size, the list layout, the order and the color of the workspace you are viewing, the settings screen has these three:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -113,7 +115,7 @@ Since 0.20.0 they are no longer in Orca Settings → Plugins → Looknme Dam. Va
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing, your order, how long to keep finished sessions and your notification choices, and the last version whose update notice you closed.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures, the character size, the color of the workspace you are viewing, the list layout, the workspaces you folded or unfolded (by workspace ID; removed once the workspace is gone, the next time the panel checks), your order, how long to keep finished sessions and your notification choices, and the last version whose update notice you closed.
 - The feedback and ☆ buttons and *What's new* only open a GitHub page in your browser (a prefilled issue, this repository, or the release notes). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
@@ -133,7 +135,7 @@ Since 0.20.0 they are no longer in Orca Settings → Plugins → Looknme Dam. Va
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval, stopped and done notifications |
-| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, your order, how long to keep finished sessions and your notification choices (plugin-private storage) |
+| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, the list layout and folded workspaces, your order, how long to keep finished sessions and your notification choices (plugin-private storage) |
 | `settings:own` | Read, once, the keep-days and notification settings an earlier version saved in Orca's settings, to carry them over |
 
 It does not ask to type into terminals or read your files, and it starts an agent only when you press ↻ Reopen.
@@ -156,6 +158,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 ```
 
 - `src/sessions.ts`: grouping, sorting, status-bar text, notification rules, preview lines (pure functions)
+- `src/groups.ts`: Your turn and the workspace groups, what is folded, their HTML (pure functions)
 - `src/closed.ts`: the recently closed list: keep for a day, at most 10, read what was saved (pure functions)
 - `src/worker.ts`: state collection, status bar, notifications, shortcut and commands, panel requests
 - `panel/index.html` → `src/panel.ts`: the sidebar panel; chip HTML lives in `src/chips.ts`

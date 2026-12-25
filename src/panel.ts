@@ -3,10 +3,11 @@
 // 색은 Orca 테마를 따른다: Orca 가 <html> 에 light/dark 클래스를 붙이고 바뀌면 바로 바꿔 준다.
 import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
-import { changedAt, closedHtml, esc, firstFit, listItems, tabsHtml } from './chips'
+import { closedHtml, esc, firstFit, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { artOf, coverCrop, keepsGif, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, settingsHtml, slotJobs, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
+import { anyOpen, FOLDS_KEY, groupKey, groupRows, LAYOUT_KEY, listEntries, parseFolds, parseLayout, withFolds, withoutFolds, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -183,6 +184,21 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
+/* 워크스페이스로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
+.sec { display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); }
+#foldAll { all:unset; margin-left:auto; padding:2px 6px; border-radius:6px; cursor:pointer; white-space:nowrap; } #foldAll:hover { background:var(--tab-hover); }
+/* 좁으면 개수가 이름 아래 줄로 내려간다 (이름이 다 가려지지 않게) */
+.gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding:5px 8px; border-radius:9px; cursor:pointer; }
+.gh:hover { background:var(--tab-hover); } .gh:focus-visible, #foldAll:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
+.gc-caret { flex:none; width:12px; font-size:12px; line-height:1; text-align:center; color:var(--muted); } .gh[aria-expanded="false"] .gc-caret { transform:rotate(-90deg); }
+/* 줄이는 순서는 칩 둘째 줄과 같다: 프로젝트 앞쪽 → 워크스페이스. 프로젝트 끝 글자(.gt)는 남긴다 */
+.gn { flex:1 1 110px; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; } .gp, .gt, .gs { color:var(--muted); }
+.gp { flex:0 1000 auto; min-width:1.2em; overflow:hidden; text-overflow:ellipsis; } .gt { flex:none; } .gs { flex:none; margin:0 4px; }
+.gw { flex:0 1 auto; min-width:2em; overflow:hidden; text-overflow:ellipsis; } .gh.here .gw { color:var(--view-fg); }
+.gc { flex:none; margin-left:auto; display:flex; gap:7px; font-size:11px; color:var(--muted); } .gc > span { display:inline-flex; align-items:center; gap:3px; } .gc i { width:7px; height:7px; border-radius:50%; }
+/* 들여 쓴 칩: 왼쪽 선이 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
+.kid { margin:-6px 0 0 12px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
+@media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
 /* 아래 바: 위쪽 탭 바와 같은 둥근 회색 바 */
 #foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; border-radius:14px; background:var(--bar); }
 #foot button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
@@ -267,6 +283,18 @@ let viewGen = 0
 /** 직접 고르기 창에서 색을 끄다가 멈추면 저장하는 타이머 */
 let viewSaveTimer: ReturnType<typeof setTimeout> | undefined
 const VIEW_SAVE_MS = 600
+/** 목록 모양 (사용자가 ⚙ 에서 고름)과 직접 접거나 펼친 묶음. 크기처럼 저장소를 읽기 전에도 지난번 모양으로 그리도록 localStorage 에도 둔다 */
+const LAYOUT_LOCAL_KEY = 'looknmedam.layout'
+const FOLDS_LOCAL_KEY = 'looknmedam.folds'
+let layout: ListLayout = 'groups'
+let folds: Folds = {}
+try {
+  layout = parseLayout(localStorage.getItem(LAYOUT_LOCAL_KEY))
+  folds = parseFolds(JSON.parse(localStorage.getItem(FOLDS_LOCAL_KEY) ?? 'null'))
+} catch {}
+/** 이 패널이 접힘을 바꿀 때마다 늘린다. 그 전에 시작한 저장소 읽기는 끝나도 버린다. foldsSaving 은 저장 중인 수 */
+let foldsGen = 0
+let foldsSaving = 0
 let counts: Counts = EMPTY
 let loaded = false
 /** 최근에 닫은 세션 (옛 Orca 라 워커가 보내지 않으면 undefined → 칸을 그리지 않는다) */
@@ -306,29 +334,34 @@ function setHtml(el: Element, html: string): boolean {
   return true
 }
 
-/** 지난번에 그린 목록 조각 (칩마다 하나) */
-let listShown: string[] | undefined
-/** 목록은 바뀐 칩만 갈아 끼운다. 보고 있는 곳이 바뀔 때마다 모든 칩을 다시 만들면 승인 칩 깜빡임이 처음부터 다시 돌고,
- *  내 그림이 번쩍이고, 누른 칩의 눌림 표시(.opening)가 바로 사라진다 */
-function setList(items: string[]): void {
+/** 지난번에 그린 목록 줄: key → 그린 HTML 과 요소 */
+let listShown = new Map<string, { html: string; el: Element }>()
+/** 목록은 바뀐 줄만 갈아 끼운다. 보고 있는 곳이 바뀌거나 묶음을 접을 때마다 모든 칩을 다시 만들면 승인 칩 깜빡임이 처음부터 다시 돌고,
+ *  내 그림이 번쩍이고, 누른 칩의 눌림 표시(.opening)가 바로 사라진다. 줄을 key 로 찾으므로 줄 수나 자리가 바뀌어도 그대로인 줄은 남는다 */
+function setList(items: readonly Entry[]): void {
   const list = $('list')
-  const at = changedAt(listShown, items)
-  listShown = items
   // 누르는 중인 칩은 다시 그린 뒤에도 눌림 표시를 잇는다 (누르면 그 워크스페이스로 가면서 보고 있는 곳 표시가 붙거나 자리가 바뀐다)
   const opening = list.querySelector<HTMLElement>('.opening')?.dataset.open
-  // 자리 i 의 자식을 i 번째 조각으로 바꾸므로 줄 순서가 바뀌어도 맞다. 자식 수가 다르거나(처음 그림 등) 조각이 요소 하나가 아니면 통째로
-  let patched = !!at && list.children.length === items.length
-  for (const i of patched && at ? at : []) {
-    const tpl = document.createElement('template')
-    tpl.innerHTML = items[i]
-    const next = tpl.content.firstElementChild
-    if (!next || tpl.content.childNodes.length !== 1) {
-      patched = false
-      break
+  const next = new Map<string, { html: string; el: Element }>()
+  for (const { key, html } of items) {
+    const old = listShown.get(key)
+    if (old?.html === html) {
+      next.set(key, old)
+      continue
     }
-    list.children[i].replaceWith(next)
+    const tpl = document.createElement('template')
+    tpl.innerHTML = html
+    next.set(key, { html, el: tpl.content.firstElementChild as Element })
   }
-  if (!patched) list.innerHTML = items.join('')
+  const keep = new Set([...next.values()].map((x) => x.el))
+  // 빠진 줄을 먼저 치우고 제자리가 아닌 줄만 넣는다 (그대로인 줄을 옮기면 애니메이션이 처음부터 다시 돈다)
+  for (const el of [...list.children]) if (!keep.has(el)) el.remove()
+  let at = list.firstElementChild
+  for (const el of keep) {
+    if (el === at) at = at.nextElementSibling
+    else list.insertBefore(el, at)
+  }
+  listShown = next
   if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
 }
 
@@ -367,6 +400,10 @@ function render(): void {
             ? `[data-down="${CSS.escape(active.dataset.down)}"]`
             : active?.dataset.size !== undefined
               ? `[data-size="${CSS.escape(active.dataset.size)}"]`
+              : active?.dataset.fold !== undefined
+              ? `[data-fold="${CSS.escape(active.dataset.fold)}"]`
+              : active?.dataset.layout !== undefined
+              ? `[data-layout="${CSS.escape(active.dataset.layout)}"]`
               : active?.dataset.viewColor !== undefined
               ? `[data-view-color="${CSS.escape(active.dataset.viewColor)}"]`
               : active?.dataset.viewStrength !== undefined
@@ -380,12 +417,17 @@ function render(): void {
                     : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
-  if (loaded) setList(listItems(sortRows(rows, order), counts, filter, Date.now(), art, lang))
+  if (loaded) setList(listEntries(sortRows(rows, order), counts, filter, Date.now(), art, lang, layout, folds, order))
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   $('dismissAll').style.display = counts.done ? '' : 'none'
   $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
-  if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
+  if (!focusSel) return
+  const again = document.querySelector<HTMLElement>(focusSel)
+  if (again) return again.focus()
+  // 포커스가 있던 칩이 접힌 묶음 안으로 들어갔으면 그 묶음의 머리 줄로 (키보드 자리를 잃지 않게)
+  const row = active?.dataset.open !== undefined && rows.find((r) => r.key === active.dataset.open)
+  if (row) document.querySelector<HTMLElement>(`[data-fold="${CSS.escape(groupKey(row))}"]`)?.focus()
 }
 
 function apply(snap: Snapshot): void {
@@ -400,6 +442,7 @@ function apply(snap: Snapshot): void {
   loaded = true
   $('err').style.display = 'none'
   render()
+  void forgetGone()
 }
 
 /** 업데이트 소식 줄을 닫는다 (새로워진 점이면 그 버전의 릴리스 노트를 먼저 연다). 화면에서 먼저 빼고 워커에 알린다.
@@ -497,7 +540,7 @@ function renderChar(): void {
   document.body.classList.toggle('set-open', setOpen) // 패널 전체가 설정 화면 (탭·목록·아래 바는 숨김)
   $('setBtn').setAttribute('aria-expanded', String(setOpen))
   if (!setOpen) return
-  const html = settingsHtml(custom, order, size, view, prefs, lang)
+  const html = settingsHtml(custom, order, size, view, prefs, lang, layout)
   if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
   box.innerHTML = html
   charShown = html
@@ -602,6 +645,92 @@ async function loadSize(): Promise<void> {
 async function saveSize(next: Size): Promise<void> {
   useSize(next)
   await orca.storage.set(SIZE_KEY, next).catch(() => {})
+}
+
+// ── 목록 모양·접힌 묶음 ──────────────────────────────────────────────
+function useLayout(v: unknown): void {
+  layout = parseLayout(v)
+  try {
+    localStorage.setItem(LAYOUT_LOCAL_KEY, layout)
+  } catch {}
+  render()
+}
+
+async function loadLayout(): Promise<void> {
+  let saved: unknown
+  try {
+    saved = await orca.storage.get(LAYOUT_KEY)
+  } catch {
+    return // 저장소를 못 읽으면 지금 모양을 그대로 둔다
+  }
+  useLayout(saved)
+}
+
+/** 목록 모양을 바꾸고 저장한다. 화면은 먼저 바꾼다 */
+async function saveLayout(next: ListLayout): Promise<void> {
+  useLayout(next)
+  await orca.storage.set(LAYOUT_KEY, next).catch(() => {})
+}
+
+function useFolds(next: Folds): void {
+  folds = next
+  try {
+    localStorage.setItem(FOLDS_LOCAL_KEY, JSON.stringify(folds))
+  } catch {}
+  render()
+}
+
+async function loadFolds(): Promise<void> {
+  const gen = foldsGen
+  let saved: unknown
+  try {
+    saved = await orca.storage.get(FOLDS_KEY)
+  } catch {
+    return // 저장소를 못 읽으면 지금 접힘을 그대로 둔다
+  }
+  if (gen !== foldsGen || foldsSaving) return // 그 사이 이 패널이 접거나 펼쳤다: 읽은 값이 더 옛것이다
+  useFolds(parseFolds(saved))
+  void forgetGone()
+}
+
+/** 접힘을 바꾸고 저장한다. 화면은 먼저 바꾼다 */
+async function saveFolds(next: Folds): Promise<void> {
+  foldsGen++
+  foldsSaving++
+  useFolds(next)
+  await orca.storage.set(FOLDS_KEY, next).catch(() => {})
+  foldsSaving--
+}
+
+/** 지금 목록에 없는 묶음의 기억이 있으면, 워크스페이스가 사라진 것인지 워커에 물어 지운다. 같은 것을 거듭 묻지 않는다 */
+let goneAsked = ''
+async function forgetGone(): Promise<void> {
+  if (!loaded) return
+  const shown = new Set(rows.map(groupKey))
+  const keys = Object.keys(folds).filter((k) => !shown.has(k))
+  const sig = JSON.stringify(keys)
+  if (!keys.length || sig === goneAsked) return
+  goneAsked = sig
+  const gone = await orca.plugin.request('groups.gone', { keys }).then((r) => r.gone, () => null)
+  if (!gone) {
+    goneAsked = '' // 아직 모른다 → 다음 목록이 올 때 다시 묻는다
+    return
+  }
+  const next = withoutFolds(folds, gone)
+  if (next !== folds) await saveFolds(next)
+}
+
+/** 묶음 머리 줄과 모두 접기·펼치기의 누름. 처리했으면 true */
+function foldClick(t: HTMLElement): boolean {
+  const head = t.closest<HTMLElement>('[data-fold]')
+  if (head) {
+    void saveFolds(withFolds(folds, [head.dataset.fold as string], head.getAttribute('aria-expanded') !== 'true'))
+    return true
+  }
+  if (t.id !== 'foldAll') return false
+  const { groups } = groupRows(sortRows(rows, order), folds)
+  void saveFolds(withFolds(folds, groups.map((g) => g.key), !anyOpen(groups)))
+  return true
 }
 
 /** 색을 화면에 적용한다. 설정 화면은 다시 그리지 않고 눌림 표시만 바꾼다:
@@ -897,6 +1026,11 @@ function charClick(t: HTMLElement): boolean {
     void saveSize(parseSize(sized.dataset.size))
     return true
   }
+  const shaped = t.closest<HTMLElement>('[data-layout]')
+  if (shaped) {
+    void saveLayout(parseLayout(shaped.dataset.layout))
+    return true
+  }
   const colored = t.closest<HTMLElement>('[data-view-color]')
   if (colored) {
     void saveView(parseView({ color: colored.dataset.viewColor, strength: view.strength }))
@@ -942,7 +1076,7 @@ document.addEventListener('keydown', (ev) => {
 
 document.addEventListener('click', (ev) => {
   const t = ev.target as HTMLElement
-  if (charClick(t)) return
+  if (charClick(t) || foldClick(t)) return
   const tab = t.closest<HTMLElement>('[data-filter]')
   if (tab) {
     const id = tab.dataset.filter as Category
@@ -1025,6 +1159,8 @@ void loadCustom()
 void loadOrder()
 void loadSize()
 void loadView()
+void loadLayout()
+void loadFolds()
 // 보관·알림: 다른 패널에서 바꾼 값도 따라간다 (워커가 저장소에 쓰면 아래 구독으로 다시 읽는다)
 void loadPrefs()
 orca.storage.onDidChange(({ key }) => {
@@ -1033,6 +1169,8 @@ orca.storage.onDidChange(({ key }) => {
   if (key === ORDER_KEY) void loadOrder()
   if (key === SIZE_KEY) void loadSize()
   if (key === VIEW_KEY) void loadView()
+  if (key === LAYOUT_KEY) void loadLayout()
+  if (key === FOLDS_KEY) void loadFolds()
 })
 // 직접 고르기 (#viewPick): 색을 끄는 동안(input)은 화면에 바로 보이고, 멈추거나(VIEW_SAVE_MS) 고르기를 마치면(change) 저장한다.
 // macOS 의 고르기 창은 떠 있어서 닫지 않고 진하기·← 를 누를 수 있다. 그때도 고르던 색이 남게 지금 색(view)에 바로 넣는다

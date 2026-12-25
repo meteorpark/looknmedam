@@ -10,6 +10,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { runOrca } from './cli'
 import { addClosed, liveClosed, parseClosed, RESUMABLE, type Closed } from './closed'
 import { parsePrefs, PREF_KEYS, PREFS_KEY, type PrefKey, type Prefs } from './custom'
+import { goneGroups } from './groups'
 import { langOf, t, type Lang } from './i18n'
 import type { Snapshot } from './protocol'
 import { PLUGIN_VERSION } from './report'
@@ -159,6 +160,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** 지난 실행에서 저장해 둔 확인함·× 표시 가운데, 지금 상태에도 맞는지 아직 목록과 맞춰 보지 않은 줄 (settleMarks) */
   const unchecked = new Set<string>()
   let gen = 0
+  /** names 가 워크스페이스 전체 목록인가 (마지막 읽기가 실패했거나 잘렸으면 false) */
+  let namesFull = false
   let ready = false // 첫 sync 가 끝나기 전에는 알림을 띄우지 않는다
   let stopped = false
   let rev = 0
@@ -997,6 +1000,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       allWorkspaces = !(res as { truncated?: boolean }).truncated
     } catch (e) {
       logError(`workspace.list 실패: ${(e as Error).message}`)
+      namesFull = false
       return
     }
     if (stopped) return
@@ -1007,6 +1011,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const project = projectOf(w)
       if (project) projects.set(w.id, project)
     }
+    namesFull = allWorkspaces
     // 최근에 닫은 세션: 하루가 지난 것과, 지운 워크스페이스의 것(다시 열 곳이 없다)은 뺀다
     closed = liveClosed(closed, Date.now()).filter((c) => !allWorkspaces || names.has(c.workspaceId))
 
@@ -1519,6 +1524,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!ready) await settled()
     if (dropClosed(sessionId)) publish(0)
     return { ok: true as const }
+  })
+  /** 패널이 접힘을 기억한 묶음 가운데 워크스페이스가 사라진 것 (세션이 없는 것과 가리려면 전체 목록을 아는 워커가 봐야 한다) */
+  orca.panels.handle('groups.gone', async ({ keys }) => {
+    if (!ready) await settled()
+    return { gone: namesFull ? goneGroups(keys, names, [...rows.values()]) : null }
   })
   /** 패널이 살아 있다고 알린다 (언제 시작한 패널인지와 함께) */
   orca.panels.handle('panel.alive', async ({ id, mountedAt, visible: shown }) => {
