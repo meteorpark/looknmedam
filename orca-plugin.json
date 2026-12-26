@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "See which agent sessions in every Orca workspace need your approval, failed or just finished, as character chips in the sidebar, grouped by workspace. Get a desktop notification when an agent waits, jump to it with a click or a shortcut, and reopen a session you closed. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",
@@ -11,10 +11,10 @@
   "icon": "assets/icon.png",
   "cover": { "path": "assets/cover.png", "alt": "Looknme Dam: the Dam character in four states — needs approval, done, working and seen" },
   "screenshots": [
-    { "path": "assets/screenshot-light.png", "alt": "Sidebar panel with approval and stopped sessions under Your turn, the other sessions folded by workspace, and a recently closed session to reopen", "caption": "One glance, every agent", "theme": "light" },
+    { "path": "assets/screenshot-light.png", "alt": "Panel with approval and stopped sessions under Your turn, one folder per workspace with Dam looking out, and a recently closed session to reopen", "caption": "One glance, every agent", "theme": "light" },
     { "path": "assets/where.png", "alt": "Where to find it: the bell icon in Orca's right sidebar opens the panel, and the status bar item jumps to the oldest approval", "caption": "Bell in the sidebar, count in the status bar", "theme": "light" },
     { "path": "assets/screenshot-dark.png", "alt": "The same panel in a dark Orca theme", "caption": "Follows your Orca theme", "theme": "dark" },
-    { "path": "assets/screenshot-settings.png", "alt": "Settings screen: your own picture for every state or per state, the character size with a preview, and the color of the workspace you are viewing", "caption": "Your picture, your size", "theme": "light" },
+    { "path": "assets/screenshot-settings.png", "alt": "Settings: your own picture for every state or per state, the picture in the folders, and the character size with a preview", "caption": "Your picture, your size", "theme": "light" },
     { "path": "assets/screenshot-ko.png", "alt": "The panel in Korean", "caption": "English, Korean, Chinese and Japanese", "theme": "light" }
   ],
   "engines": {
