@@ -550,3 +550,24 @@ test('칸마다 나중에 고른 그림만 남기고, 거절된 파일은 하던
   assert.ok(jobs.isOlder('all', slow))
   assert.ok(jobs.isLast('all', quick))
 })
+
+test('아래 바는 목록이 길어도 패널 바닥에 붙어 있고, 뒤로 지나가는 칩과 키보드 초점을 가리지 않게 자리를 남긴다', () => {
+  const css = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  assert.match(css, /\n#foot \{ position:sticky; bottom:10px; z-index:1;/)
+  assert.match(css, /\n#foot::before \{ content:''; position:absolute; z-index:-1; inset:-8px -10px -10px; [^}]*background:[^}]*var\(--orca-background\)/)
+  assert.match(css, /\n#list \*, #closed \* \{ scroll-margin-bottom:\d+px; \}/)
+  assert.match(css, /@media \(max-height: 240px\) \{ #foot \{ position:relative; bottom:auto; \} #list \*, #closed \* \{ scroll-margin-bottom:0; \} \}/)
+})
+
+test('아래 바는 아이콘만 두고, 커서나 키보드 초점이 오면 설명을 바로 보여 준다', () => {
+  const src = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  const foot = src.slice(src.indexOf('<div id="foot">'), src.indexOf('<input id="file"'))
+  const buttons = foot.match(/<button.*?<\/button>/g) ?? []
+  assert.deepEqual(buttons.map((b: string) => b.match(/id="(\w+)"/)?.[1]), ['setBtn', 'reportBtn', 'starBtn', 'dismissAll']) // 새로 고침은 없다: 목록은 저절로 바뀐다
+  for (const b of buttons) {
+    assert.match(b, /^<button id="\w+" [^>]*aria-label="[^"]+" data-tip="[^"]+"><svg [^>]*aria-hidden="true">.*<\/svg><\/button>$/)
+    assert.ok(!b.includes(' title='), b) // 브라우저 설명과 겹쳐 두 개가 뜨지 않게
+  }
+  assert.match(src, /#foot button:hover::after, #foot button:focus-visible::after \{ content:attr\(data-tip\);/)
+  assert.ok(src.includes("t.closest('#dismissAll')")) // 버튼 안의 그림을 눌러도 된다
+})

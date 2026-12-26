@@ -280,8 +280,8 @@ test('알림 종류: 멈춤으로 끝나면 완료 대신 멈춤. 처음 보는 
   assert.equal(sessions.notifyKind('working', 'waiting', true), 'waiting')
 })
 
-test('완료 전체 읽음 처리: 버튼 글자는 하는 일을, 설명은 몇 개를 어디로 옮기는지 알려 준다', () => {
-  assert.equal(t('ko').markAllSeen, '✓ 완료 전체 읽음 처리')
+test('완료 전체 읽음 처리: 버튼 이름은 하는 일을, 설명은 몇 개를 어디로 옮기는지 알려 준다', () => {
+  assert.equal(t('ko').markAllSeen, '완료 전체 읽음 처리')
   assert.equal(t('ko').markAllSeenTip(3), '완료 3개를 모두 확인함으로 옮겨요')
   assert.equal(t('en').markAllSeenTip(3), 'Move all 3 done sessions to Seen')
   assert.equal(t('en').markAllSeenTip(1), 'Move the done session to Seen')
