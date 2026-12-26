@@ -3,14 +3,16 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
-import { chipHtml } from './chips'
-import { artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep } from './custom'
+import { chipHtml, esc } from './chips'
+import { DAM_FOLDER, folderPicture } from './groups'
+import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep } from './custom'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
 const JPG = 'data:image/jpeg;base64,/9j/4AAQ'
+const GIF = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
 const row = (state: Row['state']): Row => ({ key: 'k', terminalId: 'k', workspaceId: 'w', workspaceName: 'w', title: 't', agent: 'claude', state, since: 0, dismissed: false })
 
 test('그림 값 검사: png·jpeg·webp·gif base64 data URL 만, 길이 한도 안에서', () => {
@@ -66,7 +68,8 @@ test('저장 키: 칸마다 따로', () => {
 
 test('설정 화면: 여섯 칸(모든 상태 + 다섯 상태), 넣은 칸만 빼기 버튼, 그림이 있으면 담이로 되돌리기', () => {
   const empty = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko')
-  assert.equal((empty.match(/data-pick=/g) ?? []).length, 6)
+  assert.equal((empty.match(/data-pick=/g) ?? []).length, 7) // 여섯 칸 + 폴더 속 그림
+  assert.equal((empty.match(/class="slot[ "]/g) ?? []).length, 7)
   assert.match(empty, /data-pick="stopped"/)
   assert.ok(!empty.includes('data-clear') && !empty.includes('resetDam'))
   assert.match(empty, /모든 상태/)
@@ -549,4 +552,132 @@ test('칸마다 나중에 고른 그림만 남기고, 거절된 파일은 하던
   assert.equal(jobs.take('all', slow), false)
   assert.ok(jobs.isOlder('all', slow))
   assert.ok(jobs.isLast('all', quick))
+})
+
+// ── 폴더 속 그림 (0.24): 워크스페이스 폴더에 넣는 그림 ──────────────────────────────────────────
+const STATES = ['waiting', 'stopped', 'done', 'working', 'idle'] as const
+const inFolder = (src: string) => folderPicture(`<img src="${src}" alt="" draggable="false">`)
+
+test('폴더 속 그림 없음: 내 캐릭터를 상태별로 그대로 쓰고, 그것도 없으면 담이 얼굴', () => {
+  assert.deepEqual(folderArtOf(null), { ...DAM_FOLDER, name: 'folder' })
+  const all = folderArtOf({ all: PNG })
+  for (const s of STATES) assert.equal(all[s], inFolder(PNG), s)
+  // 상태 그림 → 공통 그림 → 담이 순서도 칩과 같다
+  const mixed = folderArtOf({ all: PNG, done: JPG })
+  assert.equal(mixed.done, inFolder(JPG))
+  assert.equal(mixed.working, inFolder(PNG))
+  const one = folderArtOf({ done: JPG })
+  assert.equal(one.done, inFolder(JPG))
+  assert.equal(one.idle, DAM_FOLDER.idle)
+})
+
+test('폴더 속 그림 있음: 모든 폴더가 상태와 상관없이 그 그림을 쓰고, 칩의 캐릭터는 바뀌지 않는다', () => {
+  const art = folderArtOf({ all: PNG, done: JPG, folder: GIF })
+  for (const s of STATES) assert.equal(art[s], inFolder(GIF), s)
+  // 폴더 그림만 넣었어도 폴더는 그 그림이고, 칩은 담이 그대로 (badge 없는 SVG)
+  const only = parseCustom({ folder: PNG })
+  assert.deepEqual(only, { folder: PNG })
+  for (const s of STATES) {
+    assert.equal(folderArtOf(only)[s], inFolder(PNG), s)
+    assert.equal(artOf(only)[s], DAM[s], s)
+  }
+  assert.ok(chipHtml(row('working'), 0, artOf(only), 'ko').includes('<span class="art"><svg'))
+})
+
+test('폴더 속 그림을 빼면 기본(내 캐릭터, 없으면 담이)으로 돌아간다', () => {
+  const stored: Record<string, unknown> = { all: PNG, folder: JPG }
+  assert.equal(folderArtOf(parseCustom(stored)).done, inFolder(JPG))
+  stored.folder = null // 패널이 저장소에서 지운 칸은 null 로 읽힌다
+  assert.equal(folderArtOf(parseCustom(stored)).done, inFolder(PNG))
+  stored.all = null
+  assert.equal(parseCustom(stored), null)
+  assert.deepEqual(folderArtOf(parseCustom(stored)), { ...DAM_FOLDER, name: 'folder' })
+})
+
+test('담이로 되돌리기는 폴더 속 그림도 지운다: 지우는 칸에 들어 있고, 폴더 그림만 있어도 버튼이 보인다', () => {
+  assert.equal(FOLDER_SLOT, 'folder')
+  assert.deepEqual([...PICTURE_SLOTS], [...SLOTS, 'folder'])
+  assert.ok(PICTURE_SLOTS.map(keyOf).includes('character.folder'))
+  const html = settingsHtml({ folder: PNG }, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko')
+  assert.match(html, /id="resetDam"/)
+  assert.equal((html.match(/data-clear=/g) ?? []).length, 1)
+  assert.match(html, /data-clear="folder" aria-label="폴더 속 그림: 빼기"/)
+  // 패널의 되돌리기가 그 칸들을 다 지운다
+  assert.match(PANEL, /async function resetDam\(\)[\s\S]*?for \(const s of PICTURE_SLOTS\)[\s\S]*?PICTURE_SLOTS\.map\(\(s\) => orca\.storage\.delete\(keyOf\(s\)\)/)
+})
+
+test('폴더 속 그림의 잘못된 저장값은 버린다: 그림 data URL 이 아니면 기본 그림으로', () => {
+  for (const bad of ['nope', 42, {}, 'javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,AAA" onerror="x', 'data:image/png;base64,' + 'A'.repeat(MAX_IMAGE_CHARS)]) {
+    assert.equal(parseCustom({ folder: bad }), null, String(bad).slice(0, 40))
+    assert.deepEqual(parseCustom({ all: PNG, folder: bad }), { all: PNG })
+  }
+  // 검사를 거치지 않은 값이 들어와도 HTML 에 그대로 넣지 않는다
+  const sneaky = folderArtOf({ folder: 'x" onerror="alert(1)' })
+  assert.deepEqual(sneaky, { ...DAM_FOLDER, name: 'folder' })
+  const html = settingsHtml({ all: PNG, folder: '"><script>x</script>' }, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko')
+  assert.ok(!html.includes('<script>') && !html.includes('data-clear="folder"'))
+})
+
+test('기존 그림 저장값은 그대로다: 칸 이름·저장 키·읽는 규칙이 0.23 과 같고, 새 칸은 키 하나만 더한다', () => {
+  assert.deepEqual([...SLOTS], ['all', 'waiting', 'stopped', 'done', 'working', 'idle'])
+  assert.deepEqual(SLOTS.map(keyOf), ['character.all', 'character.waiting', 'character.stopped', 'character.done', 'character.working', 'character.idle'])
+  assert.equal(keyOf(FOLDER_SLOT), 'character.folder')
+  // 0.23 은 모르는 키라 건드리지 않고, 이 버전은 그 키가 바뀌면 다시 읽는다
+  assert.ok(isCharacterKey('character.folder'))
+  assert.ok(!isCharacterKey('character.folders') && !isCharacterKey('folder'))
+  // 0.23 에서 저장한 값을 읽은 결과와 그 그림들
+  const old = { all: PNG, waiting: null, stopped: null, done: JPG, working: null, idle: null }
+  assert.deepEqual(parseCustom(old), { all: PNG, done: JPG })
+  assert.deepEqual(parseCustom({ ...old, folder: null }), { all: PNG, done: JPG })
+  const art = artOf(parseCustom(old))
+  assert.ok(art.done.includes(JPG) && art.idle.includes(PNG) && art.name === 'custom')
+  // 폴더 그림이 더해져도 칩의 그림은 그대로
+  assert.deepEqual(artOf(parseCustom({ ...old, folder: GIF })), art)
+})
+
+test('폴더 속 그림은 자르지 않는다: 그 칸만 통째로 줄이고, 여섯 칸은 지금처럼 가운데 정사각형으로 자른다', () => {
+  assert.equal(keepsWhole('folder'), true)
+  for (const s of SLOTS) assert.equal(keepsWhole(s), false, s)
+  // 긴 쪽이 한 변(px)이 되게 비율을 지켜 줄인다
+  assert.deepEqual(containSize(200, 100, 128), { w: 128, h: 64 })
+  assert.deepEqual(containSize(100, 300, 128), { w: 43, h: 128 })
+  assert.deepEqual(containSize(64, 64, 128), { w: 128, h: 128 })
+  assert.deepEqual(containSize(1000, 2, 128), { w: 128, h: 1 }) // 아주 길쭉해도 0 이 되지 않는다
+  assert.deepEqual(containSize(0, 0, 128), { w: 128, h: 128 }) // 크기를 모르는 그림
+  // 패널이 그 칸에만 통째로 넣는 쪽을 쓴다
+  assert.match(PANEL, /keepsWhole\(slot\)/)
+})
+
+test('설정 화면의 폴더 속 그림 칸: 내 캐릭터 여섯 칸 다음에, 폴더에 담긴 미리보기와 고르기·빼기', () => {
+  for (const lang of ['en', 'ko', 'zh', 'ja'] as const) {
+    const m = t(lang)
+    assert.ok(m.folderPic.trim() && m.folderPicHint.trim(), lang)
+    const html = charSectionHtml(null, lang)
+    const at = (v: string) => html.indexOf(v)
+    assert.ok(at('data-slot="idle"') < at('data-slot="folder"') && at('data-slot="folder"') < at('id="charBusy"'), lang)
+    const slot = html.slice(at('<div class="slot wide" data-slot="folder">'), at('id="charBusy"'))
+    // 비어 있을 때의 미리보기: 지금 폴더에 보이는 그림 (담이 얼굴)을 폴더에 담아서
+    assert.ok(slot.includes(`<span class="fo" aria-hidden="true">`) && slot.includes(DAM_FOLDER.working), lang)
+    assert.ok(slot.includes(`<b class="lbl">${esc(m.folderPic)}</b>`) && slot.includes(`<small>${esc(m.folderPicHint)}</small>`), lang)
+    assert.ok(slot.includes(`data-pick="folder" aria-label="${esc(`${m.folderPic}: ${m.choose}`)}"`), lang)
+    assert.ok(!slot.includes('data-clear'), lang)
+    assert.equal(html.split('<p>').length - 1, 2, lang) // 안내 문단은 그대로 두 줄
+  }
+  // 내 캐릭터만 넣었으면 미리보기는 그 그림 (폴더에 실제로 보이는 것), 폴더 그림을 넣으면 그 그림과 빼기 버튼
+  const mine = charSectionHtml({ all: PNG }, 'ko')
+  assert.ok(mine.slice(mine.indexOf('data-slot="folder"')).includes(inFolder(PNG)))
+  assert.ok(!mine.includes('class="slot wide own"'))
+  const own = charSectionHtml({ all: PNG, folder: JPG }, 'ko')
+  const slot = own.slice(own.indexOf('<div class="slot wide own" data-slot="folder">'))
+  assert.ok(slot.includes(inFolder(JPG)) && !slot.includes(inFolder(PNG)))
+  assert.match(slot, /data-clear="folder"/)
+})
+
+test('폴더 속 그림 칸도 같은 일 순서를 쓴다: 나중에 고른 그림만 남는다', () => {
+  const jobs = slotJobs()
+  const slow = jobs.next()
+  const quick = jobs.next()
+  assert.ok(jobs.take('folder', quick))
+  assert.equal(jobs.take('folder', slow), false)
+  assert.ok(jobs.isLast('folder', quick) && !jobs.isLast('all', quick))
 })

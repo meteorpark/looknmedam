@@ -1,7 +1,9 @@
 // 패널 칩 HTML·상태 표시줄 문구·화면 글자 (순수 함수)
+// @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
+import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
-import { ago, chipHtml, closedHtml, esc, firstFit, listHtml, listItems, splitProject, tabsHtml } from './chips'
+import { ago, chipHtml, closedHtml, esc, firstFit, listHtml, listItems, shellHtml, splitProject, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, waitScreen, type Row } from './sessions'
@@ -489,4 +491,50 @@ test('placeOf: 프로젝트가 워크스페이스 이름과 다를 때만 "프�
   assert.equal(sessions.placeOf({ workspaceName: 'my-app', project: '  ' }, '현재'), 'my-app')
   assert.equal(sessions.placeOf({ workspaceName: 'my-app' }, '현재'), 'my-app')
   assert.equal(sessions.placeOf({ workspaceName: '', project: 'g2t' }, '현재'), 'g2t › 현재')
+})
+
+// ── 패널 뼈대 (0.24): 바(⚙·의견·별·모두 확인함·새로 고침)가 분류 탭 위, 패널의 맨 위에 있다 ──────────────────
+const PANEL_SRC: string = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+
+test('패널 뼈대: 바 → 업데이트 소식 → 탭 → 목록 → 최근에 닫은 세션 순서이고, 탭 키 순서도 같다', () => {
+  for (const lang of Object.keys(MESSAGES) as Lang[]) {
+    const html = shellHtml(lang)
+    const at = (id: string) => html.indexOf(`<div id="${id}"`)
+    const order = ['bar', 'upd', 'tabs', 'err', 'list', 'closed'].map(at)
+    assert.ok(order.every((v, i) => v >= 0 && (i === 0 || order[i - 1] < v)), `${lang} ${order}`)
+    assert.equal(at('bar'), 0, lang) // 패널의 맨 위
+    // 바 안의 순서는 예전 그대로: ⚙ · 의견 · 별 · 모두 확인함 · 새로 고침
+    const bar = html.slice(0, at('upd'))
+    const buttons = [...bar.matchAll(/<button id="(\w+)"/g)].map((x) => x[1])
+    assert.deepEqual(buttons, ['setBtn', 'reportBtn', 'starBtn', 'dismissAll', 'refresh'], lang)
+    // 누르는 곳은 모두 바 안에 있고 (탭·목록은 나중에 그린다), 순서를 바꾸는 tabindex 는 없다
+    assert.equal((html.match(/<button/g) ?? []).length, 5, lang)
+    assert.ok(!html.includes('tabindex'), lang)
+    const m = t(lang)
+    assert.ok(bar.includes(`<button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}">`), lang)
+    assert.ok(bar.includes(`aria-label="${esc(m.feedback)}"`) && bar.includes(`aria-label="${esc(m.star)}"`), lang)
+    assert.ok(bar.includes(`>${esc(m.markAllSeen)}</button>`) && bar.includes(`>${esc(m.refresh)}</button>`), lang)
+    assert.ok(html.includes(`<div class="empty">${esc(m.loading)}</div>`), lang)
+  }
+  // 설정 화면(#set)은 ⚙ 가 여는 곳이라 바 바로 다음에 둔다. 열리면 나머지를 다 숨기므로 화면 순서는 그대로다
+  const ko = shellHtml('ko')
+  assert.ok(ko.indexOf('<div id="bar"') < ko.indexOf('<div id="set"') && ko.indexOf('<div id="set"') < ko.indexOf('<div id="upd"'))
+  assert.match(ko, /<div id="set" role="region" aria-labelledby="setT"><\/div>/)
+})
+
+test('패널 뼈대: 패널이 그 뼈대를 그대로 쓰고, 예전 아래 바(#foot)는 남아 있지 않다', () => {
+  assert.match(PANEL_SRC, /document\.body\.innerHTML = shellHtml\(lang\)/)
+  assert.ok(!PANEL_SRC.includes('#foot') && !PANEL_SRC.includes('id="foot"'))
+  const style: string = PANEL_SRC.slice(PANEL_SRC.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+  // 설정 화면이 열리면 바도 함께 숨는다 (패널 전체가 설정 화면)
+  assert.match(style, /body\.set-open #bar,/)
+  // 위쪽 두 바(바·탭)와 그 사이 업데이트 소식의 간격은 같다
+  const gap = (sel: string) => new RegExp(`${sel} \\{[^}]*margin(?:-bottom)?:(?:0 0 )?(\\d+px)`).exec(style)?.[1]
+  assert.equal(gap('#bar'), '6px')
+  assert.equal(gap('\\.upd'), gap('#bar'))
+  // 예전 위치 설명이 화면 글자에 남아 있지 않다
+  for (const lang of Object.keys(MESSAGES) as Lang[]) {
+    const m = t(lang)
+    for (const text of [m.settings, m.feedback, m.star, m.charHint, m.orderHint]) assert.ok(!/bottom|아래|底部|下部|下の/.test(text), `${lang}: ${text}`)
+  }
 })

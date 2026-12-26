@@ -3,18 +3,25 @@
 // GIF 는 한도 안이면 줄이지 않고 원본 그대로 둔다 (움직임이 남는다, #8). 넘으면 움직이는 WebP 로 줄인다 (gif.ts, #11).
 // 저장 한도(MAX_SAVE_CHARS)가 칸 하나에만 걸리고, 칸마다 따로 쓰니 연달아 올려도 서로 덮지 않는다. 밖으로 보내지 않는다.
 // 올린 SVG 도 패널에서 PNG 로 바꿔 저장하므로, 화면에는 <img> 로만 그린다 (그림 안의 스크립트가 돌 수 없다).
+// 폴더 속 그림(0.24): 워크스페이스 묶음의 폴더에 넣는 그림 한 장. 같은 저장소에 칸 하나(character.folder)를 더 쓴다.
 import { DAM, type Art } from './characters'
 import { artHtml, esc, EYE } from './chips'
-import { layoutSectionHtml, type ListLayout } from './groups'
+import { folderHtml, folderPicture, layoutSectionHtml, type ListLayout } from './groups'
 import { t, type Lang } from './i18n'
 import { isDefaultOrder, type Kind } from './sessions'
 
 /** 'all' 은 다섯 상태에 함께 쓰는 그림, 나머지는 그 상태에서만 쓰는 그림 */
 export const SLOTS = ['all', 'waiting', 'stopped', 'done', 'working', 'idle'] as const
 export type Slot = (typeof SLOTS)[number]
-export type CustomArt = Partial<Record<Slot, string>>
-export const keyOf = (s: Slot): string => `character.${s}`
-export const isCharacterKey = (key: string): boolean => SLOTS.some((s) => keyOf(s) === key)
+/** 폴더 속 그림 칸. 넣으면 모든 폴더가 상태와 상관없이 이 그림을 쓴다. 칩의 캐릭터와는 상관없다.
+ *  SLOTS 에 넣지 않고 따로 둔다: 0.23 까지의 여섯 칸과 그 저장 키는 그대로이고, 0.23 으로 되돌리면 이 키만 읽히지 않는다 */
+export const FOLDER_SLOT = 'folder'
+/** 그림을 넣을 수 있는 모든 칸 (저장·되돌리기·다시 읽기의 대상) */
+export const PICTURE_SLOTS = [...SLOTS, FOLDER_SLOT] as const
+export type PictureSlot = (typeof PICTURE_SLOTS)[number]
+export type CustomArt = Partial<Record<PictureSlot, string>>
+export const keyOf = (s: PictureSlot): string => `character.${s}`
+export const isCharacterKey = (key: string): boolean => PICTURE_SLOTS.some((s) => keyOf(s) === key)
 
 /** 저장된 그림을 읽을 때의 길이 한도 (저장소 값 하나 한도 256KiB 안) */
 export const MAX_IMAGE_CHARS = 200_000
@@ -42,16 +49,17 @@ export function keepsGif(type: string, dataUrl: unknown): dataUrl is string {
 export function parseCustom(v: unknown): CustomArt | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const out: CustomArt = {}
-  for (const s of SLOTS) {
+  for (const s of PICTURE_SLOTS) {
     const img = (v as Record<string, unknown>)[s]
     if (isImageDataUrl(img)) out[s] = img
   }
   return Object.keys(out).length ? out : null
 }
 
-const img = (src: string) => `<img src="${src}" alt="" draggable="false">`
+/** 그림 값은 검사를 거친 data URL 이라 바뀌는 글자가 없지만, 속성에 넣는 값이므로 이스케이프도 한다 */
+const img = (src: string) => `<img src="${esc(src)}" alt="" draggable="false">`
 
-/** 칩에 그릴 캐릭터. 상태 그림 → 공통 그림 → 담이 순서로 고른다 */
+/** 칩에 그릴 캐릭터. 상태 그림 → 공통 그림 → 담이 순서로 고른다 (폴더 속 그림은 칩에 쓰지 않는다) */
 export function artOf(custom: CustomArt | null): Art {
   if (!custom) return DAM
   const pick = (s: Exclude<Slot, 'all'>) => {
@@ -59,6 +67,26 @@ export function artOf(custom: CustomArt | null): Art {
     return src ? img(src) : DAM[s]
   }
   return { name: 'custom', waiting: pick('waiting'), stopped: pick('stopped'), done: pick('done'), working: pick('working'), idle: pick('idle') }
+}
+
+/** 폴더에 넣을 그림 (상태마다, 폴더 틀 없이): 폴더 속 그림이 있으면 상태와 상관없이 그 그림,
+ *  없으면 칩과 같은 그림(내 캐릭터의 그 상태 그림 → 공통 그림 → 담이). 담이만 얼굴에 맞춰 자른다 (folderPicture) */
+export function folderArtOf(custom: CustomArt | null): Art {
+  const base = artOf(custom)
+  // 검사를 거치지 않은 값이 넘어와도 그림 data URL 이 아니면 쓰지 않는다
+  const own = isImageDataUrl(custom?.folder) ? img(custom.folder) : null
+  const pick = (s: Exclude<Slot, 'all'>) => folderPicture(own ?? base[s])
+  return { name: 'folder', waiting: pick('waiting'), stopped: pick('stopped'), done: pick('done'), working: pick('working'), idle: pick('idle') }
+}
+
+/** 그 칸의 그림을 자르지 않고 통째로 저장하는가. 폴더 속 그림만 그렇다 (칩의 여섯 칸은 동그랗게 보여서 가운데 정사각형으로 자른다) */
+export const keepsWhole = (slot: PictureSlot): boolean => slot === FOLDER_SLOT
+
+/** 그림을 자르지 않고 줄인 크기: 비율을 지켜 긴 쪽이 px 가 되게 한다 (canvas 크기). 크기를 모르면 정사각형 */
+export function containSize(w: number, h: number, px: number): { w: number; h: number } {
+  const long = Math.max(w, h)
+  if (!(long > 0)) return { w: px, h: px }
+  return { w: Math.max(1, Math.round((w * px) / long)), h: Math.max(1, Math.round((h * px) / long)) }
 }
 
 /** 그림 크기를 정사각형 가운데로 자르는 원본 좌표 (canvas drawImage 용) */
@@ -69,10 +97,10 @@ export function coverCrop(w: number, h: number): { sx: number; sy: number; size:
 
 /** 칸마다 가장 나중에 시킨 일을 가린다. 번호는 시킨 차례대로 커진다.
  *  take 는 이 일이 칸을 맡는다는 뜻이고, 더 나중 일이 이미 맡았으면 false. 거절된 파일은 take 하지 않아 하던 일이 이어진다 */
-export function slotJobs(): { next(): number; take(slot: Slot, job: number): boolean; isLast(slot: Slot, job: number): boolean; isOlder(slot: Slot, job: number): boolean } {
+export function slotJobs(): { next(): number; take(slot: PictureSlot, job: number): boolean; isLast(slot: PictureSlot, job: number): boolean; isOlder(slot: PictureSlot, job: number): boolean } {
   let count = 0
-  const last: Partial<Record<Slot, number>> = {}
-  const isOlder = (slot: Slot, job: number) => job < (last[slot] ?? 0)
+  const last: Partial<Record<PictureSlot, number>> = {}
+  const isOlder = (slot: PictureSlot, job: number) => job < (last[slot] ?? 0)
   return {
     next: () => ++count,
     take(slot, job) {
@@ -256,10 +284,15 @@ export function viewSectionHtml(view: View, lang: Lang): string {
   )
 }
 
-/** 설정 화면의 '내 캐릭터' 부분. 칸마다 지금 보이는 그림, 고르기, 넣은 그림이면 빼기 */
+/** 설정 화면의 '내 캐릭터' 부분. 칸마다 지금 보이는 그림, 고르기, 넣은 그림이면 빼기.
+ *  여섯 칸 다음에 '폴더 속 그림' 칸: 지금 폴더에 보이는 그림을 폴더에 담아 보여 준다 (넣지 않았으면 내 캐릭터나 담이).
+ *  안내·오류 줄과 '담이로 되돌리기'는 일곱 칸이 함께 쓴다 */
 export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
   const m = t(lang)
   const art = artOf(custom)
+  const buttons = (s: PictureSlot, label: string, own: boolean) =>
+    `<button type="button" data-pick="${s}" aria-label="${esc(`${label}: ${m.choose}`)}">${esc(m.choose)}</button>` +
+    (own ? `<button type="button" class="clr" data-clear="${s}" aria-label="${esc(`${label}: ${m.clear}`)}">${esc(m.clear)}</button>` : '')
   const slots = SLOTS.map((s) => {
     const label = s === 'all' ? m.charAll : m.state[s]
     const own = custom?.[s]
@@ -267,14 +300,21 @@ export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
     return (
       `<div class="slot${own ? ' own' : ''}" data-slot="${s}">` +
       `<span class="pic">${pic}</span><span class="lbl">${esc(label)}</span>` +
-      `<button type="button" data-pick="${s}" aria-label="${esc(`${label}: ${m.choose}`)}">${esc(m.choose)}</button>` +
-      (own ? `<button type="button" class="clr" data-clear="${s}" aria-label="${esc(`${label}: ${m.clear}`)}">${esc(m.clear)}</button>` : '') +
+      buttons(s, label, !!own) +
       `</div>`
     )
   }).join('')
+  const inFolder = isImageDataUrl(custom?.folder)
+  const folder =
+    `<div class="slot wide${inFolder ? ' own' : ''}" data-slot="${FOLDER_SLOT}">` +
+    folderHtml(folderArtOf(custom).working) +
+    `<b class="lbl">${esc(m.folderPic)}</b>` +
+    `<span class="acts">${buttons(FOLDER_SLOT, m.folderPic, inFolder)}</span>` +
+    `<small>${esc(m.folderPicHint)}</small>` +
+    `</div>`
   return (
     `<section aria-labelledby="charT"><h4 id="charT">${esc(m.charTitle)}</h4>` +
-    `<p>${esc(m.charHint)}</p><p>${esc(m.charSizeHint)}</p><div class="slots">${slots}</div>` +
+    `<p>${esc(m.charHint)}</p><p>${esc(m.charSizeHint)}</p><div class="slots">${slots}</div>${folder}` +
     `<div id="charBusy" role="status"></div><div id="charErr" role="alert"></div>` +
     (custom ? `<div class="sec-foot"><button type="button" id="resetDam">${esc(m.resetDam)}</button></div>` : '') +
     `</section>`
@@ -347,7 +387,7 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   )
 }
 
-/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터 + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 보관 + 알림.
+/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 보관 + 알림.
  *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 보관·알림은 그리지 않는다 */
 export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang, layout: ListLayout = 'groups'): string {
   const m = t(lang)

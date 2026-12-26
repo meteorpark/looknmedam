@@ -3,11 +3,11 @@
 // 색은 Orca 테마를 따른다: Orca 가 <html> 에 light/dark 클래스를 붙이고 바뀌면 바로 바꿔 준다.
 import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
-import { closedHtml, esc, firstFit, tabsHtml } from './chips'
+import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, coverCrop, keepsGif, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, settingsHtml, slotJobs, SIZE_KEY, sizeVars, SLOTS, stepKeep, type CustomArt, type Prefs, PREF_KEYS, type Size, type Slot } from './custom'
+import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, parseFolds, parseLayout, patchList, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -28,6 +28,7 @@ const STYLE = `
   --ok-bg:rgba(0,0,0,.05); --pv-bg:rgba(247,103,7,.08); --pv-fg:#495057;
   --view:#1098AD; --view-fg:#0C5F6E; --view-mix:20%;
   --cl-open-bg:#E7F5FF; --cl-open-fg:#1971C2;
+  --fd:#F2C46D; --fd-back:#D9A445; --fd-line:#8A6322;
 }
 /* 어두운 테마: 예전 앱처럼 짙은 칩 */
 html.dark {
@@ -38,6 +39,7 @@ html.dark {
   --done:#2F9E44; --done-fg:#8CE99A; --work-fg:#91A7FF; --idle:#868E96; --stop:#E03131; --stop-fg:#FFA8A8;
   --ok-bg:rgba(255,255,255,.08); --pv-bg:rgba(255,169,77,.1); --pv-fg:#CED4DA;
   --cl-open-bg:rgba(116,192,252,.16); --cl-open-fg:#A5D8FF;
+  --fd:#D9A84F; --fd-back:#A87A2C; --fd-line:#5E4316;
 }
 html, body { margin:0; background:var(--orca-background); color:var(--orca-foreground);
   font:12px/1.4 var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif); }
@@ -82,9 +84,9 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .st-idle .art.badge::after, .st-bg .art.badge::after { content:'z'; background:var(--idle); }
 #set { display:none; margin-bottom:10px; padding:8px 10px 10px; border-radius:12px; background:var(--chip); color:var(--chip-fg); border:1px solid var(--chip-border); }
 #set.open { display:block; }
-/* ⚙ 를 누르면 패널 전체가 설정 화면이 된다: 탭·목록·아래 바를 숨기고, 설정은 카드 없이 패널 바탕 위에 바로 그린다.
+/* ⚙ 를 누르면 패널 전체가 설정 화면이 된다: 맨 위 바·탭·목록을 숨기고, 설정은 카드 없이 패널 바탕 위에 바로 그린다.
    #err 는 글자를 띄울 때 style 로 display 를 바꾸므로 !important 로 숨긴다 */
-body.set-open #upd, body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #closed, body.set-open #foot { display:none !important; }
+body.set-open #bar, body.set-open #upd, body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #closed { display:none !important; }
 body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:none; color:inherit; }
 .set-head { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; }
 #set h4 { margin:12px 0 0; font-size:12px; }
@@ -95,6 +97,11 @@ body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:
 .slot.own { border:1.5px solid var(--done); } .slot.drag { border-color:var(--orca-ring, #4263EB); background:var(--tab-hover); }
 .pic { width:40px; height:40px; } .pic svg { width:100%; height:100%; display:block; }
 .lbl { font-size:11px; font-weight:600; text-align:center; }
+/* 폴더 속 그림 칸: 여섯 칸 아래. 첫 줄에 폴더에 담긴 미리보기(목록의 폴더와 같은 크기)·이름·고르기와 빼기, 그 아래 줄에 안내 */
+.slot.wide { flex-flow:row wrap; align-items:center; gap:4px 8px; margin-top:6px; padding:6px 8px; }
+.slot.wide .lbl { flex:1; min-width:0; font-size:12px; text-align:start; }
+.slot.wide .acts { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:2px; }
+.slot.wide small { flex-basis:100%; font-size:10.5px; line-height:1.4; color:var(--muted); }
 #set button { all:unset; cursor:pointer; font-size:10.5px; padding:2px 6px; border-radius:6px; color:var(--muted); text-align:center; }
 #set button:hover { background:var(--tab-hover); color:var(--chip-fg); }
 #set button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
@@ -150,8 +157,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #set .num button { width:20px; height:20px; padding:0; border-radius:6px; line-height:19px; font-size:13px; color:var(--bar-fg); }
 #set .num output { min-width:22px; padding:2px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
 /* 아이콘 세 개(⚙ 💬 ☆)는 너비 26px (눌러지는 곳 24px 이상) */
-#foot #setBtn, #foot #reportBtn, #foot #starBtn { padding:0 6px; } #foot #setBtn svg, #foot #reportBtn svg, #foot #starBtn svg { display:block; }
-#foot #starBtn { margin-right:auto; }
+#bar #setBtn, #bar #reportBtn, #bar #starBtn { padding:0 6px; } #bar #setBtn svg, #bar #reportBtn svg, #bar #starBtn svg { display:block; }
+#bar #starBtn { margin-right:auto; }
 #charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
 /* 제목 칸(48px)이 들어갈 자리가 없으면(좁은 패널 + 큰 캐릭터) 상태 글자와 버튼이 아래 줄 오른쪽으로 내려간다 (제목이 사라지지 않게) */
@@ -189,7 +196,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .ok { all:unset; flex:none; width:22px; height:22px; border-radius:50%; text-align:center; line-height:22px; color:var(--done-fg);
   background:var(--ok-bg); cursor:pointer; font-size:12px; } .ok:hover { background:var(--done); color:#fff; }
 /* 멈춤 칩의 ✓ 는 완료 색(초록)으로 칠하지 않는다: 빨간 '멈춤' 글자 옆의 초록 ✓ 가 완료 표시로 읽혔다 (#14).
-   상태는 왼쪽 그림의 표시·테두리·상태 글자가 알리고 ✓ 는 누르는 버튼이므로, 아래 바의 버튼 글자와 같은 무채색으로 그린다.
+   상태는 왼쪽 그림의 표시·테두리·상태 글자가 알리고 ✓ 는 누르는 버튼이므로, 맨 위 바의 버튼 글자와 같은 무채색으로 그린다.
    --pj-fg 를 쓰는 까닭: 그 무채색(--bar-fg)과 값이 같으면서, 보고 있는 칩의 물든 배경에서도 대비가 맞춰지는 칩 글자 변수다 (custom.ts 의 CHIP_TEXT).
    마우스를 올리면 두 색을 뒤집는다: 배경이 그 무채색, 글자가 칩 배경색 (보고 있는 칩이면 물든 배경 --chip-here. --pj-fg 는 그 배경에 맞춰진 색이라 --chip 과는 대비가 안 날 수 있다).
    빨강은 쓰지 않는다 (지우는 버튼처럼 보이고, 적록 색각에서는 완료의 초록과 구별하기 어려울 수 있다) */
@@ -204,25 +211,58 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 /* 워크스페이스로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
 .sec { display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); }
 #foldAll { all:unset; margin-left:auto; padding:2px 6px; border-radius:6px; cursor:pointer; white-space:nowrap; } #foldAll:hover { background:var(--tab-hover); }
-/* 좁으면 개수가 이름 아래 줄로 내려간다 (이름이 다 가려지지 않게) */
-.gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding:5px 8px; border-radius:9px; cursor:pointer; }
+/* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(34px)가 정하고 캐릭터 크기 설정을 따르지 않는다 (목록이 다시 길어지지 않게).
+   접힌 묶음이 이어지면 줄 사이를 3px 로 좁힌다 (#list 의 gap 6px 에서 3px 를 뺀다) */
+.gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:9px; padding:3px 8px 3px 5px; border-radius:10px; cursor:pointer; }
+.gh + .gh { margin-top:-3px; }
 .gh:hover { background:var(--tab-hover); } .gh:focus-visible, #foldAll:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
-.gc-caret { flex:none; width:12px; font-size:12px; line-height:1; text-align:center; color:var(--muted); } .gh[aria-expanded="false"] .gc-caret { transform:rotate(-90deg); }
-/* 줄이는 순서는 칩 둘째 줄과 같다: 프로젝트 앞쪽 → 워크스페이스. 프로젝트 끝 글자(.gt)는 남긴다 */
-.gn { flex:1 1 110px; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; } .gp, .gt, .gs { color:var(--muted); }
-.gp { flex:0 1000 auto; min-width:1.2em; overflow:hidden; text-overflow:ellipsis; } .gt { flex:none; } .gs { flex:none; margin:0 4px; }
+/* 폴더 (src/groups.ts 의 folderHtml): 뒷판(.bk) 위에 그림(.fa), 그 위에 앞판(.fr). 접기 화살표를 대신한다:
+   펼치면 앞판이 앞으로 열리고 그림이 조금 올라온다. 틀은 늘 같고 사이의 그림만 바뀐다 */
+.fo { flex:none; position:relative; width:38px; height:34px; }
+.fo > * { position:absolute; }
+.fo .bk { left:1px; top:8px; width:36px; height:25px; }
+.fo .fa { left:7px; top:0; width:24px; height:24px; transition:transform .16s; }
+.fo .fr { left:1px; top:20px; width:36px; height:13px; transform-origin:50% 100%; transition:transform .16s; }
+.fa svg, .fa img { display:block; width:100%; height:100%; }
+/* 직접 넣은 그림은 자르지 않는다: 얼굴이 어디 있는지 모르니 그림 전체를 줄여서, 폴더에 꽂힌 것처럼 아래에 맞춰 넣는다 */
+.fa.own img { object-fit:contain; object-position:50% 100%; }
+.gh:hover .fa { transform:translateY(-2px); }
+.gh[aria-expanded="true"] .fa { transform:translateY(-3px); }
+.gh[aria-expanded="true"] .fr { transform:scaleY(.72) skewX(-8deg); }
+/* 폴더 오른쪽: 이름과 상태 개수 */
+.gx { flex:1; min-width:0; display:flex; align-items:center; gap:0 6px; }
+/* 줄이는 순서는 칩 둘째 줄과 같다: 프로젝트 앞쪽 → 워크스페이스. 프로젝트 끝 글자(.gt)는 남긴다.
+   프로젝트 앞쪽은 워크스페이스 이름보다 천만 배 먼저 줄어든다: 0.23 의 1000 배로는 워크스페이스 이름도 0.02px 쯤 줄어, 자리가 남는데도 … 이 붙었다 */
+.gn { flex:1; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; } .gp, .gt, .gs { color:var(--muted); }
+.gp { flex:0 10000000 auto; min-width:1.2em; overflow:hidden; text-overflow:ellipsis; } .gt { flex:none; } .gs { flex:none; margin:0 4px; }
 .gw { flex:0 1 auto; min-width:2em; overflow:hidden; text-overflow:ellipsis; } .gh.here .gw { color:var(--view-fg); }
-.gc { flex:none; margin-left:auto; display:flex; gap:7px; font-size:11px; color:var(--muted); } .gc > span { display:inline-flex; align-items:center; gap:3px; } .gc i { width:7px; height:7px; border-radius:50%; }
-/* 들여 쓴 칩: 왼쪽 선이 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
-.kid { margin:-6px 0 0 12px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
+/* 상태 알약: 상태 글자와 개수 ("작업 중 2"), 사용자 순서. 색 점(<i>)은 알약일 때 숨긴다 */
+.gc { flex:none; margin-left:auto; display:flex; gap:4px; font-size:11px; color:var(--muted); }
+.gc > span { display:inline-flex; align-items:center; gap:3px; padding:1px 8px; border-radius:9px; font-weight:600; white-space:nowrap; color:var(--pf, var(--muted)); background:color-mix(in srgb, var(--pc, var(--idle)) 16%, transparent); }
+.gc i { display:none; width:7px; height:7px; border-radius:50%; }
+.gc .t-waiting { --pc:var(--wait); --pf:var(--wait-fg); } .gc .t-stopped { --pc:var(--stop); --pf:var(--stop-fg); } .gc .t-done { --pc:var(--done); --pf:var(--done-fg); } .gc .t-working { --pc:var(--work-fg); --pf:var(--work-fg); }
+/* 이름이 먼저다: 알약을 둔 채로는 워크스페이스 이름이 잘리는 줄을 패널이 재어 (fitHeads) 0.23 처럼 색 점과 숫자로 줄이고(.dots),
+   그래도 잘리면 개수를 이름 아래 줄로 내린다(.under: 두 줄이 폴더 높이 안이라 줄 높이는 그대로).
+   그래도 잘리면 이름만 남긴다(.bare): 프로젝트를 빼고, 그래도 길면 이름을 줄바꿈한다 (아주 좁은 패널의 아주 긴 이름만 줄이 높아진다).
+   상태 글자와 프로젝트는 화면에서만 뺀다 (화면 낭독기에는 남고, 프로젝트는 풍선 도움말에도 있다) */
+.gh.dots .gc { gap:7px; }
+.gh.dots .gc > span { padding:0; border-radius:0; background:none; font-weight:400; color:inherit; }
+.gh.dots .gc i { display:block; }
+.gh.dots .gl { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
+.gh.under .gx { flex-wrap:wrap; } .gh.under .gn { flex-basis:100%; }
+.gh.bare .gp, .gh.bare .gt, .gh.bare .gs { position:absolute; width:1px; min-width:0; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); }
+.gh.bare .gw { white-space:normal; overflow-wrap:anywhere; }
+/* 들여 쓴 칩: 왼쪽 선은 폴더 가운데에서 내려오고, 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
+.kid { margin:-6px 0 0 23px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
-/* 아래 바: 위쪽 탭 바와 같은 둥근 회색 바 */
-#foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; border-radius:14px; background:var(--bar); }
-#foot button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
-#foot button:hover { background:var(--tab-hover); }
-#foot button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
-/* 업데이트 소식 한 줄 (src/update.ts): 맨 위, '다시 열기'와 같은 파란 계열. 좁으면 문구 끝이 … 로 줄고 링크·× 는 남는다 */
-.upd { display:flex; align-items:center; gap:6px; margin:0 0 8px; padding:5px 4px 5px 9px; border-radius:12px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
+/* 맨 위 바 (⚙·의견·별·모두 확인함·새로 고침): 바로 아래 탭 바와 같은 둥근 회색 바. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
+   바·업데이트 소식·탭 바 사이의 간격은 6px 로 같다 */
+#bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-bottom:6px; padding:3px; border-radius:14px; background:var(--bar); }
+#bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
+#bar button:hover { background:var(--tab-hover); }
+#bar button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+/* 업데이트 소식 한 줄 (src/update.ts): 바와 탭 사이, '다시 열기'와 같은 파란 계열. 좁으면 문구 끝이 … 로 줄고 링크·× 는 남는다 */
+.upd { display:flex; align-items:center; gap:6px; margin:0 0 6px; padding:5px 4px 5px 9px; border-radius:12px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
 .upd svg { flex:none; }
 .upd .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .upd .t b { font-weight:700; }
@@ -253,7 +293,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .cl-rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @keyframes pulse { 0%,100% { box-shadow:var(--shadow); } 50% { box-shadow:0 0 0 3px var(--wait-glow), var(--shadow); } }
 @keyframes breathe { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.45; transform:scale(.9); } }
-@media (prefers-reduced-motion: reduce) { .st-waiting, .st-working .st { animation:none; } }
+/* 움직임 줄이기: 깜빡임·숨쉬기를 멈추고, 폴더는 움직이지 않고 모양만 바뀐다 */
+@media (prefers-reduced-motion: reduce) { .st-waiting, .st-working .st { animation:none; } .fo .fa, .fo .fr { transition:none; } }
 `
 
 const FILTER_KEY = 'looknmedam.filter'
@@ -265,6 +306,8 @@ let rows: Row[] = []
 /** 사용자가 올린 그림 (없으면 담이) */
 let custom: CustomArt | null = null
 let art: Art = DAM
+/** 묶음 머리 줄의 폴더에 넣을 그림 (폴더 속 그림 → 내 캐릭터 → 담이 얼굴) */
+let folder: Art = folderArtOf(null)
 let setOpen = false
 /** 설정 화면을 열 때의 목록 스크롤 위치 (닫으면 되돌린다) */
 let setScroll = 0
@@ -340,9 +383,7 @@ try {
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
 document.head.append(viewStyle) // 본 스타일 뒤 (같은 우선순위면 뒤가 이긴다)
-document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="upd" role="status"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>
-<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.feedback)}" title="${esc(m.feedback)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg></button><button id="starBtn" type="button" aria-label="${esc(m.star)}" title="${esc(m.star)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.49l-5.87 3.09 1.12-6.54L2.5 9.41l6.56-.95z"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
-<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
+document.body.innerHTML = shellHtml(lang)
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 // 내용이 그대로면 DOM(Document Object Model)을 다시 만들지 않는다. 다시 만들면 그림·애니메이션이 깜빡인다
 const drawn = new WeakMap<Element, string>()
@@ -350,6 +391,31 @@ function setHtml(el: Element, html: string): boolean {
   if (drawn.get(el) === html) return false
   drawn.set(el, html)
   el.innerHTML = html
+  return true
+}
+
+/** HTML 한 덩어리를 요소 하나로 */
+function fromHtml(html: string): Element {
+  const tpl = document.createElement('template')
+  tpl.innerHTML = html
+  return tpl.content.firstElementChild as Element
+}
+
+/** 묶음 머리 줄은 내용이 바뀌어도 새로 만들지 않고 고쳐 쓴다: 버튼과 폴더 틀은 그대로 두고, 속성(접힘·보고 있는 곳)과 바뀐 조각(폴더 속 그림, 이름·알약)만 바꾼다.
+ *  같은 버튼이 남아야 접고 펼 때 폴더가 움직이고(CSS transition), 키보드 포커스가 그 자리에 남고, 움직이는 그림이 처음부터 다시 돌지 않는다.
+ *  머리 줄이 아니거나 모양이 다르면 false (그때는 새로 만든다) */
+function patchHead(el: Element, html: string): boolean {
+  if (!el.classList.contains('gh')) return false
+  const next = fromHtml(html)
+  const parts = (root: Element | null) => [root?.querySelector('.fo > .fa'), root?.querySelector('.gx')]
+  const [was, now] = [parts(el), parts(next)]
+  if (!next?.classList.contains('gh') || [...was, ...now].some((part) => !part)) return false
+  for (const a of [...el.attributes]) if (!next.hasAttribute(a.name)) el.removeAttribute(a.name)
+  for (const a of [...next.attributes]) if (el.getAttribute(a.name) !== a.value) el.setAttribute(a.name, a.value)
+  was.forEach((part, i) => {
+    const fresh = now[i] as Element
+    if (part && part.outerHTML !== fresh.outerHTML) part.replaceWith(fresh)
+  })
   return true
 }
 
@@ -364,17 +430,42 @@ function setList(items: readonly Entry[]): void {
   // 누르는 중인 칩은 다시 그린 뒤에도 눌림 표시를 잇는다 (누르면 그 워크스페이스로 가면서 보고 있는 곳 표시가 붙거나 자리가 바뀐다)
   const opening = list.querySelector<HTMLElement>('.opening')?.dataset.open
   listShown = patchList<Element>(listShown, items, {
-    make: (html) => {
-      const tpl = document.createElement('template')
-      tpl.innerHTML = html
-      return tpl.content.firstElementChild as Element
-    },
+    make: fromHtml,
     children: () => [...list.children],
     remove: (el) => el.remove(),
-    insertBefore: (el, at) => void list.insertBefore(el, at)
+    insertBefore: (el, at) => void list.insertBefore(el, at),
+    patch: patchHead
   })
   if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
 }
+
+/** 묶음 머리 줄의 상태 개수를 워크스페이스 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다 (fitCounts: 글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 이름만).
+ *  늘 알약부터 다시 재므로 몇 번 불러도 같은 결과이고, 그리는 작업 안에서 재어 깜빡이지 않는다 */
+function fitHeads(): void {
+  if (setOpen) return // 설정 화면에서는 목록이 숨어 있어 너비가 0 으로 재진다 (닫으면 다시 그리며 잰다)
+  const text = document.createRange()
+  fitCounts(
+    [...$('list').querySelectorAll<HTMLElement>('.gh')],
+    (head, shape) => {
+      head.classList.toggle('dots', shape !== 'pills')
+      head.classList.toggle('under', shape === 'under' || shape === 'bare')
+      head.classList.toggle('bare', shape === 'bare')
+    },
+    (head) => {
+      const name = head.querySelector('.gw')
+      if (!name) return true
+      text.selectNodeContents(name)
+      return nameFits(text.getBoundingClientRect().width, name.getBoundingClientRect().width)
+    }
+  )
+}
+// 패널 너비가 바뀌면 다시 잰다 (높이만 바뀐 것은 목록을 그릴 때 이미 쟀다). 탭 줄처럼 관찰 알림 밖(다음 프레임)에서 클래스를 바꾼다
+let listWidth = -1
+new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width === listWidth) return
+  listWidth = entry.contentRect.width
+  requestAnimationFrame(fitHeads)
+}).observe($('list'))
 
 /** 탭 여백 단계: 넉넉함 → 좁힘 → 좁히고 색 점 숨김 */
 const TAB_LEVELS = [[], ['tight'], ['tight', 'nodot']] as const
@@ -429,7 +520,10 @@ function render(): void {
                     : active?.id ? `#${CSS.escape(active.id)}` : null
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
-  if (loaded && layoutReady) setList(listEntries(sortRows(rows, order), counts, filter, Date.now(), art, lang, layout, folds, order))
+  if (loaded && layoutReady) {
+    setList(listEntries(sortRows(rows, order), counts, filter, Date.now(), art, lang, layout, folds, order, folder))
+    fitHeads()
+  }
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   $('dismissAll').style.display = counts.done ? '' : 'none'
@@ -549,7 +643,7 @@ let charShown = ''
 function renderChar(): void {
   const box = $('set')
   box.classList.toggle('open', setOpen)
-  document.body.classList.toggle('set-open', setOpen) // 패널 전체가 설정 화면 (탭·목록·아래 바는 숨김)
+  document.body.classList.toggle('set-open', setOpen) // 패널 전체가 설정 화면 (맨 위 바·탭·목록은 숨김)
   $('setBtn').setAttribute('aria-expanded', String(setOpen))
   if (!setOpen) return
   const html = settingsHtml(custom, order, size, view, prefs, lang, layout)
@@ -749,19 +843,20 @@ async function saveView(next: View): Promise<void> {
 function useCustom(v: unknown): void {
   custom = parseCustom(v)
   art = artOf(custom)
+  folder = folderArtOf(custom)
   render()
 }
 
 async function loadCustom(): Promise<void> {
   const got: Record<string, unknown> = {}
-  await Promise.all(SLOTS.map(async (s) => {
+  await Promise.all(PICTURE_SLOTS.map(async (s) => {
     got[s] = await orca.storage.get(keyOf(s)).catch(() => null)
   }))
   useCustom(got)
 }
 
 /** 칸마다 지금 알릴 말. busy 는 진행 중이라는 안내, 아니면 오류. 한 칸의 일이 다른 칸의 말을 지우지 않는다 */
-const slotNotes = new Map<Slot, { text: string; busy: boolean }>()
+const slotNotes = new Map<PictureSlot, { text: string; busy: boolean }>()
 function showNotes(): void {
   for (const [id, busy] of [['charBusy', true], ['charErr', false]] as const) {
     const el = document.getElementById(id)
@@ -769,7 +864,7 @@ function showNotes(): void {
     if (el && el.textContent !== text) el.textContent = text
   }
 }
-function note(slot: Slot, text: string | null, busy = false): void {
+function note(slot: PictureSlot, text: string | null, busy = false): void {
   if (text) slotNotes.set(slot, { text, busy })
   else slotNotes.delete(slot)
   showNotes()
@@ -777,7 +872,7 @@ function note(slot: Slot, text: string | null, busy = false): void {
 
 /** 칸 하나만 바꾼다 (url 이 null 이면 뺀다). 칸마다 키가 달라 연달아 바꿔도 서로 덮지 않는다.
  *  after 는 저장한 뒤 남길 말, failed 는 저장하지 못했을 때의 말 */
-async function saveSlot(slot: Slot, url: string | null, job: number, failed: string, after: string | null = null): Promise<void> {
+async function saveSlot(slot: PictureSlot, url: string | null, job: number, failed: string, after: string | null = null): Promise<void> {
   let text = after
   try {
     if (url) await orca.storage.set(keyOf(slot), url)
@@ -791,12 +886,13 @@ async function saveSlot(slot: Slot, url: string | null, job: number, failed: str
   await loadCustom()
 }
 
+/** 담이로 되돌리기: 여섯 칸과 폴더 속 그림을 모두 지운다 */
 async function resetDam(): Promise<void> {
-  for (const s of SLOTS) {
+  for (const s of PICTURE_SLOTS) {
     jobs.take(s, jobs.next())
     note(s, null)
   }
-  await Promise.all(SLOTS.map((s) => orca.storage.delete(keyOf(s)).catch(() => {})))
+  await Promise.all(PICTURE_SLOTS.map((s) => orca.storage.delete(keyOf(s)).catch(() => {})))
   await loadCustom()
 }
 
@@ -813,6 +909,20 @@ function squareCanvas(pic: CanvasImageSource, w: number, h: number, px: number):
   if (!ctx) throw new Error('canvas')
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(pic, sx, sy, size, size, 0, 0, px, px)
+  return canvas
+}
+
+/** 그림을 자르지 않고 비율대로 줄여 긴 쪽이 px 인 canvas 에 그린다 (폴더 속 그림).
+ *  square 면 한 변 px 인 정사각형의 가운데에 넣고 남는 곳은 투명하게 둔다 (움직이는 WebP 는 장면이 정사각형이어야 한다) */
+function wholeCanvas(pic: CanvasImageSource, w: number, h: number, px: number, square = false): HTMLCanvasElement {
+  const size = containSize(w, h, px)
+  const canvas = document.createElement('canvas')
+  canvas.width = square ? px : size.w
+  canvas.height = square ? px : size.h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('canvas')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(pic, 0, 0, w, h, Math.round((canvas.width - size.w) / 2), Math.round((canvas.height - size.h) / 2), size.w, size.h)
   return canvas
 }
 
@@ -834,8 +944,8 @@ function openPicture(url: string): Promise<HTMLImageElement> {
   })
 }
 
-/** 큰 GIF 를 96px 의 움직이는 WebP 로 줄인다 (#11). 하지 못하면 null */
-async function shrinkGif(gif: Gif, stopped: () => boolean): Promise<string | null> {
+/** 큰 GIF 를 96px 의 움직이는 WebP 로 줄인다 (#11). 하지 못하면 null. uncut(폴더 속 그림)이면 장면을 자르지 않고 통째로 넣는다 */
+async function shrinkGif(gif: Gif, uncut: boolean, stopped: () => boolean): Promise<string | null> {
   try {
     const screen = document.createElement('canvas')
     screen.width = gif.width
@@ -846,7 +956,7 @@ async function shrinkGif(gif: Gif, stopped: () => boolean): Promise<string | nul
     const toThumb = (pixels: Uint8ClampedArray) => {
       whole.data.set(pixels)
       ctx.putImageData(whole, 0, 0)
-      return squareCanvas(screen, gif.width, gif.height, MOVING_PX)
+      return uncut ? wholeCanvas(screen, gif.width, gif.height, MOVING_PX, true) : squareCanvas(screen, gif.width, gif.height, MOVING_PX)
     }
     const encode = (thumb: HTMLCanvasElement, quality: number) => {
       const url = thumb.toDataURL('image/webp', quality)
@@ -860,10 +970,11 @@ async function shrinkGif(gif: Gif, stopped: () => boolean): Promise<string | nul
 }
 
 /** 올린 그림을 128px 정사각형 PNG(크면 JPEG) data URL 로 줄인다. SVG 도 여기서 그림으로 바뀐다.
+ *  whole(폴더 속 그림)이면 가운데를 자르지 않고 그림 전체를 비율대로 줄인다 (긴 쪽 128px).
  *  GIF 는 한도 안이면 그대로, 넘으면 움직이는 WebP 로 줄인다. 움직이던 GIF 를 멈춘 그림으로밖에 줄이지 못했으면 still.
  *  opened: 읽을 수 있는 그림임을 확인했을 때 (이 일이 뒤로 밀렸으면 false). 읽지 못한 파일은 하던 일을 멈추게 하지 않는다.
  *  slow: 오래 걸리는 일을 시작할 때. 뒤에 시킨 일이 있어 그만뒀으면 null */
-async function shrink(file: File, on: { opened: () => boolean; slow: () => void; stopped: () => boolean }): Promise<{ url: string; still: boolean } | null> {
+async function shrink(file: File, whole: boolean, on: { opened: () => boolean; slow: () => void; stopped: () => boolean }): Promise<{ url: string; still: boolean } | null> {
   // GIF 인지는 내용으로 본다: file.type 은 확장자로 정해져서 비어 있거나 틀릴 수 있다
   const isGifFile = isGif(new Uint8Array(await file.slice(0, 6).arrayBuffer()))
   if (!isGifFile && !/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) throw new Error('type')
@@ -881,13 +992,16 @@ async function shrink(file: File, on: { opened: () => boolean; slow: () => void;
     if (keepsGif('image/gif', source)) return { url: source, still }
     on.slow()
     const gif = parseGif(bytes)
-    const url = gif && (await shrinkGif(gif, on.stopped))
+    const url = gif && (await shrinkGif(gif, whole, on.stopped))
     if (on.stopped()) return null
     if (url) return { url, still }
     still = gif?.frames.length !== 1 // 처음부터 한 장면뿐인 GIF 는 멈춘 그림이 맞다
   }
-  const canvas = squareCanvas(pic, pic.naturalWidth || SIZE, pic.naturalHeight || SIZE, SIZE)
+  const [w, h] = [pic.naturalWidth || SIZE, pic.naturalHeight || SIZE]
+  const canvas = whole ? wholeCanvas(pic, w, h, SIZE) : squareCanvas(pic, w, h, SIZE)
   let url = canvas.toDataURL('image/png')
+  // 통째로 넣는 그림은 투명한 곳이 있을 수 있다. JPEG 는 그곳을 검게 칠하므로 그 전에 투명도가 남는 WebP 로 줄여 본다
+  if (whole && url.length > MAX_SAVE_CHARS) url = canvas.toDataURL('image/webp', 0.9)
   if (url.length > MAX_SAVE_CHARS) url = canvas.toDataURL('image/jpeg', 0.85)
   if (url.length > MAX_SAVE_CHARS) throw new Error('size')
   return { url, still }
@@ -896,14 +1010,14 @@ async function shrink(file: File, on: { opened: () => boolean; slow: () => void;
 /** GIF 를 줄이는 동안 같은 칸에 다른 그림을 고르거나 뺐으면 나중에 시킨 쪽만 남긴다 */
 const jobs = slotJobs()
 
-async function putPicture(slot: Slot, file: File | undefined): Promise<void> {
+async function putPicture(slot: PictureSlot, file: File | undefined): Promise<void> {
   if (!file) return
   const job = jobs.next()
   const size = fileSizeText(file.size)
   if (file.size > MAX_FILE_BYTES) return note(slot, m.charTooBig(size, fileSizeText(MAX_FILE_BYTES)))
   let got: { url: string; still: boolean } | null
   try {
-    got = await shrink(file, {
+    got = await shrink(file, keepsWhole(slot), {
       opened: () => {
         if (!jobs.take(slot, job)) return false
         note(slot, null) // 앞서 남은 말
@@ -921,7 +1035,7 @@ async function putPicture(slot: Slot, file: File | undefined): Promise<void> {
   await saveSlot(slot, got.url, job, m.charSaveError(size), got.still ? m.gifStill(size) : null)
 }
 
-let pickSlot: Slot = 'all'
+let pickSlot: PictureSlot = 'all'
 const fileInput = $('file') as HTMLInputElement
 fileInput.addEventListener('change', () => {
   const f = fileInput.files?.[0]
@@ -948,7 +1062,7 @@ $('set').addEventListener('drop', (ev) => {
   if (!s) return
   ev.preventDefault()
   s.classList.remove('drag')
-  void putPicture(s.dataset.slot as Slot, ev.dataTransfer?.files?.[0])
+  void putPicture(s.dataset.slot as PictureSlot, ev.dataTransfer?.files?.[0])
 })
 
 /** ⚙ 와 설정 화면의 누름. 처리했으면 true */
@@ -1023,13 +1137,13 @@ function charClick(t: HTMLElement): boolean {
   }
   const pick = t.closest<HTMLElement>('[data-pick]')
   if (pick) {
-    pickSlot = pick.dataset.pick as Slot
+    pickSlot = pick.dataset.pick as PictureSlot
     fileInput.click()
     return true
   }
   const clear = t.closest<HTMLElement>('[data-clear]')
   if (clear) {
-    const slot = clear.dataset.clear as Slot
+    const slot = clear.dataset.clear as PictureSlot
     const job = jobs.next()
     jobs.take(slot, job)
     note(slot, null)

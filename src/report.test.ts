@@ -89,7 +89,7 @@ test('의견 버튼 글자: 문제와 제안 둘 다 받는다고 읽힌다', ()
   assert.ok(!('reportIssue' in t('ko')))
 })
 
-test('별 주기: 패널 아래 ☆ 버튼이 여는 주소는 manifest 의 저장소이고, 의견 보내기 주소는 그 아래', () => {
+test('별 주기: 패널 맨 위 바의 ☆ 버튼이 여는 주소는 manifest 의 저장소이고, 의견 보내기 주소는 그 아래', () => {
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   assert.equal(REPO_URL, manifest.repository)
   assert.equal(ISSUE_NEW_URL, `${REPO_URL}/issues/new`)

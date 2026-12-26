@@ -40,7 +40,7 @@ type Messages = {
   refresh: string
   /** 말풍선 버튼: GitHub 에 의견·문제 보내기 */
   feedback: string
-  /** 패널 아래 ☆ 버튼 이름 (저장소 페이지를 연다) */
+  /** 패널 맨 위 바의 ☆ 버튼 이름 (저장소 페이지를 연다) */
   star: string
   /** 업데이트 뒤 패널 맨 위 한 줄: 'v 로 업데이트됨' (src/update.ts) */
   updated: (v: string) => string
@@ -77,6 +77,9 @@ type Messages = {
   choose: string
   clear: string
   resetDam: string
+  /** 설정 화면 '내 캐릭터'의 폴더 속 그림 칸: 워크스페이스 묶음의 폴더에 넣는 그림 */
+  folderPic: string
+  folderPicHint: string
   /** 설정 화면 머리줄의 ← 버튼: 목록 화면으로 돌아가기 */
   back: string
   charError: string
@@ -192,6 +195,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: 'Choose picture',
     clear: 'Remove',
     resetDam: 'Back to Dam',
+    folderPic: 'Picture in the folders',
+    folderPicHint: 'Every workspace folder shows this picture, whatever its state. Remove it and the folders go back to your character, or Dam. The whole picture is used, not cropped.',
     back: 'Back to the list',
     charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
     gifShrinking: (s) => `Making this ${s} GIF smaller…`,
@@ -290,6 +295,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: '그림 고르기',
     clear: '빼기',
     resetDam: '담이로 되돌리기',
+    folderPic: '폴더 속 그림',
+    folderPicHint: '넣으면 모든 워크스페이스 폴더가 상태와 상관없이 이 그림을 써요. 빼면 내 캐릭터(없으면 담이)로 돌아가요. 그림은 자르지 않고 통째로 넣어요.',
     back: '목록으로',
     charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
     gifShrinking: (s) => `GIF(${s})를 줄이는 중이에요…`,
@@ -387,6 +394,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: '选择图片',
     clear: '移除',
     resetDam: '恢复为 Dam',
+    folderPic: '文件夹里的图片',
+    folderPicHint: '放入后，所有工作区文件夹都会显示这张图片，不随状态变化。移除后会恢复为你的角色（没有则为 Dam）。图片不会被裁剪，会完整显示。',
     back: '返回列表',
     charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
     gifShrinking: (s) => `正在缩小这个 GIF（${s}）…`,
@@ -484,6 +493,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     choose: '画像を選ぶ',
     clear: '外す',
     resetDam: 'Dam に戻す',
+    folderPic: 'フォルダーの中の画像',
+    folderPicHint: '入れると、すべてのワークスペースのフォルダーが状態に関係なくこの画像を表示します。外すとマイキャラクター（なければ Dam）に戻ります。画像は切り抜かず、全体を表示します。',
     back: '一覧に戻る',
     charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
     gifShrinking: (s) => `GIF（${s}）を小さくしています…`,

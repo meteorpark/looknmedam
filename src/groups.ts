@@ -1,9 +1,9 @@
 // 목록 묶기: '내 차례'(승인·멈춤)를 늘 펼쳐 두고, 나머지 세션은 워크스페이스별 묶음으로 접어 둔다.
 // 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일과 저장은 panel.ts 가 한다.
-import type { Art } from './characters'
+import { DAM, type Art } from './characters'
 import { chipHtml, esc, listItems, splitProject } from './chips'
 import { t, type Lang } from './i18n'
-import { categoryOf, countByCategory, matches, placeOf, type Category, type Counts, type Kind, type Row } from './sessions'
+import { categoryOf, countByCategory, isBackground, matches, placeOf, type Category, type Counts, type Kind, type Row } from './sessions'
 
 /** 목록 모양: 워크스페이스로 묶기(기본) / 한 목록(묶지 않음) */
 export const LIST_LAYOUTS = ['groups', 'flat'] as const
@@ -153,8 +153,61 @@ export function groupRows(sorted: readonly Row[], folds: Folds): { turn: Row[]; 
 
 export const anyOpen = (groups: readonly Group[]): boolean => groups.some((g) => g.open)
 
-/** 묶음 머리 줄: 접기 표시 · 프로젝트 › 워크스페이스 · 상태별 색 점과 개수. 좁으면 프로젝트 앞쪽부터 줄인다 (칩 둘째 줄과 같게) */
-function headHtml(g: Group, lang: Lang, order: readonly Kind[]): string {
+/** 담이 그림에서 얼굴만 보이게 한다: 그림은 그대로 두고 보이는 곳(viewBox)만 머리로 좁힌다 (오른쪽 위 상태 표시는 빠진다) */
+export const damFace = (svg: string): string => svg.replace('viewBox="0 0 128 128"', 'viewBox="16 42 66 66"')
+
+/** 폴더에 넣는 그림 하나. 담이(SVG)는 얼굴에 맞춰 자른다. 직접 넣은 그림(<img>)은 얼굴이 어디 있는지 모르므로 자르지 않고 통째로 넣는다 (.own) */
+export const folderPicture = (picture: string): string =>
+  picture.startsWith('<img') ? `<span class="fa own">${picture}</span>` : `<span class="fa">${damFace(picture)}</span>`
+
+/** 폴더 뒷판(왼쪽 위에 귀가 달린 모양)과 앞판. 색은 패널 CSS 의 --fd 변수들 */
+const FOLDER_BACK =
+  '<svg class="bk" viewBox="0 0 36 25"><path d="M1.5 5a3.5 3.5 0 0 1 3.5-3.5h8l3.5 3.5h14.5a3.5 3.5 0 0 1 3.5 3.5v12a3.5 3.5 0 0 1-3.5 3.5h-26a3.5 3.5 0 0 1-3.5-3.5z" fill="var(--fd-back)" stroke="var(--fd-line)" stroke-width="1.3"/></svg>'
+const FOLDER_FRONT =
+  '<svg class="fr" viewBox="0 0 36 13"><rect x="1.5" y="1" width="33" height="11" rx="3.5" fill="var(--fd)" stroke="var(--fd-line)" stroke-width="1.3"/></svg>'
+
+/** 폴더 그림: 틀(뒷판·앞판)은 고정이고 그 사이의 그림(folderPicture)만 바뀐다. 묶음 머리 줄과 설정 화면의 미리보기가 쓴다.
+ *  이름과 상태는 글자로 따로 알리므로 화면 낭독기에는 읽히지 않는다 */
+export const folderHtml = (inner: string): string => `<span class="fo" aria-hidden="true">${FOLDER_BACK}${inner}${FOLDER_FRONT}</span>`
+
+/** 내 그림이 없을 때 폴더에 넣는 그림: 상태마다 담이 얼굴 */
+export const DAM_FOLDER: Art = {
+  name: 'folder', waiting: folderPicture(DAM.waiting), stopped: folderPicture(DAM.stopped), done: folderPicture(DAM.done), working: folderPicture(DAM.working), idle: folderPicture(DAM.idle)
+}
+
+/** 묶음의 표정: 그 묶음에서 사용자 순서로 가장 앞선 상태.
+ *  백그라운드 셸만 도는 세션은 칩과 같은 규칙이다: 분류는 작업 그대로이고, 그 상태의 세션이 모두 그렇다면 쉬는 표정 */
+export function faceKind(rows: readonly Row[], order: readonly Kind[]): Kind {
+  const lead = order.find((k) => rows.some((r) => categoryOf(r) === k))
+  if (!lead) return 'idle'
+  return rows.filter((r) => categoryOf(r) === lead).every(isBackground) ? 'idle' : lead
+}
+
+/** 머리 줄의 상태 개수 모양, 넉넉한 쪽부터: 글자 알약("작업 중 2") → 색 점과 숫자 → 색 점과 숫자를 이름 아래 줄에 →
+ *  이름만(bare: 프로젝트를 화면에서 빼고, 그래도 길면 이름을 줄바꿈한다. 이 모양에서는 이름이 잘리지 않는다) */
+export const COUNT_SHAPES = ['pills', 'dots', 'under', 'bare'] as const
+export type CountShape = (typeof COUNT_SHAPES)[number]
+
+/** 이름이 먼저다: 줄마다 워크스페이스 이름이 한 줄에 다 보이는 가장 넉넉한 모양을 고른다. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양으로 둔다
+ *  (이름을 줄바꿈하므로 그때도 끝까지 보인다).
+ *  단계마다 남은 줄을 한꺼번에 바꾸고(use) 한꺼번에 잰다(fits): 줄이 많아도 화면 배치는 단계 수만큼만 다시 잡는다.
+ *  프로젝트 앞쪽이 … 로 줄어드는 것은 0.23 처럼 그대로 둔다 (끝 글자와 워크스페이스 이름이 남는다) */
+export function fitCounts<T>(heads: readonly T[], use: (head: T, shape: CountShape) => void, fits: (head: T) => boolean): void {
+  let left = heads
+  for (const shape of COUNT_SHAPES) {
+    for (const h of left) use(h, shape)
+    left = left.filter((h) => !fits(h))
+    if (!left.length) return
+  }
+}
+
+/** 이름이 다 보이는가: 글자 너비가 칸 너비를 넘지 않는다. 소수점까지 잰 값으로 본다:
+ *  칸이 0.02px 만 좁아도 … 이 붙으며 글자가 빠지는데, 정수로 재면(scrollWidth) 그것을 놓친다 */
+export const nameFits = (textWidth: number, boxWidth: number): boolean => textWidth <= boxWidth + 0.005
+
+/** 묶음 머리 줄: 폴더 그림(접기 표시를 겸한다) · 프로젝트 › 워크스페이스 · 상태별 알약(상태 글자와 개수, 사용자 순서).
+ *  좁으면 프로젝트 앞쪽부터 줄인다 (칩 둘째 줄과 같게). 알약의 색 점(<i>)은 좁아서 점으로 줄였을 때만 보인다 (패널 CSS 의 .gh.dots, fitCounts) */
+function headHtml(g: Group, lang: Lang, order: readonly Kind[], folder: Art): string {
   const m = t(lang)
   // 이름을 아직 모르는 줄이 섞여 있을 수 있다 → 아는 줄의 이름
   const named = g.rows.find((r) => r.workspaceName) ?? g.rows[0]
@@ -165,14 +218,15 @@ function headHtml(g: Group, lang: Lang, order: readonly Kind[]): string {
     ? `<span class="gp">${esc(head)}</span>${tail ? `<span class="gt">${esc(tail)}</span>` : ''}<span class="gs">›</span>`
     : ''
   const c = countByCategory(g.rows)
+  // 화면 낭독기에는 이름 뒤에 ", 완료 2, 작업 중 1" 로 이어 읽힌다 (쉼표는 화면에 안 보임)
   const counts = order.filter((k) => c[k]).map((k) =>
-    `<span class="t-${k}" title="${esc(`${m.tab[k]} ${c[k]}`)}"><i></i><span class="sr">, ${esc(m.tab[k])} </span>${c[k]}</span>`
+    `<span class="t-${k}" title="${esc(`${m.state[k]} ${c[k]}`)}"><i></i><span class="sr">, </span><span class="gl">${esc(m.state[k])} </span>${c[k]}</span>`
   ).join('')
   return (
     `<button class="gh${g.here ? ' here' : ''}" type="button" data-fold="${esc(g.key)}" aria-expanded="${g.open}" title="${esc(placeOf(named, m.currentWorkspace))}">` +
-    `<span class="gc-caret" aria-hidden="true">▾</span>` +
-    `<span class="gn">${pj}<b class="gw">${esc(workspace)}</b>${g.here ? `<span class="sr"> (${esc(m.viewing)})</span>` : ''}</span>` +
-    `<span class="gc">${counts}</span></button>`
+    folderHtml(folder[faceKind(g.rows, order)]) +
+    `<span class="gx"><span class="gn">${pj}<b class="gw">${esc(workspace)}</b>${g.here ? `<span class="sr"> (${esc(m.viewing)})</span>` : ''}</span>` +
+    `<span class="gc">${counts}</span></span></button>`
   )
 }
 
@@ -181,15 +235,16 @@ export type Entry = { key: string; html: string }
 
 export type Drawn<E> = Map<string, { html: string; el: E }>
 /** 목록을 items 에 맞춘다: key 와 HTML 이 그대로인 줄은 요소를 남기고, 바뀐 줄만 새로 만든다. 다음에 넘길 상태를 돌려준다.
- *  제자리인 줄은 건드리지 않는다 (DOM 에서 빼거나 옮기면 애니메이션이 처음부터 다시 돈다). dom 은 패널이 넘기는 실제 목록 */
+ *  제자리인 줄은 건드리지 않는다 (DOM 에서 빼거나 옮기면 애니메이션이 처음부터 다시 돈다). dom 은 패널이 넘기는 실제 목록.
+ *  dom.patch: 바뀐 줄을 새로 만들지 않고 그 요소를 고쳐 쓸 수 있으면 고치고 true (묶음 머리 줄: 접고 펼 때 폴더가 움직이고 포커스가 남는다) */
 export function patchList<E>(
   drawn: Drawn<E>, items: readonly Entry[],
-  dom: { make(html: string): E; children(): E[]; remove(el: E): void; insertBefore(el: E, at: E | null): void }
+  dom: { make(html: string): E; children(): E[]; remove(el: E): void; insertBefore(el: E, at: E | null): void; patch?(el: E, html: string): boolean }
 ): Drawn<E> {
   const next: Drawn<E> = new Map()
   for (const { key, html } of items) {
     const old = drawn.get(key)
-    next.set(key, old?.html === html ? old : { html, el: dom.make(html) })
+    next.set(key, old?.html === html ? old : old && dom.patch?.(old.el, html) ? { html, el: old.el } : { html, el: dom.make(html) })
   }
   const want = [...next.values()].map((x) => x.el)
   const keep = new Set(want)
@@ -228,10 +283,11 @@ export function focusTargets(
   return [...out, ...near.map((x): [string, string] => ['fold', x.h]), ['filter', filter]]
 }
 
-/** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로 */
+/** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로.
+ *  folder: 묶음 머리 줄의 폴더에 넣을 그림 (상태마다. 패널이 folderArtOf 로 고른다) */
 export function listEntries(
   sorted: readonly Row[], counts: Counts, filter: Category, now: number, art: Art, lang: Lang,
-  layout: ListLayout, folds: Folds, order: readonly Kind[]
+  layout: ListLayout, folds: Folds, order: readonly Kind[], folder: Art = DAM_FOLDER
 ): Entry[] {
   if (layout === 'flat' || filter !== 'all' || !sorted.length) {
     const shown = sorted.filter((r) => matches(r, filter))
@@ -251,7 +307,7 @@ export function listEntries(
         `<button id="foldAll" type="button">${esc(anyOpen(groups) ? m.foldAll : m.unfoldAll)}</button></div>`
     })
     for (const g of groups) {
-      out.push({ key: `head:${g.key}`, html: headHtml(g, lang, order) })
+      out.push({ key: `head:${g.key}`, html: headHtml(g, lang, order, folder) })
       if (g.open) for (const r of g.rows) out.push({ key: `kid:${r.key}`, html: `<div class="kid">${chipHtml(r, now, art, lang, false)}</div>` })
     }
   }

@@ -57,15 +57,15 @@ writeFileSync(join(work, 'panel.html'), panelPage)
 
 const SHOTS = [
   { file: 'screenshot-light.png', lang: 'en', theme: 'light', title: 'One glance, every agent',
-    bullets: ['Approval requests first, with what they ask', 'Everything else folds under its workspace, with counts', 'The workspace you are viewing is open', 'Click a chip to jump to its terminal'] },
+    bullets: ['Approval requests first, with what they ask', 'Everything else folds into its workspace folder, with counts', 'The workspace you are viewing is open', 'Click a chip to jump to its terminal'] },
   { file: 'screenshot-settings.png', lang: 'en', theme: 'light', settings: true, title: 'Make it yours',
-    bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Choose the character size and the tab order', 'Pictures stay on this computer'] },
+    bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Another picture for the workspace folders, if you like', 'Choose the character size and the tab order', 'Pictures stay on this computer'] },
   { file: 'screenshot-dark.png', lang: 'en', theme: 'dark', title: 'Follows your Orca theme',
     bullets: ['Light and dark', 'English, 한국어, 中文, 日本語', 'Status bar count + Cmd+Option+L jumps to the oldest approval'] },
   { file: 'screenshot-ko.png', lang: 'ko', theme: 'light', title: '한눈에 보는 에이전트',
-    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '나머지는 워크스페이스마다 접어 두고 개수만', '보고 있는 워크스페이스는 펼쳐서', '칩을 누르면 그 터미널로 이동'] },
+    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '나머지는 워크스페이스 폴더에 접어 두고 개수만', '보고 있는 워크스페이스는 펼쳐서', '칩을 누르면 그 터미널로 이동'] },
   { file: 'screenshot-settings-ko.png', lang: 'ko', theme: 'light', settings: true, title: '내 마음대로',
-    bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '캐릭터 크기와 탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
+    bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '워크스페이스 폴더에는 다른 그림도', '캐릭터 크기와 탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
 ]
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';')
@@ -76,7 +76,7 @@ body { margin:0; width:800px; height:500px; overflow:hidden; font-family:-apple-
 h1 { margin:0 0 22px; font-size:31px; line-height:1.15; letter-spacing:-.5px; }
 ul { margin:0; padding-left:18px; color:${s.theme === 'dark' ? '#adb5bd' : '#5c636a'}; font-size:15.5px; line-height:1.45; }
 li { margin-bottom:10px; }
-.card { position:absolute; left:${s.settings ? 352 : 380}px; top:${s.settings ? 12 : 16}px; width:${s.settings ? 428 : 370}px; height:${s.settings ? 476 : 468}px; border-radius:20px; overflow:hidden;
+.card { position:absolute; left:${s.settings ? 352 : 380}px; top:12px; width:${s.settings ? 428 : 370}px; height:476px; border-radius:20px; overflow:hidden;
   border:1px solid ${s.theme === 'dark' ? '#33353d' : '#e3e0da'}; background:${s.theme === 'dark' ? '#1f2128' : '#fff'}; box-shadow:0 10px 30px rgba(0,0,0,.06); }
 iframe { border:0; width:100%; height:100%; }
 </style></head><body><div class="text"><h1>${esc(s.title)}</h1><ul>${s.bullets.map((b) => '<li>' + esc(b) + '</li>').join('')}</ul></div>
@@ -146,7 +146,7 @@ for (const s of SHOTS) {
   const snapRows = rows(s.lang)
   const counts = { all: 6, waiting: 1, stopped: 1, done: 1, working: 2, idle: 1 }
   const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts, closed: closedList(s.lang) }))
-  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=' + (s.settings ? 0.78 : 0.79) // 설정 칸은 여섯 칸이 한 줄에, 목록은 탭 여섯 개가 한 줄에 + 최근에 닫은 세션 칸과 아래 버튼 줄까지 들어가게
+  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=0.78' // 설정 칸은 여섯 칸이 한 줄에, 목록은 맨 위 바와 탭 여섯 개가 한 줄씩 + 최근에 닫은 세션 칸까지 들어가게
   writeFileSync(join(work, 'frame.html'), frame(s, url))
   await send('Page.navigate', { url: base + '/frame.html?' + Date.now() })
   await sleep(300)

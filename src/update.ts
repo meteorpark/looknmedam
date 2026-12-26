@@ -43,7 +43,7 @@ export function releaseUrl(version: string): string {
 
 const SPARK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>'
 
-/** 패널 맨 위 한 줄. 문구 안의 버전은 굵게, 링크(#updGo)와 ×(#updX) 버튼 */
+/** 맨 위 바 바로 아래의 한 줄 (바 → 업데이트 소식 → 탭). 문구 안의 버전은 굵게, 링크(#updGo)와 ×(#updX) 버튼 */
 export function updateHtml(version: string, lang: Lang): string {
   const m = t(lang)
   const v = esc(version)
