@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { DAM, type Art } from './characters'
 import { chipHtml, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
-import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, withFolds, withoutFolds, type Folds } from './groups'
+import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -570,26 +570,63 @@ test('머리 줄 알약: 네 언어 모두 칩과 같은 상태 글자', () => {
   }
 })
 
-test('이름이 먼저다: 이름이 다 보이는 가장 넉넉한 모양을 고른다 (글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 이름만 여러 줄로)', () => {
-  assert.deepEqual([...COUNT_SHAPES], ['pills', 'dots', 'under', 'bare'])
+test('이름이 먼저다: 이름이 다 보이는 가장 넉넉한 모양을 고른다 (글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 프로젝트를 빼고 다시 알약 → 점 → 이름만 여러 줄로)', () => {
+  assert.deepEqual([...COUNT_SHAPES], ['pills', 'dots', 'under', 'bare-pills', 'bare-dots', 'bare'])
   // 줄마다 이름이 들어가는 모양들. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양 (이름을 줄바꿈해 끝까지 보인다)
-  const heads = [{ id: 'short', ok: ['pills', 'dots', 'under', 'bare'] }, { id: 'mid', ok: ['dots', 'under', 'bare'] }, { id: 'long', ok: ['under', 'bare'] }, { id: 'huge', ok: ['bare'] }, { id: 'giant', ok: [] as string[] }]
+  const from = (shape: CountShape) => COUNT_SHAPES.slice(COUNT_SHAPES.indexOf(shape)) as string[]
+  const heads = [
+    { id: 'short', ok: from('pills') }, { id: 'mid', ok: from('dots') }, { id: 'long', ok: from('under') },
+    { id: 'huge', ok: from('bare-pills') }, { id: 'vast', ok: from('bare-dots') }, { id: 'giant', ok: from('bare') }, { id: 'none', ok: [] as string[] }
+  ]
   const shape = new Map<string, string>()
   const log: string[] = []
   fitCounts(heads, (h, s) => { shape.set(h.id, s); log.push(`use ${h.id} ${s}`) }, (h) => { log.push(`fits ${h.id}`); return h.ok.includes(shape.get(h.id) as string) })
-  assert.deepEqual(Object.fromEntries(shape), { short: 'pills', mid: 'dots', long: 'under', huge: 'bare', giant: 'bare' })
+  assert.deepEqual(Object.fromEntries(shape), { short: 'pills', mid: 'dots', long: 'under', huge: 'bare-pills', vast: 'bare-dots', giant: 'bare', none: 'bare' })
   // 단계마다 남은 줄을 다 바꾼 다음에 잰다 (바꾸기와 재기가 섞이면 줄마다 화면 배치를 다시 잡는다). 들어간 줄은 다시 건드리지 않는다
-  assert.deepEqual(log, [
-    'use short pills', 'use mid pills', 'use long pills', 'use huge pills', 'use giant pills', 'fits short', 'fits mid', 'fits long', 'fits huge', 'fits giant',
-    'use mid dots', 'use long dots', 'use huge dots', 'use giant dots', 'fits mid', 'fits long', 'fits huge', 'fits giant',
-    'use long under', 'use huge under', 'use giant under', 'fits long', 'fits huge', 'fits giant',
-    'use huge bare', 'use giant bare', 'fits huge', 'fits giant'
-  ])
+  const step = (s: string, ids: string[]) => [...ids.map((id) => `use ${id} ${s}`), ...ids.map((id) => `fits ${id}`)]
+  const ids = heads.map((h) => h.id)
+  assert.deepEqual(log, COUNT_SHAPES.flatMap((s, i) => step(s, ids.slice(i))))
   // 다 들어가면 한 번만 잰다. 줄이 없으면 아무 일도 하지 않는다
   let reads = 0
   fitCounts([1, 2, 3], () => {}, () => { reads++; return true })
   assert.equal(reads, 3)
   fitCounts([], () => { throw new Error('use') }, () => { throw new Error('fits') })
+})
+
+test('프로젝트를 뺀 뒤 자리가 남으면 개수는 이름 옆에 둔다 (317px 패널의 긴 이름: 0.24.0 은 개수를 아래 줄에 남겼다)', () => {
+  // 모양마다 머리 줄에 붙는 클래스: dots 색 점과 숫자, under 개수를 이름 아래 줄에, bare 프로젝트를 화면에서 뺌
+  assert.deepEqual(SHAPE_CLASSES, {
+    pills: [], dots: ['dots'], under: ['dots', 'under'],
+    'bare-pills': ['bare'], 'bare-dots': ['bare', 'dots'], bare: ['bare', 'dots', 'under']
+  })
+  // 프로젝트를 뺀 모양은 셋이고, 개수를 아래로 내리는 것은 그 가운데 마지막뿐이다 (0.24.0 은 프로젝트를 빼면 늘 아래로 내렸다)
+  const bare = COUNT_SHAPES.filter((s) => SHAPE_CLASSES[s].includes('bare'))
+  assert.deepEqual(bare, ['bare-pills', 'bare-dots', 'bare'])
+  assert.deepEqual(bare.filter((s) => SHAPE_CLASSES[s].includes('under')), ['bare'])
+  // 프로젝트가 보이는 동안의 순서는 0.24.0 그대로다 (짧은 이름·알약 겹침을 고친 순서)
+  assert.deepEqual(COUNT_SHAPES.slice(0, 3), ['pills', 'dots', 'under'])
+  // 실제 화면(Chrome)에서 잰 값 (317px 패널, "storefront-web-app › Checkout page redesign", 완료 1): 폴더 오른쪽 덩어리 237px, 이름 글자 151.63px,
+  // 프로젝트는 다 줄어도 97.84px (앞쪽 1.2em + 끝 10글자 + ›), 개수는 알약 43.56px · 점 15.17px, 이름과 개수 사이 6px
+  const px = { row: 237, name: 151.63, project: 97.84, pills: 43.56, dots: 15.17, gap: 6 }
+  /** 그 모양에서 이름 칸에 남는 너비 (패널 CSS 의 배치 그대로) */
+  const room = (shape: CountShape) => {
+    const cls = SHAPE_CLASSES[shape] as readonly string[]
+    const counts = cls.includes('under') ? 0 : (cls.includes('dots') ? px.dots : px.pills) + px.gap
+    return px.row - counts - (cls.includes('bare') ? 0 : px.project)
+  }
+  const fits = (shape: CountShape) => nameFits(px.name, Math.min(px.name, room(shape)))
+  // 프로젝트를 둔 채로는 아래 줄로 내려도 12px 모자라고, 프로젝트를 빼면 글자 알약을 옆에 두고도 35px 남는다
+  assert.ok(room('under') < px.name - 12 && room('bare-pills') > px.name + 35)
+  let picked: CountShape = 'pills'
+  fitCounts(['row'], (_, shape) => { picked = shape }, () => fits(picked))
+  assert.equal(picked, 'bare-pills')
+  assert.ok(!SHAPE_CLASSES[picked as CountShape].includes('under')) // 개수가 이름 옆에 있다
+  // 0.24.0 의 순서(프로젝트를 빼면 곧바로 이름만)였다면 자리가 85px 남는데도 개수가 아래 줄로 갔다
+  const old: CountShape[] = ['pills', 'dots', 'under', 'bare']
+  assert.equal(old.find(fits), 'bare')
+  assert.ok(px.row - px.name > 85)
+  // 패널은 그 클래스를 그대로 붙인다
+  assert.match(PANEL, /for \(const name of \['dots', 'under', 'bare'\] as const\) head\.classList\.toggle\(name, SHAPE_CLASSES\[shape\]\.includes\(name\)\)/)
 })
 
 test('이름이 다 보이는지는 소수점까지 잰다: 0.02px 만 좁아도 … 이 붙는다', () => {
@@ -621,16 +658,16 @@ test('머리 줄 개수 모양의 CSS: 점으로 줄여도 상태 글자는 화�
   assert.ok(!rule('.gh').includes('flex-wrap') && !rule('.gx').includes('flex-wrap'))
   assert.match(rule('.gh.under .gx'), /flex-wrap:wrap/)
   assert.match(rule('.gh.under .gn'), /flex-basis:100%/)
-  // 이름만: 프로젝트는 화면에서만 빼고(화면 낭독기·풍선 도움말에는 남는다), 이름은 … 로 자르지 않고 줄을 바꾼다
+  // 프로젝트 빼기: 화면에서만 뺀다 (화면 낭독기·풍선 도움말에는 남는다)
   for (const part of ['.gp', '.gt', '.gs']) {
     assert.match(rule(`.gh.bare ${part}`), /position:absolute/, part)
     assert.ok(!rule(`.gh.bare ${part}`).includes('display:none'), part)
   }
-  assert.match(rule('.gh.bare .gw'), /white-space:normal/)
-  assert.match(rule('.gh.bare .gw'), /overflow-wrap:anywhere/)
-  // 패널은 모양마다 클래스를 붙인다: 이름만(bare)은 개수가 이름 아래에 있는 모양(under)이기도 하다
-  assert.match(PANEL, /classList\.toggle\('under', shape === 'under' \|\| shape === 'bare'\)/)
-  assert.match(PANEL, /classList\.toggle\('bare', shape === 'bare'\)/)
+  // 이름을 … 로 자르지 않고 줄을 바꾸는 것은 마지막 모양(프로젝트도 빼고 개수도 아래로 내린 것)뿐이다.
+  // 프로젝트만 뺀 모양에서 줄을 바꾸면 이름이 늘 들어간 것으로 재져서, 개수 옆에서 이름이 두 줄이 된다
+  assert.match(rule('.gh.bare.under .gw'), /white-space:normal/)
+  assert.match(rule('.gh.bare.under .gw'), /overflow-wrap:anywhere/)
+  assert.equal(rule('.gh.bare .gw'), '')
 })
 
 test('직접 넣은 그림은 앞판 위로 보이는 높이 안에 통째로 들어간다 (가로로 긴 그림이 앞판 뒤로 사라지지 않게)', () => {

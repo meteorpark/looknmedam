@@ -211,9 +211,21 @@ export function faceKind(rows: readonly Row[], order: readonly Kind[]): Kind {
 }
 
 /** 머리 줄의 상태 개수 모양, 넉넉한 쪽부터: 글자 알약("작업 중 2") → 색 점과 숫자 → 색 점과 숫자를 이름 아래 줄에 →
- *  이름만(bare: 프로젝트를 화면에서 빼고, 그래도 길면 이름을 줄바꿈한다. 이 모양에서는 이름이 잘리지 않는다) */
-export const COUNT_SHAPES = ['pills', 'dots', 'under', 'bare'] as const
+ *  프로젝트를 화면에서 빼고 다시 글자 알약(bare-pills) → 색 점과 숫자(bare-dots) →
+ *  이름만(bare: 프로젝트를 빼고 개수도 아래 줄로 내린다. 그래도 길면 이름을 줄바꿈한다. 이 모양에서는 이름이 잘리지 않는다).
+ *  0.24.0 은 프로젝트를 빼면 곧바로 bare 였다: 프로젝트가 빠져 이름 옆에 자리가 남아도 개수가 아래 줄에 남았다 */
+export const COUNT_SHAPES = ['pills', 'dots', 'under', 'bare-pills', 'bare-dots', 'bare'] as const
 export type CountShape = (typeof COUNT_SHAPES)[number]
+
+/** 모양마다 머리 줄에 붙이는 클래스 (패널 CSS 의 .gh.dots·.gh.under·.gh.bare): dots 색 점과 숫자, under 개수를 이름 아래 줄에, bare 프로젝트를 화면에서 뺌 */
+export const SHAPE_CLASSES: Record<CountShape, readonly ('dots' | 'under' | 'bare')[]> = {
+  pills: [],
+  dots: ['dots'],
+  under: ['dots', 'under'],
+  'bare-pills': ['bare'],
+  'bare-dots': ['bare', 'dots'],
+  bare: ['bare', 'dots', 'under']
+}
 
 /** 이름이 먼저다: 줄마다 워크스페이스 이름이 한 줄에 다 보이는 가장 넉넉한 모양을 고른다. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양으로 둔다
  *  (이름을 줄바꿈하므로 그때도 끝까지 보인다).
