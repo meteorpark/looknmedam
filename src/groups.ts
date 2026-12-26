@@ -80,6 +80,8 @@ export function latestRead(read: () => Promise<unknown>, use: (v: unknown) => vo
 
 /** 읽어서 쓴다(use). 못 읽으면 알리고(failed) ms 뒤에 저절로 다시 읽는다, 읽힐 때까지. 패널에 새로 고침 버튼이 없어서 쓴다 (0.24 까지는 못 읽으면 버튼을 눌러야 했다).
  *  기다리는 다시 읽기는 늘 하나다: 그 사이 다른 까닭으로 또 읽으면 기다리던 것은 버린다. 받은 것을 쓰다가 난 오류도 못 읽은 것으로 친다.
+ *  applied: 목록이 제대로 그려졌다고 알린다 (이 읽기가 성공했을 때는 스스로 부르고, 다른 길로 온 목록을 그린 쪽도 부른다).
+ *  그러면 기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기가 뒤늦게 실패해도 알리지 않는다: 방금 그린 목록 위에 오류가 다시 뜨지 않는다.
  *  clock 은 시험에서 가짜 시계를 넣는 자리다 */
 export function retryRead<T>(
   read: () => Promise<T>,
@@ -90,19 +92,30 @@ export function retryRead<T>(
     set: (run, wait) => setTimeout(run, wait),
     clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>)
   }
-): () => Promise<void> {
+): { read: () => Promise<void>; applied: () => void } {
   let waiting: unknown
+  /** 시작한 읽기의 수 (= 가장 최근 읽기의 번호) */
+  let started = 0
+  /** 이 번호까지의 읽기는 실패해도 알리지 않는다: 그 읽기들이 시작된 뒤에 목록이 제대로 그려졌다 */
+  let settled = 0
+  const applied = (): void => {
+    settled = started
+    clock.clear(waiting)
+  }
   const run = async (): Promise<void> => {
+    const mine = ++started
     clock.clear(waiting)
     try {
       use(await read())
+      applied()
     } catch (e) {
+      if (mine <= settled) return
       failed(e)
       clock.clear(waiting) // 겹친 읽기가 먼저 맞춰 둔 것
       waiting = clock.set(() => void run(), ms)
     }
   }
-  return run
+  return { read: run, applied }
 }
 
 /** 약속이 끝나거나(실패 포함) ms 가 지날 때까지 기다린다 */

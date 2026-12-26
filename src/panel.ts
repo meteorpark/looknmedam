@@ -506,6 +506,9 @@ function fitTabs(): void {
 // 패널 너비·글꼴이 바뀌면 다시 잰다. 클래스는 관찰 알림 밖(다음 프레임)에서 바꾼다 (안에서 바꾸면 "ResizeObserver loop" 오류)
 new ResizeObserver(() => requestAnimationFrame(fitTabs)).observe($('tabs'))
 
+/** 초점이 있던 버튼이 사라질 때 초점을 옮겨 둘 곳: 켜진 분류 탭, 없으면 첫 탭 */
+const focusTab = (): void => ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
+
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
   const active = document.activeElement as HTMLElement | null
@@ -548,7 +551,10 @@ function render(): void {
   // ✓✓ 완료 전체 읽음 처리: 완료가 없으면 숨긴다. 설명은 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다). 화면의 설명(data-tip)과 화면 낭독기의 설명을 함께 바꾼다
   const all = $('dismissAll')
   const tip = m.markAllSeenTip(counts.done)
+  // 그 버튼에 초점이 있는 채로 숨으면 (Enter 로 완료를 모두 옮겼을 때) 초점이 BODY 로 빠진다 → 탭 줄로 옮긴다. 초점이 다른 데 있으면 건드리지 않는다
+  const leaving = !counts.done && document.activeElement === all
   all.style.display = counts.done ? '' : 'none'
+  if (leaving) focusTab()
   if (all.dataset.tip !== tip) {
     all.dataset.tip = tip
     all.setAttribute('aria-description', tip)
@@ -573,6 +579,7 @@ function apply(snap: Snapshot): void {
   for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
   loaded = true
   $('err').style.display = 'none'
+  sessionReads.applied() // 목록이 제대로 왔다: 기다리던 다시 읽기를 버린다 (또 실패해 이 목록 위에 오류를 띄우지 않게)
   render()
 }
 
@@ -586,7 +593,7 @@ function dismissUpdate(openNotes: boolean): void {
   dismissedUpdate = version
   update = undefined
   render()
-  if (hadFocus) ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
+  if (hadFocus) focusTab()
   void orca.plugin.request('update.dismiss').catch(() => {
     dismissedUpdate = undefined // 닫지 못했다 → 워커가 아는 대로 다시 그린다
     void load()
@@ -604,11 +611,13 @@ async function report(): Promise<void> {
   }
 }
 
-/** 목록을 읽는다. 못 읽으면 알리고 잠시 뒤 저절로 다시 읽는다 (새로 고침 버튼이 없다). 읽히면 apply 가 알림을 지운다 */
-const load = retryRead(() => orca.plugin.request('sessions.get'), apply, (e) => {
+/** 목록을 읽는다. 못 읽으면 알리고 잠시 뒤 저절로 다시 읽는다 (새로 고침 버튼이 없다). 읽히면 apply 가 알림을 지운다.
+ *  워커의 알림(sessions.changed)으로 온 목록도 apply 가 그리며, 그때 기다리던 다시 읽기는 버린다 */
+const sessionReads = retryRead(() => orca.plugin.request('sessions.get'), apply, (e) => {
   $('err').textContent = m.loadError((e as Error).message)
   $('err').style.display = 'block'
 }, RETRY_MS)
+const load = sessionReads.read
 
 /** 워커 응답을 기다리지 않고 화면부터 바꾼다 (워커가 보내는 다음 목록이 최종 상태) */
 function optimistic(key: string, change: 'seen' | 'hide'): void {

@@ -268,7 +268,7 @@ test('목록 읽기: 못 읽으면 알리고 정한 시간 뒤 저절로 다시 
   }
   const io = manual<string>()
   const log: string[] = []
-  const load = retryRead(io.call, (v) => log.push(`use ${v}`), (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  const { read: load } = retryRead(io.call, (v) => log.push(`use ${v}`), (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
   // 처음 읽기가 실패한다 → 알리고, 3초 뒤로 다시 읽기를 하나 맞춘다
   const first = load()
   io.calls[0].fail()
@@ -309,8 +309,62 @@ test('목록 읽기: 못 읽으면 알리고 정한 시간 뒤 저절로 다시 
   assert.equal(timers.size, 1)
   // 받은 것을 쓰다가 난 오류도 못 읽은 것으로 알린다 (화면이 조용히 멈추지 않게)
   const bad = retryRead(async () => 'x', () => { throw new Error('draw') }, (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
-  await ends(bad())
+  await ends(bad.read())
   assert.equal(log.at(-1), 'failed draw')
+})
+
+test('목록 읽기: 목록이 제대로 온 뒤에는 기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기의 실패는 알리지 않는다 (정상 목록 위에 오류가 다시 뜨지 않게)', async () => {
+  const timers = new Map<number, { run: () => void; ms: number }>()
+  let ids = 0
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const io = manual<string>()
+  const log: string[] = []
+  const reads = retryRead(io.call, (v) => log.push(`use ${v}`), (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  // 1) 처음 읽기가 실패해 3초 뒤 다시 읽기를 맞춰 두었는데, 그 사이 목록이 다른 길(워커의 sessions.changed 알림)로 와서 그려졌다
+  //    → 맞춰 둔 다시 읽기를 버린다. 그 읽기가 또 실패해 방금 그린 목록 위에 오류를 띄울 일이 없다
+  const first = reads.read()
+  io.calls[0].fail()
+  await ends(first)
+  assert.deepEqual(log, ['failed x'])
+  assert.equal(timers.size, 1)
+  reads.applied()
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 1)
+  // 2) 읽는 중에 목록이 다른 길로 왔다 → 그 읽기가 뒤늦게 실패해도 알리지 않고, 다시 읽기도 맞추지 않는다
+  const slow = reads.read()
+  reads.applied()
+  io.calls[1].fail()
+  await ends(slow)
+  assert.deepEqual(log, ['failed x'])
+  assert.equal(timers.size, 0)
+  // 3) 겹친 읽기: 둘째가 성공한 뒤 늦게 온 첫째의 실패는 오류도, 세 번째 읽기도 만들지 않는다
+  const [a, b] = [reads.read(), reads.read()]
+  io.calls[3].ok('list')
+  await ends(b)
+  assert.deepEqual(log, ['failed x', 'use list'])
+  io.calls[2].fail()
+  await ends(a)
+  assert.deepEqual(log, ['failed x', 'use list'])
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 4)
+  // 4) 그 뒤에 시작한 읽기가 실패하면 전처럼 알리고 다시 읽는다
+  const later = reads.read()
+  io.calls[4].fail()
+  await ends(later)
+  assert.deepEqual(log, ['failed x', 'use list', 'failed x'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  // 5) 거꾸로: 겹친 읽기에서 둘째가 먼저 실패해 다시 읽기를 맞췄는데 첫째가 늦게 성공했다 → 쓰고, 맞춰 둔 것은 버린다
+  const [c, d] = [reads.read(), reads.read()]
+  assert.equal(timers.size, 0) // 새로 읽기 시작하면 기다리던 것은 버린다
+  io.calls[6].fail()
+  await ends(d)
+  assert.equal(log.at(-1), 'failed x')
+  assert.equal(timers.size, 1)
+  io.calls[5].ok('late')
+  await ends(c)
+  assert.equal(log.at(-1), 'use late')
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 7)
 })
 
 test('첫 화면: 목록 모양 읽기를 기다리되, 늦거나 실패해도 상한 안에 그린다', async () => {

@@ -630,8 +630,25 @@ test('새로 고침 버튼은 없다: 패널은 목록을 sessions.get 으로만
   assert.ok(!PANEL_SRC.includes('sessions.refresh'))
   assert.ok(!/['"#]refresh['"]/.test(PANEL_SRC))
   assert.match(PANEL_SRC, /const RETRY_MS = 3_000\n/)
-  assert.match(PANEL_SRC, /const load = retryRead\(\(\) => orca\.plugin\.request\('sessions\.get'\), apply, \(e\) => \{/)
-  assert.match(PANEL_SRC, /\}, RETRY_MS\)\n/)
+  assert.match(PANEL_SRC, /const sessionReads = retryRead\(\(\) => orca\.plugin\.request\('sessions\.get'\), apply, \(e\) => \{/)
+  assert.match(PANEL_SRC, /\}, RETRY_MS\)\nconst load = sessionReads\.read\n/)
+})
+
+test('목록이 어느 길로 오든(읽기·워커의 알림) 그려지면 기다리던 다시 읽기를 버린다: 정상 목록 위에 읽기 오류가 다시 뜨지 않는다', () => {
+  // 워커의 알림도 읽기와 같은 apply 로 그린다
+  assert.match(PANEL_SRC, /orca\.plugin\.on\('sessions\.changed', apply\)/)
+  const apply = /\nfunction apply\(snap: Snapshot\): void \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
+  // 늦게 온 옛 목록은 그리지 않으므로 세지 않는다. 그린 때에만 알린다 (오류 글씨를 지우는 곳과 같다)
+  assert.match(apply, /^  if \(snap\.rev < rev\) return[^\n]*\n/)
+  assert.match(apply, /\$\('err'\)\.style\.display = 'none'\n  sessionReads\.applied\(\)[^\n]*\n  render\(\)$/)
+})
+
+test('✓✓ 가 숨을 때 그 버튼에 초점이 있었으면 활성 분류 탭으로 옮긴다 (Enter 로 완료를 모두 옮긴 뒤 초점이 BODY 로 빠지지 않게)', () => {
+  // 숨기기 직전에 초점을 본다. 그 버튼에 초점이 없었으면 (설정 화면이 열려 있을 때 포함) 초점을 건드리지 않는다
+  assert.match(PANEL_SRC, /const leaving = !counts\.done && document\.activeElement === all\n  all\.style\.display = counts\.done \? '' : 'none'\n  if \(leaving\) focusTab\(\)\n/)
+  // 옮기는 곳은 업데이트 소식 줄을 닫을 때와 같다: 켜진 탭, 없으면 첫 탭
+  assert.match(PANEL_SRC, /const focusTab = \(\): void => \(\$\('tabs'\)\.querySelector<HTMLElement>\('\[data-filter\]\.on'\) \?\? \$\('tabs'\)\.querySelector<HTMLElement>\('\[data-filter\]'\)\)\?\.focus\(\)\n/)
+  assert.match(PANEL_SRC, /if \(hadFocus\) focusTab\(\)\n/)
 })
 
 test('패널 뼈대: 패널이 그 뼈대를 그대로 쓰고, 예전 아래 바(#foot)는 남아 있지 않다', () => {
