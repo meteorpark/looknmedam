@@ -670,6 +670,32 @@ test('머리 줄 개수 모양의 CSS: 점으로 줄여도 상태 글자는 화�
   assert.equal(rule('.gh.bare .gw'), '')
 })
 
+test('접힌 묶음 줄 사이에는 가는 선을 긋는다: 줄마다 테두리가 없어도 항목이 나뉘어 보인다', () => {
+  const px = (decls: string, prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:(-?\\d+(?:\\.\\d+)?)px`).exec(decls)?.[1])
+  // 선은 그 줄의 것이다 (줄을 새로 만들지 않는다: 목록의 줄 수·키보드 순서·줄 높이는 그대로). 앞에 다른 묶음 줄이나 펼친 묶음의 칩이 있을 때만 긋는다
+  const line = rule('.gh + .gh::before')
+  assert.match(line, /content:''/)
+  assert.match(line, /position:absolute/)
+  assert.match(rule('.gh'), /position:relative/)
+  assert.equal(px(line, 'height'), 1)
+  assert.match(line, /background:var\(--chip-border\)/) // 칩의 테두리·들여 쓴 칩의 왼쪽 선과 같은 색
+  assert.match(line, /pointer-events:none/) // 줄 사이를 눌러도 아래 줄이 눌리지 않는다
+  assert.ok(rule('.kid + .gh::before').startsWith(line))
+  // 칸 제목 바로 아래의 첫 줄 위에는 긋지 않는다
+  const drawn = [...STYLE.matchAll(/([^{}]+)\{/g)].flatMap((x) => x[1].split(',').map((v) => v.trim())).filter((v) => v.endsWith('.gh::before'))
+  assert.deepEqual([...new Set(drawn)].sort(), ['.gh + .gh::before', '.kid + .gh::before'])
+  // 폴더는 건너뛰고 이름이 시작하는 곳부터 알약의 오른쪽 끝까지: 왼쪽 여백 + 폴더 너비 + 폴더와 이름 사이
+  const [, , right, , left] = /padding:(\d+)px (\d+)px (\d+)px (\d+)px/.exec(rule('.gh'))!.map(Number) // 위 오른쪽 아래 왼쪽
+  assert.equal(px(line, 'left'), left + px(rule('.fo'), 'width') + px(rule('.gh'), 'gap'))
+  assert.equal(px(line, 'left'), 52)
+  assert.equal(px(line, 'right'), right)
+  // 줄 사이 틈의 가운데에 놓는다. 접힌 줄끼리는 3px (#list 의 gap 6px 에서 3px 를 뺀다), 펼친 묶음의 칩 다음은 6px
+  const gap = px(rule('#list'), 'gap') + px(rule('.gh + .gh'), 'margin-top')
+  assert.equal(gap, 3)
+  assert.equal(px(line, 'top'), -(gap + 1) / 2)
+  assert.equal(px(rule('.kid + .gh::before').slice(line.length), 'top'), -px(rule('#list'), 'gap') / 2)
+})
+
 test('직접 넣은 그림은 앞판 위로 보이는 높이 안에 통째로 들어간다 (가로로 긴 그림이 앞판 뒤로 사라지지 않게)', () => {
   const px = (decls: string, prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:(\\d+(?:\\.\\d+)?)px`).exec(decls)?.[1])
   // 앞판은 폴더 위에서 20px 아래부터 덮는다. 직접 넣은 그림의 자리는 그 위까지만이고, 그 안에서 자르지 않고 아래에 맞춘다.
