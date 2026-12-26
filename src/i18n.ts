@@ -37,7 +37,6 @@ type Messages = {
   markAllSeen: string
   /** '완료 전체 읽음 처리' 버튼 설명: 몇 개를 어디로 옮기는지 */
   markAllSeenTip: (n: number) => string
-  refresh: string
   /** 말풍선 버튼: GitHub 에 의견·문제 보내기 */
   feedback: string
   /** 패널 아래 ☆ 버튼 이름 (저장소 페이지를 연다) */
@@ -157,9 +156,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: 'No sessions here',
     emptyTitle: 'No agent sessions',
     emptyBody: 'Start an agent such as Claude Code in Orca and it shows up here.',
-    markAllSeen: '✓ Mark all done as seen',
+    markAllSeen: 'Mark all done as seen',
     markAllSeenTip: (n) => (n === 1 ? 'Move the done session to Seen' : `Move all ${n} done sessions to Seen`),
-    refresh: '↻ Refresh',
     feedback: 'Send feedback or report a problem (GitHub)',
     star: 'Star on GitHub',
     updated: (v) => `Updated to ${v}`,
@@ -254,9 +252,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '해당 세션 없음',
     emptyTitle: '열린 에이전트 세션 없음',
     emptyBody: 'Orca 에서 Claude Code 같은 에이전트를 실행하면 여기에 보여요.',
-    markAllSeen: '✓ 완료 전체 읽음 처리',
+    markAllSeen: '완료 전체 읽음 처리',
     markAllSeenTip: (n) => `완료 ${n}개를 모두 확인함으로 옮겨요`,
-    refresh: '↻ 새로 고침',
     feedback: '의견·문제 보내기 (GitHub)',
     star: 'GitHub에서 별 주기',
     // 조사는 버전 끝 숫자의 읽는 소리로 고른다: 영·삼·육(받침 ㅇ·ㅁ·ㄱ) → 으로, 나머지(ㄹ 받침·받침 없음) → 로
@@ -352,9 +349,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '没有相关会话',
     emptyTitle: '没有打开的智能体会话',
     emptyBody: '在 Orca 中运行 Claude Code 等智能体后，它们会显示在这里。',
-    markAllSeen: '✓ 将已完成全部标为已查看',
+    markAllSeen: '将已完成全部标为已查看',
     markAllSeenTip: (n) => `将 ${n} 个已完成会话全部移到“已查看”`,
-    refresh: '↻ 刷新',
     feedback: '发送意见或反馈问题 (GitHub)',
     star: '在 GitHub 上点星',
     updated: (v) => `已更新到 ${v}`,
@@ -449,9 +445,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '該当するセッションはありません',
     emptyTitle: 'エージェントのセッションはありません',
     emptyBody: 'Orca で Claude Code などのエージェントを起動するとここに表示されます。',
-    markAllSeen: '✓ 完了をすべて確認済みにする',
+    markAllSeen: '完了をすべて確認済みにする',
     markAllSeenTip: (n) => `完了 ${n}件をすべて「確認済み」へ移します`,
-    refresh: '↻ 更新',
     feedback: '意見・問題を送る (GitHub)',
     star: 'GitHub でスターを付ける',
     updated: (v) => `${v} に更新しました`,

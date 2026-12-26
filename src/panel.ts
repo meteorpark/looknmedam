@@ -149,8 +149,6 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #set .num { flex:none; display:flex; align-items:center; gap:3px; font-size:11px; color:var(--muted); }
 #set .num button { width:20px; height:20px; padding:0; border-radius:6px; line-height:19px; font-size:13px; color:var(--bar-fg); }
 #set .num output { min-width:22px; padding:2px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
-/* 아이콘 세 개(⚙ 💬 ☆)는 너비 26px (눌러지는 곳 24px 이상) */
-#foot #setBtn, #foot #reportBtn, #foot #starBtn { padding:0 6px; } #foot #setBtn svg, #foot #reportBtn svg, #foot #starBtn svg { display:block; }
 #foot #starBtn { margin-right:auto; }
 #charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
@@ -216,11 +214,20 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 /* 들여 쓴 칩: 왼쪽 선이 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
 .kid { margin:-6px 0 0 12px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
-/* 아래 바: 위쪽 탭 바와 같은 둥근 회색 바 */
-#foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; border-radius:14px; background:var(--bar); }
-#foot button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
+/* 아래 바: 위쪽 탭 바와 같은 둥근 회색 바. 목록이 길어도 설정·별표가 보이게 패널 바닥에 붙어 있다 (짧으면 목록 바로 아래).
+   ::before 는 바 뒤로 지나가는 칩을 가리는 바탕, scroll-margin 은 키보드로 옮긴 초점이 바 뒤에 숨지 않게 하는 자리 */
+#foot { position:sticky; bottom:10px; z-index:1; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-top:12px; padding:3px; }
+#foot::before { content:''; position:absolute; z-index:-1; inset:-8px -10px -10px; pointer-events:none; background:linear-gradient(transparent, var(--orca-background) 8px); }
+#foot::after { content:''; position:absolute; z-index:-1; inset:0; border-radius:14px; background:var(--bar); }
+#list *, #closed * { scroll-margin-bottom:46px; }
+@media (max-height: 240px) { #foot { position:relative; bottom:auto; } #list *, #closed * { scroll-margin-bottom:0; } } /* 아주 낮은 패널은 목록이 먼저다 */
+#foot button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 6px; border-radius:11px; color:var(--bar-fg); font-size:11px; } /* 너비 26px (눌러지는 곳 24px 이상) */
+#foot button svg { display:block; }
 #foot button:hover { background:var(--tab-hover); }
 #foot button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+/* 아이콘 설명: 기다리지 않고 바로 뜬다. 바를 기준으로 놓아 좁은 패널에서도 밖으로 나가지 않는다 (왼쪽 아이콘은 왼쪽, ✓✓ 는 오른쪽 끝에 맞춤) */
+#foot button:hover::after, #foot button:focus-visible::after { content:attr(data-tip); position:absolute; bottom:calc(100% + 6px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:8px; background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:normal; pointer-events:none; }
+#foot #dismissAll::after { left:auto; right:0; }
 /* 업데이트 소식 한 줄 (src/update.ts): 맨 위, '다시 열기'와 같은 파란 계열. 좁으면 문구 끝이 … 로 줄고 링크·× 는 남는다 */
 .upd { display:flex; align-items:center; gap:6px; margin:0 0 8px; padding:5px 4px 5px 9px; border-radius:12px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
 .upd svg { flex:none; }
@@ -259,6 +266,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 const FILTER_KEY = 'looknmedam.filter'
 /** 워커에 '패널 살아 있음'을 알리는 간격 (워커의 PANEL_STALE_MS 보다 충분히 짧게) */
 const ALIVE_MS = 3_000
+/** 목록을 못 읽었을 때 다시 읽기까지 */
+const RETRY_MS = 3_000
 const EMPTY: Counts = { all: 0, waiting: 0, stopped: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
@@ -341,7 +350,7 @@ try {
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
 document.head.append(viewStyle) // 본 스타일 뒤 (같은 우선순위면 뒤가 이긴다)
 document.body.innerHTML = `<div id="set" role="region" aria-labelledby="setT"></div><div id="upd" role="status"></div><div id="tabs"></div><div id="err"></div><div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>
-<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.feedback)}" title="${esc(m.feedback)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg></button><button id="starBtn" type="button" aria-label="${esc(m.star)}" title="${esc(m.star)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.49l-5.87 3.09 1.12-6.54L2.5 9.41l6.56-.95z"/></svg></button><button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>
+<div id="foot"><button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" data-tip="${esc(m.settings)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button id="reportBtn" type="button" aria-label="${esc(m.feedback)}" data-tip="${esc(m.feedback)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg></button><button id="starBtn" type="button" aria-label="${esc(m.star)}" data-tip="${esc(m.star)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.49l-5.87 3.09 1.12-6.54L2.5 9.41l6.56-.95z"/></svg></button><button id="dismissAll" type="button" aria-label="${esc(m.markAllSeen)}" data-tip="${esc(m.markAllSeen)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L7 17l-5-5"/><path d="M22 10l-7.5 7.5L13 16"/></svg></button></div>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 // 내용이 그대로면 DOM(Document Object Model)을 다시 만들지 않는다. 다시 만들면 그림·애니메이션이 깜빡인다
@@ -433,7 +442,7 @@ function render(): void {
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   $('dismissAll').style.display = counts.done ? '' : 'none'
-  $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
+  $('dismissAll').dataset.tip = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
   rowsShown = rows
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
@@ -470,7 +479,7 @@ function dismissUpdate(openNotes: boolean): void {
   if (hadFocus) ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
   void orca.plugin.request('update.dismiss').catch(() => {
     dismissedUpdate = undefined // 닫지 못했다 → 워커가 아는 대로 다시 그린다
-    void load('sessions.get')
+    void load()
   })
 }
 
@@ -485,12 +494,17 @@ async function report(): Promise<void> {
   }
 }
 
-async function load(name: 'sessions.get' | 'sessions.refresh'): Promise<void> {
+/** 목록을 읽는다. 못 읽으면 알리고 잠시 뒤 저절로 다시 읽는다 (새로 고침 버튼이 없으므로) */
+let retry: ReturnType<typeof setTimeout> | undefined
+async function load(): Promise<void> {
+  clearTimeout(retry)
   try {
-    apply(await orca.plugin.request(name))
+    apply(await orca.plugin.request('sessions.get'))
   } catch (e) {
     $('err').textContent = m.loadError((e as Error).message)
     $('err').style.display = 'block'
+    clearTimeout(retry)
+    retry = setTimeout(() => void load(), RETRY_MS)
   }
 }
 
@@ -512,9 +526,9 @@ async function openSession(key: string): Promise<void> {
   chip()?.classList.add('opening')
   try {
     const { opened } = await orca.plugin.request('session.open', { key })
-    if (!opened) void load('sessions.get')
+    if (!opened) void load()
   } catch {
-    void load('sessions.get')
+    void load()
   } finally {
     chip()?.classList.remove('opening')
   }
@@ -1078,7 +1092,7 @@ document.addEventListener('click', (ev) => {
     if (sessionId === reopening) return // 여는 중인 줄은 빼지 않는다
     closed = closed?.filter((c) => c.sessionId !== sessionId) // 화면부터 뺀다
     render()
-    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load('sessions.get'))
+    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load())
     return
   }
   const ok = t.closest<HTMLElement>('[data-dismiss]')
@@ -1102,8 +1116,7 @@ document.addEventListener('click', (ev) => {
   if (t.closest('#reportBtn')) void report()
   // ☆ GitHub 에서 별 주기: 플러그인은 GitHub 로그인을 모르니 저장소 페이지만 연다 (★ Star 는 사용자가 거기서)
   if (t.closest('#starBtn')) void orca.shell?.openExternal(REPO_URL).catch(() => {})
-  if (t.id === 'refresh') void load('sessions.refresh')
-  if (t.id === 'dismissAll') void orca.plugin.request('sessions.dismissDone')
+  if (t.closest('#dismissAll')) void orca.plugin.request('sessions.dismissDone')
 })
 document.addEventListener('keydown', (ev) => {
   const t = ev.target as HTMLElement
@@ -1125,7 +1138,7 @@ const alive = () => void orca.plugin.request('panel.alive', { id: panelId, mount
 alive()
 setInterval(alive, ALIVE_MS)
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
-void load('sessions.get')
+void load()
 void loadCustom()
 // 다른 패널·창에서 바꾼 캐릭터도 따라간다
 void loadOrder()
