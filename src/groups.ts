@@ -201,9 +201,12 @@ export function fitCounts<T>(heads: readonly T[], use: (head: T, shape: CountSha
   }
 }
 
-/** 이름이 다 보이는가: 글자 너비가 칸 너비를 넘지 않는다. 소수점까지 잰 값으로 본다:
- *  칸이 0.02px 만 좁아도 … 이 붙으며 글자가 빠지는데, 정수로 재면(scrollWidth) 그것을 놓친다 */
-export const nameFits = (textWidth: number, boxWidth: number): boolean => textWidth <= boxWidth + 0.005
+/** 이름이 다 보이는가: 글자 너비가 칸 너비를 넘지 않고, 글자의 오른쪽 끝이 이름 줄(.gn)의 오른쪽 끝을 넘지 않는다. 소수점까지 잰 값으로 본다:
+ *  칸이 0.02px 만 좁아도 … 이 붙으며 글자가 빠지는데, 정수로 재면(scrollWidth) 그것을 놓친다.
+ *  줄 끝도 보는 까닭: 짧은 이름은 칸의 최소 너비(2em)보다 좁아서 칸 너비만으로는 늘 통과한다. 그런데 알약이 자리를 다 차지하면
+ *  이름 줄이 0 까지 줄고 칸이 그 밖으로 밀려나 알약과 겹친다 (알약도 오른쪽으로 넘친다). 글자가 줄 안에 있으면 알약도 줄 안에 든 것이다 */
+export const nameFits = (textWidth: number, boxWidth: number, textRight = 0, lineRight = Infinity): boolean =>
+  textWidth <= boxWidth + 0.005 && textRight <= lineRight + 0.005
 
 /** 묶음 머리 줄: 폴더 그림(접기 표시를 겸한다) · 프로젝트 › 워크스페이스 · 상태별 알약(상태 글자와 개수, 사용자 순서).
  *  좁으면 프로젝트 앞쪽부터 줄인다 (칩 둘째 줄과 같게). 알약의 색 점(<i>)은 좁아서 점으로 줄였을 때만 보인다 (패널 CSS 의 .gh.dots, fitCounts) */

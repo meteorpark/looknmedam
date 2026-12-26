@@ -23,6 +23,16 @@ export type CustomArt = Partial<Record<PictureSlot, string>>
 export const keyOf = (s: PictureSlot): string => `character.${s}`
 export const isCharacterKey = (key: string): boolean => PICTURE_SLOTS.some((s) => keyOf(s) === key)
 
+/** 일곱 칸을 한꺼번에 읽는다 (칸 이름 → 저장된 값). 읽지 못한 칸은 없는 것으로 친다.
+ *  패널은 이 읽기 전체를 latestRead 로 감싼다: 읽기가 겹쳤을 때 늦게 온 옛 응답이 방금 뺀 그림을 되살리지 않게 */
+export async function readSlots(get: (key: string) => Promise<unknown>): Promise<Record<PictureSlot, unknown>> {
+  const got = {} as Record<PictureSlot, unknown>
+  await Promise.all(PICTURE_SLOTS.map(async (s) => {
+    got[s] = await get(keyOf(s)).catch(() => null)
+  }))
+  return got
+}
+
 /** 저장된 그림을 읽을 때의 길이 한도 (저장소 값 하나 한도 256KiB 안) */
 export const MAX_IMAGE_CHARS = 200_000
 /** 새로 저장할 때의 길이 한도. 패널이 Orca 에 보내는 요청 하나는 64KiB 까지라, 저장소 한도보다 먼저 걸린다

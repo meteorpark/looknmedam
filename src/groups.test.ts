@@ -540,6 +540,15 @@ test('이름이 다 보이는지는 소수점까지 잰다: 0.02px 만 좁아도
   assert.equal(nameFits(46.266, 60), true)
   assert.equal(nameFits(46.266, 46.25), false) // 정수로는 둘 다 46 이라 놓치던 경우
   assert.equal(nameFits(131.297, 124.422), false)
+  // 짧은 이름은 칸의 최소 너비(2em) 덕에 글자가 칸보다 좁아도, 알약이 자리를 다 차지하면 이름 줄(.gn) 밖으로 밀려나 알약과 겹친다.
+  // 그래서 글자의 오른쪽 끝이 이름 줄의 오른쪽 끝 안에 있는지도 본다 (240px 의 "Project › UI" + 알약 셋: 글자 끝 104.7, 이름 줄 끝 68)
+  assert.equal(nameFits(14.2, 25, 104.7, 68), false)
+  assert.equal(nameFits(14.2, 25, 104.7, 104.7), true)
+  assert.equal(nameFits(14.2, 25, 104.7, 104.69), false) // 소수점까지
+  assert.equal(nameFits(14.2, 25, 60, 210), true)
+  assert.equal(nameFits(46.266, 46.25, 60, 210), false) // 줄 안에 있어도 글자가 칸보다 넓으면 잘린 것
+  // 패널은 글자·칸·이름 줄을 실제로 재어 넘긴다
+  assert.match(PANEL, /nameFits\(glyphs\.width, box\.width, glyphs\.right, line\.right\)/)
   // 프로젝트 앞쪽이 먼저 줄어들고, 그동안 워크스페이스 이름은 조금도 줄지 않는다 (0.23 은 1000 배라 0.02px 쯤 줄어 … 이 붙었다)
   assert.match(rule('.gp'), /flex:0 10000000 auto/)
   assert.match(rule('.gw'), /flex:0 1 auto/)
@@ -565,6 +574,19 @@ test('머리 줄 개수 모양의 CSS: 점으로 줄여도 상태 글자는 화�
   // 패널은 모양마다 클래스를 붙인다: 이름만(bare)은 개수가 이름 아래에 있는 모양(under)이기도 하다
   assert.match(PANEL, /classList\.toggle\('under', shape === 'under' \|\| shape === 'bare'\)/)
   assert.match(PANEL, /classList\.toggle\('bare', shape === 'bare'\)/)
+})
+
+test('직접 넣은 그림은 앞판 위로 보이는 높이 안에 통째로 들어간다 (가로로 긴 그림이 앞판 뒤로 사라지지 않게)', () => {
+  const px = (decls: string, prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:(\\d+(?:\\.\\d+)?)px`).exec(decls)?.[1])
+  // 앞판은 폴더 위에서 20px 아래부터 덮는다. 직접 넣은 그림의 자리는 그 위까지만이고, 그 안에서 자르지 않고 아래에 맞춘다.
+  // 앞판보다 1px 위에서 끝난다: 1px 보다 얇은 그림이 화면 픽셀에 맞춰 한 줄 아래에 그려져도 앞판의 윗선에 닿지 않는다
+  const frontTop = px(rule('.fo .fr'), 'top')
+  assert.equal(frontTop, 20)
+  assert.equal(px(rule('.fo .fa.own'), 'height'), frontTop - 1)
+  assert.match(rule('.fa.own img'), /object-fit:contain/)
+  assert.match(rule('.fa.own img'), /object-position:50% 100%/)
+  // 담이 얼굴은 지금처럼 앞판 뒤에 턱이 꽂힌다 (자리 24px)
+  assert.equal(px(rule('.fo .fa'), 'height'), 24)
 })
 
 test('폴더 움직임: 펼치면 앞판이 열리고 그림이 올라오며, 움직임 줄이기에서는 모양만 바뀐다', () => {

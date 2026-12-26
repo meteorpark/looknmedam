@@ -5,7 +5,7 @@ import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
+import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
 import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
@@ -224,7 +224,10 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .fo .fa { left:7px; top:0; width:24px; height:24px; transition:transform .16s; }
 .fo .fr { left:1px; top:20px; width:36px; height:13px; transform-origin:50% 100%; transition:transform .16s; }
 .fa svg, .fa img { display:block; width:100%; height:100%; }
-/* 직접 넣은 그림은 자르지 않는다: 얼굴이 어디 있는지 모르니 그림 전체를 줄여서, 폴더에 꽂힌 것처럼 아래에 맞춰 넣는다 */
+/* 직접 넣은 그림은 자르지 않는다: 얼굴이 어디 있는지 모르니 그림 전체를 줄여서 넣는다. 자리는 앞판(.fr, 위에서 20px 부터)에 가리지 않는
+   높이까지만이고 그 아래에 맞춘다: 가로로 긴 그림도 앞판 뒤로 사라지지 않고 앞판 바로 위에 통째로 보인다 (설정 화면의 미리보기도 같다).
+   앞판보다 1px 위에서 끝난다: 1px 보다 얇게 줄어든 그림은 화면 픽셀에 맞추느라 한 줄 아래에 그려질 수 있는데, 거기가 앞판의 윗선이면 안 된다 */
+.fo .fa.own { height:19px; }
 .fa.own img { object-fit:contain; object-position:50% 100%; }
 .gh:hover .fa { transform:translateY(-2px); }
 .gh[aria-expanded="true"] .fa { transform:translateY(-3px); }
@@ -453,9 +456,12 @@ function fitHeads(): void {
     },
     (head) => {
       const name = head.querySelector('.gw')
-      if (!name) return true
+      const row = head.querySelector('.gn')
+      if (!name || !row) return true
       text.selectNodeContents(name)
-      return nameFits(text.getBoundingClientRect().width, name.getBoundingClientRect().width)
+      // 글자(glyphs)가 이름 칸(box) 안에 다 있고, 이름 줄(line) 밖으로 밀려나 알약과 겹치지도 않는가
+      const [glyphs, box, line] = [text.getBoundingClientRect(), name.getBoundingClientRect(), row.getBoundingClientRect()]
+      return nameFits(glyphs.width, box.width, glyphs.right, line.right)
     }
   )
 }
@@ -847,13 +853,10 @@ function useCustom(v: unknown): void {
   render()
 }
 
-async function loadCustom(): Promise<void> {
-  const got: Record<string, unknown> = {}
-  await Promise.all(PICTURE_SLOTS.map(async (s) => {
-    got[s] = await orca.storage.get(keyOf(s)).catch(() => null)
-  }))
-  useCustom(got)
-}
+/** 일곱 칸을 다시 읽는다. 읽기가 겹치면 마지막에 시작한 것만 쓴다: 늦게 온 옛 응답이 방금 뺀 그림을 되살리지 않게.
+ *  약속은 유효한(마지막) 읽기가 끝날 때 끝난다 (저장·빼기 뒤에 기다리는 쪽은 화면이 새 값으로 바뀐 뒤에 이어 간다) */
+const customReads = latestRead(() => readSlots((key) => orca.storage.get(key)), useCustom)
+const loadCustom = (): Promise<void> => customReads.run()
 
 /** 칸마다 지금 알릴 말. busy 는 진행 중이라는 안내, 아니면 오류. 한 칸의 일이 다른 칸의 말을 지우지 않는다 */
 const slotNotes = new Map<PictureSlot, { text: string; busy: boolean }>()

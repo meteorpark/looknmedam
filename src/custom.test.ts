@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml, esc } from './chips'
-import { DAM_FOLDER, folderPicture } from './groups'
-import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep } from './custom'
+import { DAM_FOLDER, folderPicture, latestRead } from './groups'
+import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, readSlots, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep } from './custom'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
@@ -680,4 +680,41 @@ test('폴더 속 그림 칸도 같은 일 순서를 쓴다: 나중에 고른 그
   assert.ok(jobs.take('folder', quick))
   assert.equal(jobs.take('folder', slow), false)
   assert.ok(jobs.isLast('folder', quick) && !jobs.isLast('all', quick))
+})
+
+test('그림 읽기: 일곱 칸을 한꺼번에 읽고, 읽지 못한 칸은 없는 것으로 친다', async () => {
+  const asked: string[] = []
+  const got = await readSlots(async (key) => {
+    asked.push(key)
+    if (key === 'character.done') throw new Error('x')
+    return key === 'character.folder' ? PNG : key === 'character.all' ? GIF : null
+  })
+  assert.deepEqual(asked.sort(), PICTURE_SLOTS.map(keyOf).sort())
+  assert.deepEqual(got, { all: GIF, waiting: null, stopped: null, done: null, working: null, idle: null, folder: PNG })
+  assert.deepEqual(parseCustom(got), { all: GIF, folder: PNG })
+})
+
+test('그림 읽기가 겹치면 마지막에 시작한 것만 쓴다: 늦게 온 옛 응답이 방금 뺀 폴더 그림을 되살리지 않는다', async () => {
+  const store: Record<string, unknown> = { 'character.all': GIF, 'character.folder': PNG }
+  // 첫 읽기의 폴더 칸 응답만 늦게 온다 (값은 읽은 때의 것)
+  let late: (() => void) | undefined
+  const get = (key: string): Promise<unknown> => {
+    const value = store[key] ?? null
+    if (key !== 'character.folder' || late) return Promise.resolve(value)
+    return new Promise((ok) => { late = () => ok(value) })
+  }
+  const shown: (string | undefined)[] = []
+  const reads = latestRead(() => readSlots(get), (v) => shown.push(parseCustom(v)?.folder))
+  const first = reads.run() // 다른 칸이 바뀌어 시작한 읽기
+  delete store['character.folder'] // 그 사이 폴더 속 그림을 뺐다
+  await reads.run() // 빼기 알림으로 시작한 읽기가 먼저 끝난다
+  assert.deepEqual(shown, [undefined])
+  late?.() // 옛 응답이 이제야 온다
+  await first
+  await new Promise((ok) => setTimeout(ok, 0))
+  assert.deepEqual(shown, [undefined]) // 되살아나지 않는다
+  // 패널은 일곱 칸 읽기 전체를 이 안전장치로 감싼다 (읽는 대로 바로 쓰지 않는다)
+  assert.match(PANEL, /const customReads = latestRead\(\(\) => readSlots\(\(key\) => orca\.storage\.get\(key\)\), useCustom\)/)
+  assert.match(PANEL, /const loadCustom = \(\): Promise<void> => customReads\.run\(\)/)
+  assert.ok(!/useCustom\(got\)/.test(PANEL))
 })
