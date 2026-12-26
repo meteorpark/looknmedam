@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { DAM, type Art } from './characters'
 import { chipHtml, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
-import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, nameFits, parseFolds, parseLayout, patchList, removedKeys, settledWithin, withFolds, withoutFolds, type Folds } from './groups'
+import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, withFolds, withoutFolds, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -254,6 +254,63 @@ test('id 없는 묶음의 접힘은 저장하지 않고(이름이 들어 있다)
   await f.load()
   assert.deepEqual(f.shown(), { 'w:a': true, [k]: true })
   assert.deepEqual(parseFolds({ [k]: true, 'w:a': true }), { 'w:a': true })
+})
+
+test('목록 읽기: 못 읽으면 알리고 정한 시간 뒤 저절로 다시 읽는다, 읽힐 때까지 (새로 고침 버튼이 없다)', async () => {
+  // 가짜 시계: 맞춰 둔 다시 읽기를 손으로 울린다
+  const timers = new Map<number, { run: () => void; ms: number }>()
+  let ids = 0
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const ring = () => {
+    const [id, timer] = [...timers][0]
+    timers.delete(id)
+    timer.run()
+  }
+  const io = manual<string>()
+  const log: string[] = []
+  const load = retryRead(io.call, (v) => log.push(`use ${v}`), (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  // 처음 읽기가 실패한다 → 알리고, 3초 뒤로 다시 읽기를 하나 맞춘다
+  const first = load()
+  io.calls[0].fail()
+  await ends(first)
+  assert.deepEqual(log, ['failed x'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  assert.equal(io.calls.length, 1) // 시간이 되기 전에는 다시 읽지 않는다
+  // 또 실패해도 계속한다. 기다리는 다시 읽기는 늘 하나다
+  ring()
+  assert.equal(io.calls.length, 2)
+  io.calls[1].fail()
+  await tick()
+  assert.deepEqual(log, ['failed x', 'failed x'])
+  assert.equal(timers.size, 1)
+  // 읽히면 쓰고, 더는 다시 읽지 않는다
+  ring()
+  io.calls[2].ok('list')
+  await tick()
+  assert.deepEqual(log, ['failed x', 'failed x', 'use list'])
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 3)
+  // 기다리는 사이 다른 까닭으로 읽으면 (칩을 못 열었을 때 등) 기다리던 것은 버린다: 두 번 읽지 않는다
+  const again = load()
+  io.calls[3].fail()
+  await ends(again)
+  assert.equal(timers.size, 1)
+  const other = load()
+  assert.equal(timers.size, 0)
+  io.calls[4].ok('fresh')
+  await ends(other)
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 5)
+  // 겹친 읽기가 둘 다 실패해도 다시 읽기는 하나만 맞춘다
+  const [a, b] = [load(), load()]
+  io.calls[5].fail()
+  io.calls[6].fail()
+  await ends(Promise.all([a, b]))
+  assert.equal(timers.size, 1)
+  // 받은 것을 쓰다가 난 오류도 못 읽은 것으로 알린다 (화면이 조용히 멈추지 않게)
+  const bad = retryRead(async () => 'x', () => { throw new Error('draw') }, (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  await ends(bad())
+  assert.equal(log.at(-1), 'failed draw')
 })
 
 test('첫 화면: 목록 모양 읽기를 기다리되, 늦거나 실패해도 상한 안에 그린다', async () => {

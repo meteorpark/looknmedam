@@ -7,7 +7,7 @@ import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -156,8 +156,6 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #set .num { flex:none; display:flex; align-items:center; gap:3px; font-size:11px; color:var(--muted); }
 #set .num button { width:20px; height:20px; padding:0; border-radius:6px; line-height:19px; font-size:13px; color:var(--bar-fg); }
 #set .num output { min-width:22px; padding:2px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
-/* 아이콘 세 개(⚙ 💬 ☆)는 너비 26px (눌러지는 곳 24px 이상) */
-#bar #setBtn, #bar #reportBtn, #bar #starBtn { padding:0 6px; } #bar #setBtn svg, #bar #reportBtn svg, #bar #starBtn svg { display:block; }
 #bar #starBtn { margin-right:auto; }
 #charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
@@ -258,12 +256,21 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 /* 들여 쓴 칩: 왼쪽 선은 폴더 가운데에서 내려오고, 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
 .kid { margin:-6px 0 0 23px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
-/* 맨 위 바 (⚙·의견·별·모두 확인함·새로 고침): 바로 아래 탭 바와 같은 둥근 회색 바. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
+/* 맨 위 바 (⚙·의견·별·✓✓ 완료 전체 읽음 처리): 바로 아래 탭 바와 같은 둥근 회색 바이고, 버튼은 그림뿐이다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
    바·업데이트 소식·탭 바 사이의 간격은 6px 로 같다 */
-#bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-bottom:6px; padding:3px; border-radius:14px; background:var(--bar); }
-#bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
+#bar { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-bottom:6px; padding:3px; border-radius:14px; background:var(--bar); }
+#bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 6px; border-radius:11px; color:var(--bar-fg); font-size:11px; } /* 너비 26px (눌러지는 곳 24px 이상) */
+#bar button svg { display:block; }
 #bar button:hover { background:var(--tab-hover); }
 #bar button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+/* 아이콘 설명 (버튼의 data-tip): 커서를 올리거나 키보드 초점이 오면 기다리지 않고 바로 뜬다. 바 아래쪽에, 업데이트 소식·탭·목록 위에 겹쳐 그린다.
+   버튼이 아니라 바를 기준으로 놓아 좁은 패널에서도 밖으로 나가지 않는다: 왼쪽 아이콘들은 바의 왼쪽 끝, ✓✓ 는 오른쪽 끝에 맞추고, 바보다 길면 줄을 바꾼다 */
+#bar button:hover::after, #bar button:focus-visible::after { content:attr(data-tip); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:8px; background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:normal; pointer-events:none; }
+#bar #dismissAll::after { left:auto; right:0; }
+/* 커서가 한 버튼 위에 있으면 키보드 초점이 있는 다른 버튼의 설명은 숨긴다 (같은 자리에 두 개가 겹쳐 뜨지 않게) */
+#bar:has(button:hover) button:focus-visible:not(:hover)::after { content:none; }
+/* 설정 화면에서 마우스로 돌아온 직후에는 ⚙ 의 커서 설명을 쉰다 (restGearTip). 키보드 초점의 설명은 그대로 뜬다 */
+#bar #setBtn.rest:hover:not(:focus-visible)::after { content:none; }
 /* 업데이트 소식 한 줄 (src/update.ts): 바와 탭 사이, '다시 열기'와 같은 파란 계열. 좁으면 문구 끝이 … 로 줄고 링크·× 는 남는다 */
 .upd { display:flex; align-items:center; gap:6px; margin:0 0 6px; padding:5px 4px 5px 9px; border-radius:12px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
 .upd svg { flex:none; }
@@ -303,6 +310,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 const FILTER_KEY = 'looknmedam.filter'
 /** 워커에 '패널 살아 있음'을 알리는 간격 (워커의 PANEL_STALE_MS 보다 충분히 짧게) */
 const ALIVE_MS = 3_000
+/** 목록을 못 읽었을 때 다시 읽기까지 */
+const RETRY_MS = 3_000
 const EMPTY: Counts = { all: 0, waiting: 0, stopped: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
@@ -532,8 +541,14 @@ function render(): void {
   }
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
-  $('dismissAll').style.display = counts.done ? '' : 'none'
-  $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
+  // ✓✓ 완료 전체 읽음 처리: 완료가 없으면 숨긴다. 설명은 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다). 화면의 설명(data-tip)과 화면 낭독기의 설명을 함께 바꾼다
+  const all = $('dismissAll')
+  const tip = m.markAllSeenTip(counts.done)
+  all.style.display = counts.done ? '' : 'none'
+  if (all.dataset.tip !== tip) {
+    all.dataset.tip = tip
+    all.setAttribute('aria-description', tip)
+  }
   rowsShown = rows
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
@@ -570,7 +585,7 @@ function dismissUpdate(openNotes: boolean): void {
   if (hadFocus) ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
   void orca.plugin.request('update.dismiss').catch(() => {
     dismissedUpdate = undefined // 닫지 못했다 → 워커가 아는 대로 다시 그린다
-    void load('sessions.get')
+    void load()
   })
 }
 
@@ -585,14 +600,11 @@ async function report(): Promise<void> {
   }
 }
 
-async function load(name: 'sessions.get' | 'sessions.refresh'): Promise<void> {
-  try {
-    apply(await orca.plugin.request(name))
-  } catch (e) {
-    $('err').textContent = m.loadError((e as Error).message)
-    $('err').style.display = 'block'
-  }
-}
+/** 목록을 읽는다. 못 읽으면 알리고 잠시 뒤 저절로 다시 읽는다 (새로 고침 버튼이 없다). 읽히면 apply 가 알림을 지운다 */
+const load = retryRead(() => orca.plugin.request('sessions.get'), apply, (e) => {
+  $('err').textContent = m.loadError((e as Error).message)
+  $('err').style.display = 'block'
+}, RETRY_MS)
 
 /** 워커 응답을 기다리지 않고 화면부터 바꾼다 (워커가 보내는 다음 목록이 최종 상태) */
 function optimistic(key: string, change: 'seen' | 'hide'): void {
@@ -612,9 +624,9 @@ async function openSession(key: string): Promise<void> {
   chip()?.classList.add('opening')
   try {
     const { opened } = await orca.plugin.request('session.open', { key })
-    if (!opened) void load('sessions.get')
+    if (!opened) void load()
   } catch {
-    void load('sessions.get')
+    void load()
   } finally {
     chip()?.classList.remove('opening')
   }
@@ -667,6 +679,20 @@ function openChar(): void {
   document.querySelector<HTMLElement>('#setClose')?.focus()
 }
 
+/** 설정 화면의 ← 는 ⚙ 와 같은 자리에 있다. 마우스로 ← 를 눌러 돌아오면 커서가 ⚙ 위에 놓여, 가만히 있어도 ⚙ 설명이 곧바로 업데이트 소식과 탭을 덮는다.
+ *  그래서 커서가 ⚙ 밖에서 움직일 때까지 ⚙ 의 커서 설명을 쉰다 (그다음에 다시 대면 뜬다) */
+function restGearTip(): void {
+  const gear = $('setBtn')
+  if (gear.classList.contains('rest')) return
+  gear.classList.add('rest')
+  const wake = (ev: Event) => {
+    if (gear.contains(ev.target as Node)) return
+    gear.classList.remove('rest')
+    document.removeEventListener('pointermove', wake)
+  }
+  document.addEventListener('pointermove', wake)
+}
+
 function closeChar(focusButton: boolean): void {
   setOpen = false
   for (const [s, n] of slotNotes) if (!n.busy) slotNotes.delete(s)
@@ -676,6 +702,7 @@ function closeChar(focusButton: boolean): void {
   fitTabs()
   window.scrollTo(0, setScroll)
   if (focusButton) $('setBtn').focus({ preventScroll: true })
+  restGearTip()
 }
 
 // ── 보관·알림 (워커가 플러그인 저장소에 갖는다: prefs.get·prefs.set) ──────────────────
@@ -1195,7 +1222,7 @@ document.addEventListener('click', (ev) => {
     if (sessionId === reopening) return // 여는 중인 줄은 빼지 않는다
     closed = closed?.filter((c) => c.sessionId !== sessionId) // 화면부터 뺀다
     render()
-    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load('sessions.get'))
+    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load())
     return
   }
   const ok = t.closest<HTMLElement>('[data-dismiss]')
@@ -1219,8 +1246,7 @@ document.addEventListener('click', (ev) => {
   if (t.closest('#reportBtn')) void report()
   // ☆ GitHub 에서 별 주기: 플러그인은 GitHub 로그인을 모르니 저장소 페이지만 연다 (★ Star 는 사용자가 거기서)
   if (t.closest('#starBtn')) void orca.shell?.openExternal(REPO_URL).catch(() => {})
-  if (t.id === 'refresh') void load('sessions.refresh')
-  if (t.id === 'dismissAll') void orca.plugin.request('sessions.dismissDone')
+  if (t.closest('#dismissAll')) void orca.plugin.request('sessions.dismissDone')
 })
 document.addEventListener('keydown', (ev) => {
   const t = ev.target as HTMLElement
@@ -1242,7 +1268,7 @@ const alive = () => void orca.plugin.request('panel.alive', { id: panelId, mount
 alive()
 setInterval(alive, ALIVE_MS)
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
-void load('sessions.get')
+void load()
 void loadCustom()
 // 다른 패널·창에서 바꾼 캐릭터도 따라간다
 void loadOrder()

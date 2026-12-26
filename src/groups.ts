@@ -78,6 +78,33 @@ export function latestRead(read: () => Promise<unknown>, use: (v: unknown) => vo
   }
 }
 
+/** 읽어서 쓴다(use). 못 읽으면 알리고(failed) ms 뒤에 저절로 다시 읽는다, 읽힐 때까지. 패널에 새로 고침 버튼이 없어서 쓴다 (0.24 까지는 못 읽으면 버튼을 눌러야 했다).
+ *  기다리는 다시 읽기는 늘 하나다: 그 사이 다른 까닭으로 또 읽으면 기다리던 것은 버린다. 받은 것을 쓰다가 난 오류도 못 읽은 것으로 친다.
+ *  clock 은 시험에서 가짜 시계를 넣는 자리다 */
+export function retryRead<T>(
+  read: () => Promise<T>,
+  use: (v: T) => void,
+  failed: (e: unknown) => void,
+  ms: number,
+  clock: { set(run: () => void, ms: number): unknown; clear(id: unknown): void } = {
+    set: (run, wait) => setTimeout(run, wait),
+    clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>)
+  }
+): () => Promise<void> {
+  let waiting: unknown
+  const run = async (): Promise<void> => {
+    clock.clear(waiting)
+    try {
+      use(await read())
+    } catch (e) {
+      failed(e)
+      clock.clear(waiting) // 겹친 읽기가 먼저 맞춰 둔 것
+      waiting = clock.set(() => void run(), ms)
+    }
+  }
+  return run
+}
+
 /** 약속이 끝나거나(실패 포함) ms 가 지날 때까지 기다린다 */
 export const settledWithin = (p: Promise<unknown>, ms: number): Promise<void> =>
   new Promise((done) => {

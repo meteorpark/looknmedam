@@ -148,24 +148,30 @@ export function closedHtml(
   return `<div class="cl-sec">${head}<div id="closedList" class="cl-list">${rows.join('')}</div></div>`
 }
 
-/** 패널 맨 위 바의 아이콘: ⚙ 설정 · 말풍선(의견 보내기) · 별 */
+/** 패널 맨 위 바의 아이콘: ⚙ 설정 · 말풍선(의견 보내기) · 별 · ✓✓(완료 전체 읽음 처리) */
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
 const ICON_BUBBLE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg>'
+const ICON_CHECKS = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L7 17l-5-5"/><path d="M22 10l-7.5 7.5L13 16"/></svg>'
 const ICON_STAR = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.49l-5.87 3.09 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>'
 
-/** 패널의 뼈대. 화면 순서가 곧 탭 키 순서다: 바(⚙·의견·별·모두 확인함·새로 고침) → 업데이트 소식 → 분류 탭 → 목록 → 최근에 닫은 세션.
+/** 패널의 뼈대. 화면 순서가 곧 탭 키 순서다: 바(⚙·의견·별·✓✓ 완료 전체 읽음 처리) → 업데이트 소식 → 분류 탭 → 목록 → 최근에 닫은 세션.
  *  바는 0.23 까지 맨 아래에 있었다. 줄 수는 그대로라 패널 길이는 같고, 긴 목록에서도 ⚙ 가 바로 보인다.
+ *  바의 버튼은 그림뿐이다: 짧은 이름은 화면 낭독기에(aria-label), 무엇을 하는지는 커서를 올리거나 키보드 초점이 오면 바로 뜨는 설명에 둔다
+ *  (data-tip 을 패널 CSS 가 그린다. 브라우저의 title 은 늦게 뜨고 우리 설명과 겹쳐서 쓰지 않는다). CSS 로 그린 글자는 화면 낭독기가 읽지 않아 aria-description 에도 넣는다.
+ *  새로 고침 버튼은 없다: 목록은 저절로 바뀌고, 못 읽으면 패널이 저절로 다시 읽는다.
  *  설정 화면(#set)은 ⚙ 가 여는 곳이라 바 바로 다음에 둔다 (열리면 나머지를 모두 숨겨 패널 전체가 된다) */
 export function shellHtml(lang: Lang): string {
   const m = t(lang)
-  const icon = (id: string, label: string, svg: string, more = '') =>
-    `<button id="${id}" type="button"${more} aria-label="${esc(label)}" title="${esc(label)}">${svg}</button>`
+  const icon = (id: string, label: string, tip: string, svg: string, more = '') =>
+    `<button id="${id}" type="button"${more} aria-label="${esc(label)}" aria-description="${esc(tip)}" data-tip="${esc(tip)}">${svg}</button>`
   return (
     `<div id="bar">` +
-    icon('setBtn', m.settings, ICON_GEAR, ' aria-expanded="false" aria-controls="set"') +
-    icon('reportBtn', m.feedback, ICON_BUBBLE) +
-    icon('starBtn', m.star, ICON_STAR) +
-    `<button id="dismissAll" type="button">${esc(m.markAllSeen)}</button><button id="refresh" type="button">${esc(m.refresh)}</button></div>` +
+    icon('setBtn', m.settings, m.settingsTip, ICON_GEAR, ' aria-expanded="false" aria-controls="set"') +
+    icon('reportBtn', m.feedback, m.feedbackTip, ICON_BUBBLE) +
+    icon('starBtn', m.star, m.starTip, ICON_STAR) +
+    // ✓✓ 의 설명에는 개수가 들어간다: 패널이 그릴 때마다 넣는다 (그 전에는 이름)
+    icon('dismissAll', m.markAllSeen, m.markAllSeen, ICON_CHECKS) +
+    `</div>` +
     `<div id="set" role="region" aria-labelledby="setT"></div><div id="upd" role="status"></div><div id="tabs"></div><div id="err"></div>` +
     `<div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>` +
     `<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`

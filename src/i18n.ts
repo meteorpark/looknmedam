@@ -34,14 +34,18 @@ type Messages = {
   emptyFilter: string
   emptyTitle: string
   emptyBody: string
+  /** 맨 위 바의 ✓✓ 버튼 이름. 바의 버튼은 그림뿐이라 이름은 화면 낭독기가 읽고(aria-label), 화면에는 아래의 설명(…Tip)이 뜬다 */
   markAllSeen: string
   /** '완료 전체 읽음 처리' 버튼 설명: 몇 개를 어디로 옮기는지 */
   markAllSeenTip: (n: number) => string
-  refresh: string
   /** 말풍선 버튼: GitHub 에 의견·문제 보내기 */
   feedback: string
+  /** 말풍선 버튼 설명: 누르면 무엇이 열리는지 */
+  feedbackTip: string
   /** 패널 맨 위 바의 ☆ 버튼 이름 (저장소 페이지를 연다) */
   star: string
+  /** ☆ 버튼 설명: 누르면 무엇이 열리는지 */
+  starTip: string
   /** 업데이트 뒤 패널 맨 위 한 줄: 'v 로 업데이트됨' (src/update.ts) */
   updated: (v: string) => string
   /** 그 줄의 링크: 그 버전의 릴리스 노트를 연다 */
@@ -65,6 +69,8 @@ type Messages = {
   moveFailed: (title: string) => string
   noneWaiting: string
   settings: string
+  /** ⚙ 버튼 설명: 설정 화면에서 바꿀 수 있는 것을 화면에 나오는 순서대로 (부분 제목의 말로) */
+  settingsTip: string
   orderTitle: string
   orderHint: string
   moveUp: (what: string) => string
@@ -160,11 +166,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: 'No sessions here',
     emptyTitle: 'No agent sessions',
     emptyBody: 'Start an agent such as Claude Code in Orca and it shows up here.',
-    markAllSeen: '✓ Mark all done as seen',
+    markAllSeen: 'Mark all done as seen',
     markAllSeenTip: (n) => (n === 1 ? 'Move the done session to Seen' : `Move all ${n} done sessions to Seen`),
-    refresh: '↻ Refresh',
     feedback: 'Send feedback or report a problem (GitHub)',
+    feedbackTip: 'Send feedback or report a problem: opens a new GitHub issue in your browser',
     star: 'Star on GitHub',
+    starTip: 'Star on GitHub: opens the repository page in your browser',
     updated: (v) => `Updated to ${v}`,
     whatsNew: "What's new",
     dismissUpdate: 'Dismiss',
@@ -183,6 +190,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `Could not go to: ${t}`,
     noneWaiting: 'No session is waiting for approval',
     settings: 'Settings',
+    settingsTip: 'Settings: character, size, color, list layout, order, retention, notifications',
     orderTitle: 'Order',
     orderHint: 'Order of the tabs, and of the chips under All.',
     moveUp: (w) => `Move ${w} up`,
@@ -259,11 +267,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '해당 세션 없음',
     emptyTitle: '열린 에이전트 세션 없음',
     emptyBody: 'Orca 에서 Claude Code 같은 에이전트를 실행하면 여기에 보여요.',
-    markAllSeen: '✓ 완료 전체 읽음 처리',
+    markAllSeen: '완료 전체 읽음 처리',
     markAllSeenTip: (n) => `완료 ${n}개를 모두 확인함으로 옮겨요`,
-    refresh: '↻ 새로 고침',
     feedback: '의견·문제 보내기 (GitHub)',
+    feedbackTip: '의견·문제 보내기: 브라우저에 GitHub 새 이슈 화면이 열려요',
     star: 'GitHub에서 별 주기',
+    starTip: 'GitHub에서 별 주기: 브라우저에 저장소 페이지가 열려요',
     // 조사는 버전 끝 숫자의 읽는 소리로 고른다: 영·삼·육(받침 ㅇ·ㅁ·ㄱ) → 으로, 나머지(ㄹ 받침·받침 없음) → 로
     updated: (v) => `${v}${/[036]$/.test(v) ? '으로' : '로'} 업데이트됨`,
     whatsNew: '새로워진 점',
@@ -283,6 +292,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `이동하지 못했어요: ${t}`,
     noneWaiting: '승인을 기다리는 세션이 없어요',
     settings: '설정',
+    settingsTip: '설정: 내 캐릭터, 크기, 색, 목록 모양, 순서, 보관, 알림',
     orderTitle: '순서',
     orderHint: '위쪽 탭과 전체 목록에 보이는 순서예요.',
     moveUp: (w) => `${w} 위로`,
@@ -359,11 +369,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '没有相关会话',
     emptyTitle: '没有打开的智能体会话',
     emptyBody: '在 Orca 中运行 Claude Code 等智能体后，它们会显示在这里。',
-    markAllSeen: '✓ 将已完成全部标为已查看',
+    markAllSeen: '将已完成全部标为已查看',
     markAllSeenTip: (n) => `将 ${n} 个已完成会话全部移到“已查看”`,
-    refresh: '↻ 刷新',
     feedback: '发送意见或反馈问题 (GitHub)',
+    feedbackTip: '发送意见或反馈问题：在浏览器中打开 GitHub 新 issue 页面',
     star: '在 GitHub 上点星',
+    starTip: '在 GitHub 上点星：在浏览器中打开仓库页面',
     updated: (v) => `已更新到 ${v}`,
     whatsNew: '更新内容',
     dismissUpdate: '关闭',
@@ -382,6 +393,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `无法跳转：${t}`,
     noneWaiting: '没有等待批准的会话',
     settings: '设置',
+    settingsTip: '设置：我的角色、大小、颜色、列表样式、顺序、保留、通知',
     orderTitle: '顺序',
     orderHint: '顶部标签和“全部”列表中的显示顺序。',
     moveUp: (w) => `${w} 上移`,
@@ -458,11 +470,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '該当するセッションはありません',
     emptyTitle: 'エージェントのセッションはありません',
     emptyBody: 'Orca で Claude Code などのエージェントを起動するとここに表示されます。',
-    markAllSeen: '✓ 完了をすべて確認済みにする',
+    markAllSeen: '完了をすべて確認済みにする',
     markAllSeenTip: (n) => `完了 ${n}件をすべて「確認済み」へ移します`,
-    refresh: '↻ 更新',
     feedback: '意見・問題を送る (GitHub)',
+    feedbackTip: '意見・問題を送る: ブラウザーで GitHub の新しい Issue 画面を開きます',
     star: 'GitHub でスターを付ける',
+    starTip: 'GitHub でスターを付ける: ブラウザーでリポジトリのページを開きます',
     updated: (v) => `${v} に更新しました`,
     whatsNew: '変更点',
     dismissUpdate: '閉じる',
@@ -481,6 +494,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `移動できません: ${t}`,
     noneWaiting: '承認待ちのセッションはありません',
     settings: '設定',
+    settingsTip: '設定: マイキャラクター、大きさ、色、リストの表示、順番、保持、通知',
     orderTitle: '順番',
     orderHint: '上のタブと「すべて」の一覧に並ぶ順番です。',
     moveUp: (w) => `${w} を上へ`,
