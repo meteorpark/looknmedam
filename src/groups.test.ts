@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { DAM, type Art } from './characters'
 import { chipHtml, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
-import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, nameFits, parseFolds, parseLayout, patchList, removedKeys, settledWithin, withFolds, withoutFolds, type Folds } from './groups'
+import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -254,6 +254,117 @@ test('id 없는 묶음의 접힘은 저장하지 않고(이름이 들어 있다)
   await f.load()
   assert.deepEqual(f.shown(), { 'w:a': true, [k]: true })
   assert.deepEqual(parseFolds({ [k]: true, 'w:a': true }), { 'w:a': true })
+})
+
+test('목록 읽기: 못 읽으면 알리고 정한 시간 뒤 저절로 다시 읽는다, 읽힐 때까지 (새로 고침 버튼이 없다)', async () => {
+  // 가짜 시계: 맞춰 둔 다시 읽기를 손으로 울린다
+  const timers = new Map<number, { run: () => void; ms: number }>()
+  let ids = 0
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const ring = () => {
+    const [id, timer] = [...timers][0]
+    timers.delete(id)
+    timer.run()
+  }
+  const io = manual<string>()
+  const log: string[] = []
+  const { read: load } = retryRead(io.call, (v) => log.push(`use ${v}`), (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  // 처음 읽기가 실패한다 → 알리고, 3초 뒤로 다시 읽기를 하나 맞춘다
+  const first = load()
+  io.calls[0].fail()
+  await ends(first)
+  assert.deepEqual(log, ['failed x'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  assert.equal(io.calls.length, 1) // 시간이 되기 전에는 다시 읽지 않는다
+  // 또 실패해도 계속한다. 기다리는 다시 읽기는 늘 하나다
+  ring()
+  assert.equal(io.calls.length, 2)
+  io.calls[1].fail()
+  await tick()
+  assert.deepEqual(log, ['failed x', 'failed x'])
+  assert.equal(timers.size, 1)
+  // 읽히면 쓰고, 더는 다시 읽지 않는다
+  ring()
+  io.calls[2].ok('list')
+  await tick()
+  assert.deepEqual(log, ['failed x', 'failed x', 'use list'])
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 3)
+  // 기다리는 사이 다른 까닭으로 읽으면 (칩을 못 열었을 때 등) 기다리던 것은 버린다: 두 번 읽지 않는다
+  const again = load()
+  io.calls[3].fail()
+  await ends(again)
+  assert.equal(timers.size, 1)
+  const other = load()
+  assert.equal(timers.size, 0)
+  io.calls[4].ok('fresh')
+  await ends(other)
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 5)
+  // 겹친 읽기가 둘 다 실패해도 다시 읽기는 하나만 맞춘다
+  const [a, b] = [load(), load()]
+  io.calls[5].fail()
+  io.calls[6].fail()
+  await ends(Promise.all([a, b]))
+  assert.equal(timers.size, 1)
+  // 받은 것을 쓰다가 난 오류도 못 읽은 것으로 알린다 (화면이 조용히 멈추지 않게)
+  const bad = retryRead(async () => 'x', () => { throw new Error('draw') }, (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  await ends(bad.read())
+  assert.equal(log.at(-1), 'failed draw')
+})
+
+test('목록 읽기: 목록이 제대로 온 뒤에는 기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기의 실패는 알리지 않는다 (정상 목록 위에 오류가 다시 뜨지 않게)', async () => {
+  const timers = new Map<number, { run: () => void; ms: number }>()
+  let ids = 0
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const io = manual<string>()
+  const log: string[] = []
+  const reads = retryRead(io.call, (v) => log.push(`use ${v}`), (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  // 1) 처음 읽기가 실패해 3초 뒤 다시 읽기를 맞춰 두었는데, 그 사이 목록이 다른 길(워커의 sessions.changed 알림)로 와서 그려졌다
+  //    → 맞춰 둔 다시 읽기를 버린다. 그 읽기가 또 실패해 방금 그린 목록 위에 오류를 띄울 일이 없다
+  const first = reads.read()
+  io.calls[0].fail()
+  await ends(first)
+  assert.deepEqual(log, ['failed x'])
+  assert.equal(timers.size, 1)
+  reads.applied()
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 1)
+  // 2) 읽는 중에 목록이 다른 길로 왔다 → 그 읽기가 뒤늦게 실패해도 알리지 않고, 다시 읽기도 맞추지 않는다
+  const slow = reads.read()
+  reads.applied()
+  io.calls[1].fail()
+  await ends(slow)
+  assert.deepEqual(log, ['failed x'])
+  assert.equal(timers.size, 0)
+  // 3) 겹친 읽기: 둘째가 성공한 뒤 늦게 온 첫째의 실패는 오류도, 세 번째 읽기도 만들지 않는다
+  const [a, b] = [reads.read(), reads.read()]
+  io.calls[3].ok('list')
+  await ends(b)
+  assert.deepEqual(log, ['failed x', 'use list'])
+  io.calls[2].fail()
+  await ends(a)
+  assert.deepEqual(log, ['failed x', 'use list'])
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 4)
+  // 4) 그 뒤에 시작한 읽기가 실패하면 전처럼 알리고 다시 읽는다
+  const later = reads.read()
+  io.calls[4].fail()
+  await ends(later)
+  assert.deepEqual(log, ['failed x', 'use list', 'failed x'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  // 5) 거꾸로: 겹친 읽기에서 둘째가 먼저 실패해 다시 읽기를 맞췄는데 첫째가 늦게 성공했다 → 쓰고, 맞춰 둔 것은 버린다
+  const [c, d] = [reads.read(), reads.read()]
+  assert.equal(timers.size, 0) // 새로 읽기 시작하면 기다리던 것은 버린다
+  io.calls[6].fail()
+  await ends(d)
+  assert.equal(log.at(-1), 'failed x')
+  assert.equal(timers.size, 1)
+  io.calls[5].ok('late')
+  await ends(c)
+  assert.equal(log.at(-1), 'use late')
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 7)
 })
 
 test('첫 화면: 목록 모양 읽기를 기다리되, 늦거나 실패해도 상한 안에 그린다', async () => {
@@ -513,26 +624,63 @@ test('머리 줄 알약: 네 언어 모두 칩과 같은 상태 글자', () => {
   }
 })
 
-test('이름이 먼저다: 이름이 다 보이는 가장 넉넉한 모양을 고른다 (글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 이름만 여러 줄로)', () => {
-  assert.deepEqual([...COUNT_SHAPES], ['pills', 'dots', 'under', 'bare'])
+test('이름이 먼저다: 이름이 다 보이는 가장 넉넉한 모양을 고른다 (글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 프로젝트를 빼고 다시 알약 → 점 → 이름만 여러 줄로)', () => {
+  assert.deepEqual([...COUNT_SHAPES], ['pills', 'dots', 'under', 'bare-pills', 'bare-dots', 'bare'])
   // 줄마다 이름이 들어가는 모양들. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양 (이름을 줄바꿈해 끝까지 보인다)
-  const heads = [{ id: 'short', ok: ['pills', 'dots', 'under', 'bare'] }, { id: 'mid', ok: ['dots', 'under', 'bare'] }, { id: 'long', ok: ['under', 'bare'] }, { id: 'huge', ok: ['bare'] }, { id: 'giant', ok: [] as string[] }]
+  const from = (shape: CountShape) => COUNT_SHAPES.slice(COUNT_SHAPES.indexOf(shape)) as string[]
+  const heads = [
+    { id: 'short', ok: from('pills') }, { id: 'mid', ok: from('dots') }, { id: 'long', ok: from('under') },
+    { id: 'huge', ok: from('bare-pills') }, { id: 'vast', ok: from('bare-dots') }, { id: 'giant', ok: from('bare') }, { id: 'none', ok: [] as string[] }
+  ]
   const shape = new Map<string, string>()
   const log: string[] = []
   fitCounts(heads, (h, s) => { shape.set(h.id, s); log.push(`use ${h.id} ${s}`) }, (h) => { log.push(`fits ${h.id}`); return h.ok.includes(shape.get(h.id) as string) })
-  assert.deepEqual(Object.fromEntries(shape), { short: 'pills', mid: 'dots', long: 'under', huge: 'bare', giant: 'bare' })
+  assert.deepEqual(Object.fromEntries(shape), { short: 'pills', mid: 'dots', long: 'under', huge: 'bare-pills', vast: 'bare-dots', giant: 'bare', none: 'bare' })
   // 단계마다 남은 줄을 다 바꾼 다음에 잰다 (바꾸기와 재기가 섞이면 줄마다 화면 배치를 다시 잡는다). 들어간 줄은 다시 건드리지 않는다
-  assert.deepEqual(log, [
-    'use short pills', 'use mid pills', 'use long pills', 'use huge pills', 'use giant pills', 'fits short', 'fits mid', 'fits long', 'fits huge', 'fits giant',
-    'use mid dots', 'use long dots', 'use huge dots', 'use giant dots', 'fits mid', 'fits long', 'fits huge', 'fits giant',
-    'use long under', 'use huge under', 'use giant under', 'fits long', 'fits huge', 'fits giant',
-    'use huge bare', 'use giant bare', 'fits huge', 'fits giant'
-  ])
+  const step = (s: string, ids: string[]) => [...ids.map((id) => `use ${id} ${s}`), ...ids.map((id) => `fits ${id}`)]
+  const ids = heads.map((h) => h.id)
+  assert.deepEqual(log, COUNT_SHAPES.flatMap((s, i) => step(s, ids.slice(i))))
   // 다 들어가면 한 번만 잰다. 줄이 없으면 아무 일도 하지 않는다
   let reads = 0
   fitCounts([1, 2, 3], () => {}, () => { reads++; return true })
   assert.equal(reads, 3)
   fitCounts([], () => { throw new Error('use') }, () => { throw new Error('fits') })
+})
+
+test('프로젝트를 뺀 뒤 자리가 남으면 개수는 이름 옆에 둔다 (317px 패널의 긴 이름: 0.24.0 은 개수를 아래 줄에 남겼다)', () => {
+  // 모양마다 머리 줄에 붙는 클래스: dots 색 점과 숫자, under 개수를 이름 아래 줄에, bare 프로젝트를 화면에서 뺌
+  assert.deepEqual(SHAPE_CLASSES, {
+    pills: [], dots: ['dots'], under: ['dots', 'under'],
+    'bare-pills': ['bare'], 'bare-dots': ['bare', 'dots'], bare: ['bare', 'dots', 'under']
+  })
+  // 프로젝트를 뺀 모양은 셋이고, 개수를 아래로 내리는 것은 그 가운데 마지막뿐이다 (0.24.0 은 프로젝트를 빼면 늘 아래로 내렸다)
+  const bare = COUNT_SHAPES.filter((s) => SHAPE_CLASSES[s].includes('bare'))
+  assert.deepEqual(bare, ['bare-pills', 'bare-dots', 'bare'])
+  assert.deepEqual(bare.filter((s) => SHAPE_CLASSES[s].includes('under')), ['bare'])
+  // 프로젝트가 보이는 동안의 순서는 0.24.0 그대로다 (짧은 이름·알약 겹침을 고친 순서)
+  assert.deepEqual(COUNT_SHAPES.slice(0, 3), ['pills', 'dots', 'under'])
+  // 실제 화면(Chrome)에서 잰 값 (317px 패널, "storefront-web-app › Checkout page redesign", 완료 1): 폴더 오른쪽 덩어리 237px, 이름 글자 151.63px,
+  // 프로젝트는 다 줄어도 97.84px (앞쪽 1.2em + 끝 10글자 + ›), 개수는 알약 43.56px · 점 15.17px, 이름과 개수 사이 6px
+  const px = { row: 237, name: 151.63, project: 97.84, pills: 43.56, dots: 15.17, gap: 6 }
+  /** 그 모양에서 이름 칸에 남는 너비 (패널 CSS 의 배치 그대로) */
+  const room = (shape: CountShape) => {
+    const cls = SHAPE_CLASSES[shape] as readonly string[]
+    const counts = cls.includes('under') ? 0 : (cls.includes('dots') ? px.dots : px.pills) + px.gap
+    return px.row - counts - (cls.includes('bare') ? 0 : px.project)
+  }
+  const fits = (shape: CountShape) => nameFits(px.name, Math.min(px.name, room(shape)))
+  // 프로젝트를 둔 채로는 아래 줄로 내려도 12px 모자라고, 프로젝트를 빼면 글자 알약을 옆에 두고도 35px 남는다
+  assert.ok(room('under') < px.name - 12 && room('bare-pills') > px.name + 35)
+  let picked: CountShape = 'pills'
+  fitCounts(['row'], (_, shape) => { picked = shape }, () => fits(picked))
+  assert.equal(picked, 'bare-pills')
+  assert.ok(!SHAPE_CLASSES[picked as CountShape].includes('under')) // 개수가 이름 옆에 있다
+  // 0.24.0 의 순서(프로젝트를 빼면 곧바로 이름만)였다면 자리가 85px 남는데도 개수가 아래 줄로 갔다
+  const old: CountShape[] = ['pills', 'dots', 'under', 'bare']
+  assert.equal(old.find(fits), 'bare')
+  assert.ok(px.row - px.name > 85)
+  // 패널은 그 클래스를 그대로 붙인다
+  assert.match(PANEL, /for \(const name of \['dots', 'under', 'bare'\] as const\) head\.classList\.toggle\(name, SHAPE_CLASSES\[shape\]\.includes\(name\)\)/)
 })
 
 test('이름이 다 보이는지는 소수점까지 잰다: 0.02px 만 좁아도 … 이 붙는다', () => {
@@ -564,16 +712,42 @@ test('머리 줄 개수 모양의 CSS: 점으로 줄여도 상태 글자는 화�
   assert.ok(!rule('.gh').includes('flex-wrap') && !rule('.gx').includes('flex-wrap'))
   assert.match(rule('.gh.under .gx'), /flex-wrap:wrap/)
   assert.match(rule('.gh.under .gn'), /flex-basis:100%/)
-  // 이름만: 프로젝트는 화면에서만 빼고(화면 낭독기·풍선 도움말에는 남는다), 이름은 … 로 자르지 않고 줄을 바꾼다
+  // 프로젝트 빼기: 화면에서만 뺀다 (화면 낭독기·풍선 도움말에는 남는다)
   for (const part of ['.gp', '.gt', '.gs']) {
     assert.match(rule(`.gh.bare ${part}`), /position:absolute/, part)
     assert.ok(!rule(`.gh.bare ${part}`).includes('display:none'), part)
   }
-  assert.match(rule('.gh.bare .gw'), /white-space:normal/)
-  assert.match(rule('.gh.bare .gw'), /overflow-wrap:anywhere/)
-  // 패널은 모양마다 클래스를 붙인다: 이름만(bare)은 개수가 이름 아래에 있는 모양(under)이기도 하다
-  assert.match(PANEL, /classList\.toggle\('under', shape === 'under' \|\| shape === 'bare'\)/)
-  assert.match(PANEL, /classList\.toggle\('bare', shape === 'bare'\)/)
+  // 이름을 … 로 자르지 않고 줄을 바꾸는 것은 마지막 모양(프로젝트도 빼고 개수도 아래로 내린 것)뿐이다.
+  // 프로젝트만 뺀 모양에서 줄을 바꾸면 이름이 늘 들어간 것으로 재져서, 개수 옆에서 이름이 두 줄이 된다
+  assert.match(rule('.gh.bare.under .gw'), /white-space:normal/)
+  assert.match(rule('.gh.bare.under .gw'), /overflow-wrap:anywhere/)
+  assert.equal(rule('.gh.bare .gw'), '')
+})
+
+test('접힌 묶음 줄 사이에는 가는 선을 긋는다: 줄마다 테두리가 없어도 항목이 나뉘어 보인다', () => {
+  const px = (decls: string, prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:(-?\\d+(?:\\.\\d+)?)px`).exec(decls)?.[1])
+  // 선은 그 줄의 것이다 (줄을 새로 만들지 않는다: 목록의 줄 수·키보드 순서·줄 높이는 그대로). 앞에 다른 묶음 줄이나 펼친 묶음의 칩이 있을 때만 긋는다
+  const line = rule('.gh + .gh::before')
+  assert.match(line, /content:''/)
+  assert.match(line, /position:absolute/)
+  assert.match(rule('.gh'), /position:relative/)
+  assert.equal(px(line, 'height'), 1)
+  assert.match(line, /background:var\(--chip-border\)/) // 칩의 테두리·들여 쓴 칩의 왼쪽 선과 같은 색
+  assert.match(line, /pointer-events:none/) // 줄 사이를 눌러도 아래 줄이 눌리지 않는다
+  assert.ok(rule('.kid + .gh::before').startsWith(line))
+  // 칸 제목 바로 아래의 첫 줄 위에는 긋지 않는다
+  const drawn = [...STYLE.matchAll(/([^{}]+)\{/g)].flatMap((x) => x[1].split(',').map((v) => v.trim())).filter((v) => v.endsWith('.gh::before'))
+  assert.deepEqual([...new Set(drawn)].sort(), ['.gh + .gh::before', '.kid + .gh::before'])
+  // 폴더는 건너뛰고 이름이 시작하는 곳부터 알약의 오른쪽 끝까지: 왼쪽 여백 + 폴더 너비 + 폴더와 이름 사이
+  const [, , right, , left] = /padding:(\d+)px (\d+)px (\d+)px (\d+)px/.exec(rule('.gh'))!.map(Number) // 위 오른쪽 아래 왼쪽
+  assert.equal(px(line, 'left'), left + px(rule('.fo'), 'width') + px(rule('.gh'), 'gap'))
+  assert.equal(px(line, 'left'), 52)
+  assert.equal(px(line, 'right'), right)
+  // 줄 사이 틈의 가운데에 놓는다. 접힌 줄끼리는 3px (#list 의 gap 6px 에서 3px 를 뺀다), 펼친 묶음의 칩 다음은 6px
+  const gap = px(rule('#list'), 'gap') + px(rule('.gh + .gh'), 'margin-top')
+  assert.equal(gap, 3)
+  assert.equal(px(line, 'top'), -(gap + 1) / 2)
+  assert.equal(px(rule('.kid + .gh::before').slice(line.length), 'top'), -px(rule('#list'), 'gap') / 2)
 })
 
 test('직접 넣은 그림은 앞판 위로 보이는 높이 안에 통째로 들어간다 (가로로 긴 그림이 앞판 뒤로 사라지지 않게)', () => {

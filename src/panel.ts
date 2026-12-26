@@ -7,7 +7,7 @@ import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -156,8 +156,6 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #set .num { flex:none; display:flex; align-items:center; gap:3px; font-size:11px; color:var(--muted); }
 #set .num button { width:20px; height:20px; padding:0; border-radius:6px; line-height:19px; font-size:13px; color:var(--bar-fg); }
 #set .num output { min-width:22px; padding:2px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
-/* 아이콘 세 개(⚙ 💬 ☆)는 너비 26px (눌러지는 곳 24px 이상) */
-#bar #setBtn, #bar #reportBtn, #bar #starBtn { padding:0 6px; } #bar #setBtn svg, #bar #reportBtn svg, #bar #starBtn svg { display:block; }
 #bar #starBtn { margin-right:auto; }
 #charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
@@ -215,6 +213,10 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
    접힌 묶음이 이어지면 줄 사이를 3px 로 좁힌다 (#list 의 gap 6px 에서 3px 를 뺀다) */
 .gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:9px; padding:3px 8px 3px 5px; border-radius:10px; cursor:pointer; }
 .gh + .gh { margin-top:-3px; }
+/* 묶음 줄 사이의 가는 선: 줄에 테두리가 없어 이름들만 떠 보이지 않게, 줄과 줄 사이 틈의 가운데에 긋는다. 폴더는 건너뛰고 이름이 시작하는 곳(5 + 38 + 9px)부터
+   알약의 오른쪽 끝까지. 앞에 다른 묶음 줄이나 펼친 묶음의 칩이 있을 때만 긋고(칸 제목 바로 아래의 첫 줄 위에는 없다), 줄 높이와 줄 사이는 그대로다 */
+.gh + .gh::before, .kid + .gh::before { content:''; position:absolute; left:52px; right:8px; top:-2px; height:1px; background:var(--chip-border); pointer-events:none; }
+.kid + .gh::before { top:-3px; }
 .gh:hover { background:var(--tab-hover); } .gh:focus-visible, #foldAll:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
 /* 폴더 (src/groups.ts 의 folderHtml): 뒷판(.bk) 위에 그림(.fa), 그 위에 앞판(.fr). 접기 화살표를 대신한다:
    펼치면 앞판이 앞으로 열리고 그림이 조금 올라온다. 틀은 늘 같고 사이의 그림만 바뀐다 */
@@ -246,7 +248,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .gc .t-waiting { --pc:var(--wait); --pf:var(--wait-fg); } .gc .t-stopped { --pc:var(--stop); --pf:var(--stop-fg); } .gc .t-done { --pc:var(--done); --pf:var(--done-fg); } .gc .t-working { --pc:var(--work-fg); --pf:var(--work-fg); }
 /* 이름이 먼저다: 알약을 둔 채로는 워크스페이스 이름이 잘리는 줄을 패널이 재어 (fitHeads) 0.23 처럼 색 점과 숫자로 줄이고(.dots),
    그래도 잘리면 개수를 이름 아래 줄로 내린다(.under: 두 줄이 폴더 높이 안이라 줄 높이는 그대로).
-   그래도 잘리면 이름만 남긴다(.bare): 프로젝트를 빼고, 그래도 길면 이름을 줄바꿈한다 (아주 좁은 패널의 아주 긴 이름만 줄이 높아진다).
+   그래도 잘리면 프로젝트를 빼고(.bare) 개수를 다시 이름 옆에 둔다: 글자 알약, 그다음 색 점과 숫자 (프로젝트가 빠진 자리에 개수가 들어간다).
+   그래도 잘리면 이름만 남긴다(.bare.under): 개수를 아래 줄로 내리고, 그래도 길면 이름을 줄바꿈한다 (아주 좁은 패널의 아주 긴 이름만 줄이 높아진다).
    상태 글자와 프로젝트는 화면에서만 뺀다 (화면 낭독기에는 남고, 프로젝트는 풍선 도움말에도 있다) */
 .gh.dots .gc { gap:7px; }
 .gh.dots .gc > span { padding:0; border-radius:0; background:none; font-weight:400; color:inherit; }
@@ -254,16 +257,25 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .gh.dots .gl { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
 .gh.under .gx { flex-wrap:wrap; } .gh.under .gn { flex-basis:100%; }
 .gh.bare .gp, .gh.bare .gt, .gh.bare .gs { position:absolute; width:1px; min-width:0; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); }
-.gh.bare .gw { white-space:normal; overflow-wrap:anywhere; }
+.gh.bare.under .gw { white-space:normal; overflow-wrap:anywhere; }
 /* 들여 쓴 칩: 왼쪽 선은 폴더 가운데에서 내려오고, 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
 .kid { margin:-6px 0 0 23px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
-/* 맨 위 바 (⚙·의견·별·모두 확인함·새로 고침): 바로 아래 탭 바와 같은 둥근 회색 바. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
+/* 맨 위 바 (⚙·의견·별·✓✓ 완료 전체 읽음 처리): 바로 아래 탭 바와 같은 둥근 회색 바이고, 버튼은 그림뿐이다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
    바·업데이트 소식·탭 바 사이의 간격은 6px 로 같다 */
-#bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-bottom:6px; padding:3px; border-radius:14px; background:var(--bar); }
-#bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
+#bar { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-bottom:6px; padding:3px; border-radius:14px; background:var(--bar); }
+#bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 6px; border-radius:11px; color:var(--bar-fg); font-size:11px; } /* 너비 26px (눌러지는 곳 24px 이상) */
+#bar button svg { display:block; }
 #bar button:hover { background:var(--tab-hover); }
 #bar button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+/* 아이콘 설명 (버튼의 data-tip): 커서를 올리거나 키보드 초점이 오면 기다리지 않고 바로 뜬다. 바 아래쪽에, 업데이트 소식·탭·목록 위에 겹쳐 그린다.
+   버튼이 아니라 바를 기준으로 놓아 좁은 패널에서도 밖으로 나가지 않는다: 왼쪽 아이콘들은 바의 왼쪽 끝, ✓✓ 는 오른쪽 끝에 맞추고, 바보다 길면 줄을 바꾼다 */
+#bar button:hover::after, #bar button:focus-visible::after { content:attr(data-tip); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:8px; background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:normal; pointer-events:none; }
+#bar #dismissAll::after { left:auto; right:0; }
+/* 커서가 한 버튼 위에 있으면 키보드 초점이 있는 다른 버튼의 설명은 숨긴다 (같은 자리에 두 개가 겹쳐 뜨지 않게) */
+#bar:has(button:hover) button:focus-visible:not(:hover)::after { content:none; }
+/* 설정 화면에서 마우스로 돌아온 직후에는 ⚙ 의 커서 설명을 쉰다 (restGearTip). 키보드 초점의 설명은 그대로 뜬다 */
+#bar #setBtn.rest:hover:not(:focus-visible)::after { content:none; }
 /* 업데이트 소식 한 줄 (src/update.ts): 바와 탭 사이, '다시 열기'와 같은 파란 계열. 좁으면 문구 끝이 … 로 줄고 링크·× 는 남는다 */
 .upd { display:flex; align-items:center; gap:6px; margin:0 0 6px; padding:5px 4px 5px 9px; border-radius:12px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
 .upd svg { flex:none; }
@@ -303,6 +315,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 const FILTER_KEY = 'looknmedam.filter'
 /** 워커에 '패널 살아 있음'을 알리는 간격 (워커의 PANEL_STALE_MS 보다 충분히 짧게) */
 const ALIVE_MS = 3_000
+/** 목록을 못 읽었을 때 다시 읽기까지 */
+const RETRY_MS = 3_000
 const EMPTY: Counts = { all: 0, waiting: 0, stopped: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
@@ -442,7 +456,8 @@ function setList(items: readonly Entry[]): void {
   if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
 }
 
-/** 묶음 머리 줄의 상태 개수를 워크스페이스 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다 (fitCounts: 글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 이름만).
+/** 묶음 머리 줄의 상태 개수를 워크스페이스 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다
+ *  (fitCounts: 글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 프로젝트를 빼고 다시 알약 → 점 → 이름만).
  *  늘 알약부터 다시 재므로 몇 번 불러도 같은 결과이고, 그리는 작업 안에서 재어 깜빡이지 않는다 */
 function fitHeads(): void {
   if (setOpen) return // 설정 화면에서는 목록이 숨어 있어 너비가 0 으로 재진다 (닫으면 다시 그리며 잰다)
@@ -450,9 +465,7 @@ function fitHeads(): void {
   fitCounts(
     [...$('list').querySelectorAll<HTMLElement>('.gh')],
     (head, shape) => {
-      head.classList.toggle('dots', shape !== 'pills')
-      head.classList.toggle('under', shape === 'under' || shape === 'bare')
-      head.classList.toggle('bare', shape === 'bare')
+      for (const name of ['dots', 'under', 'bare'] as const) head.classList.toggle(name, SHAPE_CLASSES[shape].includes(name))
     },
     (head) => {
       const name = head.querySelector('.gw')
@@ -493,6 +506,9 @@ function fitTabs(): void {
 // 패널 너비·글꼴이 바뀌면 다시 잰다. 클래스는 관찰 알림 밖(다음 프레임)에서 바꾼다 (안에서 바꾸면 "ResizeObserver loop" 오류)
 new ResizeObserver(() => requestAnimationFrame(fitTabs)).observe($('tabs'))
 
+/** 초점이 있던 버튼이 사라질 때 초점을 옮겨 둘 곳: 켜진 분류 탭, 없으면 첫 탭 */
+const focusTab = (): void => ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
+
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
   const active = document.activeElement as HTMLElement | null
@@ -532,8 +548,17 @@ function render(): void {
   }
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
-  $('dismissAll').style.display = counts.done ? '' : 'none'
-  $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
+  // ✓✓ 완료 전체 읽음 처리: 완료가 없으면 숨긴다. 설명은 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다). 화면의 설명(data-tip)과 화면 낭독기의 설명을 함께 바꾼다
+  const all = $('dismissAll')
+  const tip = m.markAllSeenTip(counts.done)
+  // 그 버튼에 초점이 있는 채로 숨으면 (Enter 로 완료를 모두 옮겼을 때) 초점이 BODY 로 빠진다 → 탭 줄로 옮긴다. 초점이 다른 데 있으면 건드리지 않는다
+  const leaving = !counts.done && document.activeElement === all
+  all.style.display = counts.done ? '' : 'none'
+  if (leaving) focusTab()
+  if (all.dataset.tip !== tip) {
+    all.dataset.tip = tip
+    all.setAttribute('aria-description', tip)
+  }
   rowsShown = rows
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
@@ -554,6 +579,7 @@ function apply(snap: Snapshot): void {
   for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
   loaded = true
   $('err').style.display = 'none'
+  sessionReads.applied() // 목록이 제대로 왔다: 기다리던 다시 읽기를 버린다 (또 실패해 이 목록 위에 오류를 띄우지 않게)
   render()
 }
 
@@ -567,10 +593,10 @@ function dismissUpdate(openNotes: boolean): void {
   dismissedUpdate = version
   update = undefined
   render()
-  if (hadFocus) ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
+  if (hadFocus) focusTab()
   void orca.plugin.request('update.dismiss').catch(() => {
     dismissedUpdate = undefined // 닫지 못했다 → 워커가 아는 대로 다시 그린다
-    void load('sessions.get')
+    void load()
   })
 }
 
@@ -585,14 +611,13 @@ async function report(): Promise<void> {
   }
 }
 
-async function load(name: 'sessions.get' | 'sessions.refresh'): Promise<void> {
-  try {
-    apply(await orca.plugin.request(name))
-  } catch (e) {
-    $('err').textContent = m.loadError((e as Error).message)
-    $('err').style.display = 'block'
-  }
-}
+/** 목록을 읽는다. 못 읽으면 알리고 잠시 뒤 저절로 다시 읽는다 (새로 고침 버튼이 없다). 읽히면 apply 가 알림을 지운다.
+ *  워커의 알림(sessions.changed)으로 온 목록도 apply 가 그리며, 그때 기다리던 다시 읽기는 버린다 */
+const sessionReads = retryRead(() => orca.plugin.request('sessions.get'), apply, (e) => {
+  $('err').textContent = m.loadError((e as Error).message)
+  $('err').style.display = 'block'
+}, RETRY_MS)
+const load = sessionReads.read
 
 /** 워커 응답을 기다리지 않고 화면부터 바꾼다 (워커가 보내는 다음 목록이 최종 상태) */
 function optimistic(key: string, change: 'seen' | 'hide'): void {
@@ -612,9 +637,9 @@ async function openSession(key: string): Promise<void> {
   chip()?.classList.add('opening')
   try {
     const { opened } = await orca.plugin.request('session.open', { key })
-    if (!opened) void load('sessions.get')
+    if (!opened) void load()
   } catch {
-    void load('sessions.get')
+    void load()
   } finally {
     chip()?.classList.remove('opening')
   }
@@ -667,6 +692,20 @@ function openChar(): void {
   document.querySelector<HTMLElement>('#setClose')?.focus()
 }
 
+/** 설정 화면의 ← 는 ⚙ 와 같은 자리에 있다. 마우스로 ← 를 눌러 돌아오면 커서가 ⚙ 위에 놓여, 가만히 있어도 ⚙ 설명이 곧바로 업데이트 소식과 탭을 덮는다.
+ *  그래서 커서가 ⚙ 밖에서 움직일 때까지 ⚙ 의 커서 설명을 쉰다 (그다음에 다시 대면 뜬다) */
+function restGearTip(): void {
+  const gear = $('setBtn')
+  if (gear.classList.contains('rest')) return
+  gear.classList.add('rest')
+  const wake = (ev: Event) => {
+    if (gear.contains(ev.target as Node)) return
+    gear.classList.remove('rest')
+    document.removeEventListener('pointermove', wake)
+  }
+  document.addEventListener('pointermove', wake)
+}
+
 function closeChar(focusButton: boolean): void {
   setOpen = false
   for (const [s, n] of slotNotes) if (!n.busy) slotNotes.delete(s)
@@ -676,6 +715,7 @@ function closeChar(focusButton: boolean): void {
   fitTabs()
   window.scrollTo(0, setScroll)
   if (focusButton) $('setBtn').focus({ preventScroll: true })
+  restGearTip()
 }
 
 // ── 보관·알림 (워커가 플러그인 저장소에 갖는다: prefs.get·prefs.set) ──────────────────
@@ -1195,7 +1235,7 @@ document.addEventListener('click', (ev) => {
     if (sessionId === reopening) return // 여는 중인 줄은 빼지 않는다
     closed = closed?.filter((c) => c.sessionId !== sessionId) // 화면부터 뺀다
     render()
-    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load('sessions.get'))
+    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load())
     return
   }
   const ok = t.closest<HTMLElement>('[data-dismiss]')
@@ -1219,8 +1259,7 @@ document.addEventListener('click', (ev) => {
   if (t.closest('#reportBtn')) void report()
   // ☆ GitHub 에서 별 주기: 플러그인은 GitHub 로그인을 모르니 저장소 페이지만 연다 (★ Star 는 사용자가 거기서)
   if (t.closest('#starBtn')) void orca.shell?.openExternal(REPO_URL).catch(() => {})
-  if (t.id === 'refresh') void load('sessions.refresh')
-  if (t.id === 'dismissAll') void orca.plugin.request('sessions.dismissDone')
+  if (t.closest('#dismissAll')) void orca.plugin.request('sessions.dismissDone')
 })
 document.addEventListener('keydown', (ev) => {
   const t = ev.target as HTMLElement
@@ -1242,7 +1281,7 @@ const alive = () => void orca.plugin.request('panel.alive', { id: panelId, mount
 alive()
 setInterval(alive, ALIVE_MS)
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
-void load('sessions.get')
+void load()
 void loadCustom()
 // 다른 패널·창에서 바꾼 캐릭터도 따라간다
 void loadOrder()

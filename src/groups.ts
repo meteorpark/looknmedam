@@ -78,6 +78,46 @@ export function latestRead(read: () => Promise<unknown>, use: (v: unknown) => vo
   }
 }
 
+/** 읽어서 쓴다(use). 못 읽으면 알리고(failed) ms 뒤에 저절로 다시 읽는다, 읽힐 때까지. 패널에 새로 고침 버튼이 없어서 쓴다 (0.24 까지는 못 읽으면 버튼을 눌러야 했다).
+ *  기다리는 다시 읽기는 늘 하나다: 그 사이 다른 까닭으로 또 읽으면 기다리던 것은 버린다. 받은 것을 쓰다가 난 오류도 못 읽은 것으로 친다.
+ *  applied: 목록이 제대로 그려졌다고 알린다 (이 읽기가 성공했을 때는 스스로 부르고, 다른 길로 온 목록을 그린 쪽도 부른다).
+ *  그러면 기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기가 뒤늦게 실패해도 알리지 않는다: 방금 그린 목록 위에 오류가 다시 뜨지 않는다.
+ *  clock 은 시험에서 가짜 시계를 넣는 자리다 */
+export function retryRead<T>(
+  read: () => Promise<T>,
+  use: (v: T) => void,
+  failed: (e: unknown) => void,
+  ms: number,
+  clock: { set(run: () => void, ms: number): unknown; clear(id: unknown): void } = {
+    set: (run, wait) => setTimeout(run, wait),
+    clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>)
+  }
+): { read: () => Promise<void>; applied: () => void } {
+  let waiting: unknown
+  /** 시작한 읽기의 수 (= 가장 최근 읽기의 번호) */
+  let started = 0
+  /** 이 번호까지의 읽기는 실패해도 알리지 않는다: 그 읽기들이 시작된 뒤에 목록이 제대로 그려졌다 */
+  let settled = 0
+  const applied = (): void => {
+    settled = started
+    clock.clear(waiting)
+  }
+  const run = async (): Promise<void> => {
+    const mine = ++started
+    clock.clear(waiting)
+    try {
+      use(await read())
+      applied()
+    } catch (e) {
+      if (mine <= settled) return
+      failed(e)
+      clock.clear(waiting) // 겹친 읽기가 먼저 맞춰 둔 것
+      waiting = clock.set(() => void run(), ms)
+    }
+  }
+  return { read: run, applied }
+}
+
 /** 약속이 끝나거나(실패 포함) ms 가 지날 때까지 기다린다 */
 export const settledWithin = (p: Promise<unknown>, ms: number): Promise<void> =>
   new Promise((done) => {
@@ -184,9 +224,21 @@ export function faceKind(rows: readonly Row[], order: readonly Kind[]): Kind {
 }
 
 /** 머리 줄의 상태 개수 모양, 넉넉한 쪽부터: 글자 알약("작업 중 2") → 색 점과 숫자 → 색 점과 숫자를 이름 아래 줄에 →
- *  이름만(bare: 프로젝트를 화면에서 빼고, 그래도 길면 이름을 줄바꿈한다. 이 모양에서는 이름이 잘리지 않는다) */
-export const COUNT_SHAPES = ['pills', 'dots', 'under', 'bare'] as const
+ *  프로젝트를 화면에서 빼고 다시 글자 알약(bare-pills) → 색 점과 숫자(bare-dots) →
+ *  이름만(bare: 프로젝트를 빼고 개수도 아래 줄로 내린다. 그래도 길면 이름을 줄바꿈한다. 이 모양에서는 이름이 잘리지 않는다).
+ *  0.24.0 은 프로젝트를 빼면 곧바로 bare 였다: 프로젝트가 빠져 이름 옆에 자리가 남아도 개수가 아래 줄에 남았다 */
+export const COUNT_SHAPES = ['pills', 'dots', 'under', 'bare-pills', 'bare-dots', 'bare'] as const
 export type CountShape = (typeof COUNT_SHAPES)[number]
+
+/** 모양마다 머리 줄에 붙이는 클래스 (패널 CSS 의 .gh.dots·.gh.under·.gh.bare): dots 색 점과 숫자, under 개수를 이름 아래 줄에, bare 프로젝트를 화면에서 뺌 */
+export const SHAPE_CLASSES: Record<CountShape, readonly ('dots' | 'under' | 'bare')[]> = {
+  pills: [],
+  dots: ['dots'],
+  under: ['dots', 'under'],
+  'bare-pills': ['bare'],
+  'bare-dots': ['bare', 'dots'],
+  bare: ['bare', 'dots', 'under']
+}
 
 /** 이름이 먼저다: 줄마다 워크스페이스 이름이 한 줄에 다 보이는 가장 넉넉한 모양을 고른다. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양으로 둔다
  *  (이름을 줄바꿈하므로 그때도 끝까지 보인다).

@@ -282,8 +282,9 @@ test('알림 종류: 멈춤으로 끝나면 완료 대신 멈춤. 처음 보는 
   assert.equal(sessions.notifyKind('working', 'waiting', true), 'waiting')
 })
 
-test('완료 전체 읽음 처리: 버튼 글자는 하는 일을, 설명은 몇 개를 어디로 옮기는지 알려 준다', () => {
-  assert.equal(t('ko').markAllSeen, '✓ 완료 전체 읽음 처리')
+test('완료 전체 읽음 처리: 버튼 이름은 하는 일을, 설명은 몇 개를 어디로 옮기는지 알려 준다', () => {
+  assert.equal(t('ko').markAllSeen, '완료 전체 읽음 처리') // 버튼은 ✓✓ 그림이고, 이 이름은 화면 낭독기가 읽는다
+  for (const lang of Object.keys(MESSAGES) as Lang[]) assert.ok(!/[✓↻]/.test(t(lang).markAllSeen), lang)
   assert.equal(t('ko').markAllSeenTip(3), '완료 3개를 모두 확인함으로 옮겨요')
   assert.equal(t('en').markAllSeenTip(3), 'Move all 3 done sessions to Seen')
   assert.equal(t('en').markAllSeenTip(1), 'Move the done session to Seen')
@@ -493,33 +494,161 @@ test('placeOf: 프로젝트가 워크스페이스 이름과 다를 때만 "프�
   assert.equal(sessions.placeOf({ workspaceName: '', project: 'g2t' }, '현재'), 'g2t › 현재')
 })
 
-// ── 패널 뼈대 (0.24): 바(⚙·의견·별·모두 확인함·새로 고침)가 분류 탭 위, 패널의 맨 위에 있다 ──────────────────
+// ── 패널 뼈대 (0.24): 바(⚙·의견·별·✓✓)가 분류 탭 위, 패널의 맨 위에 있다. 바에는 아이콘만 있다 ──────────────────
 const PANEL_SRC: string = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+const LANGS = Object.keys(MESSAGES) as Lang[]
+/** 바 안의 버튼들 (HTML 조각) */
+const barButtons = (lang: Lang): string[] => {
+  const html = shellHtml(lang)
+  return html.slice(0, html.indexOf('<div id="set"')).match(/<button.*?<\/button>/g) ?? []
+}
+const attr = (html: string, name: string) => new RegExp(` ${name}="([^"]*)"`).exec(html)?.[1]
 
 test('패널 뼈대: 바 → 업데이트 소식 → 탭 → 목록 → 최근에 닫은 세션 순서이고, 탭 키 순서도 같다', () => {
-  for (const lang of Object.keys(MESSAGES) as Lang[]) {
+  for (const lang of LANGS) {
     const html = shellHtml(lang)
     const at = (id: string) => html.indexOf(`<div id="${id}"`)
     const order = ['bar', 'upd', 'tabs', 'err', 'list', 'closed'].map(at)
     assert.ok(order.every((v, i) => v >= 0 && (i === 0 || order[i - 1] < v)), `${lang} ${order}`)
     assert.equal(at('bar'), 0, lang) // 패널의 맨 위
-    // 바 안의 순서는 예전 그대로: ⚙ · 의견 · 별 · 모두 확인함 · 새로 고침
+    // 바 안의 순서: ⚙ · 의견 · 별 · ✓✓ 완료 전체 읽음 처리. 새로 고침은 없다 (목록은 저절로 바뀌고, 못 읽으면 저절로 다시 읽는다)
     const bar = html.slice(0, at('upd'))
     const buttons = [...bar.matchAll(/<button id="(\w+)"/g)].map((x) => x[1])
-    assert.deepEqual(buttons, ['setBtn', 'reportBtn', 'starBtn', 'dismissAll', 'refresh'], lang)
+    assert.deepEqual(buttons, ['setBtn', 'reportBtn', 'starBtn', 'dismissAll'], lang)
     // 누르는 곳은 모두 바 안에 있고 (탭·목록은 나중에 그린다), 순서를 바꾸는 tabindex 는 없다
-    assert.equal((html.match(/<button/g) ?? []).length, 5, lang)
+    assert.equal((html.match(/<button/g) ?? []).length, 4, lang)
     assert.ok(!html.includes('tabindex'), lang)
     const m = t(lang)
-    assert.ok(bar.includes(`<button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" title="${esc(m.settings)}">`), lang)
-    assert.ok(bar.includes(`aria-label="${esc(m.feedback)}"`) && bar.includes(`aria-label="${esc(m.star)}"`), lang)
-    assert.ok(bar.includes(`>${esc(m.markAllSeen)}</button>`) && bar.includes(`>${esc(m.refresh)}</button>`), lang)
+    assert.ok(bar.includes(`<button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" `), lang)
     assert.ok(html.includes(`<div class="empty">${esc(m.loading)}</div>`), lang)
   }
   // 설정 화면(#set)은 ⚙ 가 여는 곳이라 바 바로 다음에 둔다. 열리면 나머지를 다 숨기므로 화면 순서는 그대로다
   const ko = shellHtml('ko')
   assert.ok(ko.indexOf('<div id="bar"') < ko.indexOf('<div id="set"') && ko.indexOf('<div id="set"') < ko.indexOf('<div id="upd"'))
   assert.match(ko, /<div id="set" role="region" aria-labelledby="setT"><\/div>/)
+})
+
+test('바에는 아이콘만 둔다: 버튼마다 그림 하나, 짧은 이름(aria-label)과 하는 일을 알려 주는 설명(data-tip)', () => {
+  for (const lang of LANGS) {
+    const m = t(lang)
+    const buttons = barButtons(lang)
+    assert.equal(buttons.length, 4, lang)
+    for (const b of buttons) {
+      // 글자는 없고 그림만 (그림은 화면 낭독기에 숨긴다)
+      assert.match(b, /^<button id="\w+" type="button"[^>]*><svg [^>]*aria-hidden="true">(?:<(?:path|circle) [^>]*\/>)+<\/svg><\/button>$/, `${lang} ${b}`)
+      // 브라우저 설명(title)은 쓰지 않는다: 늦게 뜨고, 우리 설명과 겹쳐 두 개가 뜬다
+      assert.ok(!b.includes(' title='), `${lang} ${b}`)
+      // 화면 낭독기에는 설명도 간다 (화면의 설명은 CSS 가 그려서 읽히지 않는다)
+      assert.equal(attr(b, 'aria-description'), attr(b, 'data-tip'), `${lang} ${b}`)
+    }
+    const [set, report, star, all] = buttons
+    assert.deepEqual([set, report, star, all].map((b) => attr(b, 'aria-label')), [m.settings, m.feedback, m.star, m.markAllSeen].map(esc), lang)
+    assert.deepEqual([set, report, star].map((b) => attr(b, 'data-tip')), [m.settingsTip, m.feedbackTip, m.starTip].map(esc), lang)
+    // ✓✓ 의 설명은 개수가 들어가서 패널이 그릴 때마다 넣는다. 그 전에는 이름을 둔다
+    assert.equal(attr(all, 'data-tip'), esc(m.markAllSeen), lang)
+    // 설명은 이름보다 길다: 이름만 되풀이하지 않고 무엇을 하는지 알려 준다
+    for (const [name, tip] of [[m.settings, m.settingsTip], [m.feedback, m.feedbackTip], [m.star, m.starTip], [m.markAllSeen, m.markAllSeenTip(3)]]) {
+      assert.ok(tip !== name && tip.length > name.length, `${lang}: ${tip}`)
+    }
+    // 새로 고침 문구는 남아 있지 않다
+    assert.ok(!('refresh' in m), lang)
+  }
+  assert.ok(!shellHtml('ko').includes('refresh'))
+})
+
+test('⚙ 의 설명은 설정 화면에서 바꿀 수 있는 것을 화면에 나오는 순서대로 든다', () => {
+  // 설정 화면의 부분 제목 (보관·알림은 워커에서 값을 읽은 뒤에 나온다)
+  const titles = (lang: Lang) => {
+    const m = t(lang)
+    return [m.charTitle, m.sizeTitle, m.viewTitle, m.layoutTitle, m.orderTitle, m.keepTitle, m.notifyTitle]
+  }
+  for (const lang of LANGS) {
+    const m = t(lang)
+    const [name, list] = m.settingsTip.split(/[:：]\s*/)
+    assert.equal(name, m.settings, lang)
+    const items = list.split(/[,、，]\s*/)
+    assert.equal(items.length, titles(lang).length, `${lang}: ${m.settingsTip}`)
+    // 든 것마다 그 부분의 제목에 있는 말이다 ("크기" ← "캐릭터 크기")
+    items.forEach((item, i) => assert.ok(titles(lang)[i].toLowerCase().includes(item.toLowerCase()), `${lang}: ${item} ↔ ${titles(lang)[i]}`))
+  }
+  assert.equal(t('ko').settingsTip, '설정: 내 캐릭터, 크기, 색, 목록 모양, 순서, 보관, 알림')
+  assert.equal(t('en').settingsTip, 'Settings: character, size, color, list layout, order, retention, notifications')
+})
+
+test('의견·별의 설명은 누르면 브라우저에 무엇이 열리는지 알려 준다', () => {
+  assert.equal(t('ko').feedbackTip, '의견·문제 보내기: 브라우저에 GitHub 새 이슈 화면이 열려요')
+  assert.equal(t('en').feedbackTip, 'Send feedback or report a problem: opens a new GitHub issue in your browser')
+  assert.equal(t('ko').starTip, 'GitHub에서 별 주기: 브라우저에 저장소 페이지가 열려요')
+  assert.equal(t('en').starTip, 'Star on GitHub: opens the repository page in your browser')
+  for (const lang of LANGS) for (const tip of [t(lang).feedbackTip, t(lang).starTip]) assert.match(tip, /GitHub/, `${lang}: ${tip}`)
+})
+
+test('바의 설명은 기다림 없이 바 아래에 뜨고, 업데이트 소식·탭·목록 위에 겹치며, 바의 너비를 넘지 않는다', () => {
+  const style: string = PANEL_SRC.slice(PANEL_SRC.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+  const rule = (sel: string) => new RegExp(`(?:^|[}\\n])\\s*${sel.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(style)?.[1] ?? ''
+  // 커서를 올리거나 키보드 초점이 오면 바로 (CSS 만으로 그려서 기다림이 없다)
+  const tip = rule('#bar button:hover::after, #bar button:focus-visible::after')
+  assert.match(tip, /content:attr\(data-tip\)/)
+  assert.ok(!/transition|animation/.test(tip), tip)
+  // 바가 기준이다: 바 아래쪽에, 왼쪽 끝에 맞춰, 바보다 넓지 않게. 길면 줄을 바꾼다 (잘리지 않게)
+  assert.match(rule('#bar'), /position:relative/)
+  assert.match(tip, /position:absolute/)
+  assert.match(tip, /top:calc\(100% \+ \d+px\)/)
+  assert.match(tip, /left:0/)
+  assert.match(tip, /max-width:100%/)
+  assert.match(tip, /box-sizing:border-box/)
+  assert.match(tip, /white-space:normal/)
+  assert.ok(!/overflow|text-overflow/.test(tip), tip)
+  // 오른쪽 끝의 ✓✓ 는 오른쪽 끝에 맞춘다
+  assert.match(rule('#bar #dismissAll::after'), /left:auto; right:0/)
+  // 아래의 칩·폴더(position:relative)보다 위에 그린다. 누름은 가로채지 않는다
+  assert.match(tip, /z-index:[1-9]/)
+  assert.match(tip, /pointer-events:none/)
+  // 커서가 한 버튼 위에 있으면 키보드 초점이 있는 다른 버튼의 설명은 숨긴다 (두 개가 겹쳐 뜨지 않게)
+  assert.match(rule('#bar:has(button:hover) button:focus-visible:not(:hover)::after'), /content:none/)
+  // 설정 화면의 ← 는 ⚙ 와 같은 자리다: 마우스로 돌아온 직후에는 ⚙ 의 커서 설명을 쉬고(.rest), 커서가 ⚙ 밖에서 움직이면 다시 켠다. 키보드 초점의 설명은 쉬지 않는다
+  assert.match(rule('#bar #setBtn.rest:hover:not(:focus-visible)::after'), /content:none/)
+  const rest = PANEL_SRC.slice(PANEL_SRC.indexOf('function restGearTip()'), PANEL_SRC.indexOf('function closeChar('))
+  assert.match(rest, /gear\.classList\.add\('rest'\)/)
+  assert.match(rest, /if \(gear\.contains\(ev\.target as Node\)\) return\n\s+gear\.classList\.remove\('rest'\)\n\s+document\.removeEventListener\('pointermove', wake\)/)
+  assert.match(PANEL_SRC.slice(PANEL_SRC.indexOf('function closeChar(')).split('\n}\n')[0], /\n  restGearTip\(\)$/)
+  // 버튼은 모두 그림이라 너비가 같다 (26px: 눌러지는 곳 24px 이상)
+  assert.match(rule('#bar button'), /height:24px/)
+  assert.match(rule('#bar button'), /padding:0 6px/)
+  assert.match(rule('#bar button svg'), /display:block/)
+  // ✓✓ 의 설명은 그릴 때마다 개수를 넣는다 (멈춤은 옮기지 않는다). 버튼 안의 그림을 눌러도 된다
+  assert.match(PANEL_SRC, /const tip = m\.markAllSeenTip\(counts\.done\)/)
+  assert.match(PANEL_SRC, /all\.dataset\.tip = tip/)
+  assert.match(PANEL_SRC, /all\.setAttribute\('aria-description', tip\)/)
+  assert.ok(!PANEL_SRC.includes(".title = m.markAllSeenTip"))
+  assert.ok(PANEL_SRC.includes("t.closest('#dismissAll')"))
+  // 완료가 없으면 ✓✓ 는 숨긴다
+  assert.match(PANEL_SRC, /all\.style\.display = counts\.done \? '' : 'none'/)
+})
+
+test('새로 고침 버튼은 없다: 패널은 목록을 sessions.get 으로만 읽고, 못 읽으면 3초 뒤 저절로 다시 읽는다', () => {
+  assert.ok(!PANEL_SRC.includes('sessions.refresh'))
+  assert.ok(!/['"#]refresh['"]/.test(PANEL_SRC))
+  assert.match(PANEL_SRC, /const RETRY_MS = 3_000\n/)
+  assert.match(PANEL_SRC, /const sessionReads = retryRead\(\(\) => orca\.plugin\.request\('sessions\.get'\), apply, \(e\) => \{/)
+  assert.match(PANEL_SRC, /\}, RETRY_MS\)\nconst load = sessionReads\.read\n/)
+})
+
+test('목록이 어느 길로 오든(읽기·워커의 알림) 그려지면 기다리던 다시 읽기를 버린다: 정상 목록 위에 읽기 오류가 다시 뜨지 않는다', () => {
+  // 워커의 알림도 읽기와 같은 apply 로 그린다
+  assert.match(PANEL_SRC, /orca\.plugin\.on\('sessions\.changed', apply\)/)
+  const apply = /\nfunction apply\(snap: Snapshot\): void \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
+  // 늦게 온 옛 목록은 그리지 않으므로 세지 않는다. 그린 때에만 알린다 (오류 글씨를 지우는 곳과 같다)
+  assert.match(apply, /^  if \(snap\.rev < rev\) return[^\n]*\n/)
+  assert.match(apply, /\$\('err'\)\.style\.display = 'none'\n  sessionReads\.applied\(\)[^\n]*\n  render\(\)$/)
+})
+
+test('✓✓ 가 숨을 때 그 버튼에 초점이 있었으면 활성 분류 탭으로 옮긴다 (Enter 로 완료를 모두 옮긴 뒤 초점이 BODY 로 빠지지 않게)', () => {
+  // 숨기기 직전에 초점을 본다. 그 버튼에 초점이 없었으면 (설정 화면이 열려 있을 때 포함) 초점을 건드리지 않는다
+  assert.match(PANEL_SRC, /const leaving = !counts\.done && document\.activeElement === all\n  all\.style\.display = counts\.done \? '' : 'none'\n  if \(leaving\) focusTab\(\)\n/)
+  // 옮기는 곳은 업데이트 소식 줄을 닫을 때와 같다: 켜진 탭, 없으면 첫 탭
+  assert.match(PANEL_SRC, /const focusTab = \(\): void => \(\$\('tabs'\)\.querySelector<HTMLElement>\('\[data-filter\]\.on'\) \?\? \$\('tabs'\)\.querySelector<HTMLElement>\('\[data-filter\]'\)\)\?\.focus\(\)\n/)
+  assert.match(PANEL_SRC, /if \(hadFocus\) focusTab\(\)\n/)
 })
 
 test('패널 뼈대: 패널이 그 뼈대를 그대로 쓰고, 예전 아래 바(#foot)는 남아 있지 않다', () => {
@@ -535,6 +664,6 @@ test('패널 뼈대: 패널이 그 뼈대를 그대로 쓰고, 예전 아래 바
   // 예전 위치 설명이 화면 글자에 남아 있지 않다
   for (const lang of Object.keys(MESSAGES) as Lang[]) {
     const m = t(lang)
-    for (const text of [m.settings, m.feedback, m.star, m.charHint, m.orderHint]) assert.ok(!/bottom|아래|底部|下部|下の/.test(text), `${lang}: ${text}`)
+    for (const text of [m.settings, m.feedback, m.star, m.settingsTip, m.feedbackTip, m.starTip, m.markAllSeenTip(2), m.charHint, m.orderHint]) assert.ok(!/bottom|아래|底部|下部|下の/.test(text), `${lang}: ${text}`)
   }
 })
