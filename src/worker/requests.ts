@@ -4,6 +4,7 @@ import { PLUGIN_VERSION } from '../report'
 import { SEEN_KEY } from '../update'
 import type { Boot } from './boot'
 import type { Core } from './core'
+import type { Folders } from './folders'
 import type { List } from './list'
 import type { Open } from './open'
 import type { Pins } from './pins'
@@ -14,7 +15,7 @@ import type { Sync } from './sync'
 import type { Tabs } from './tabs'
 
 export function answerPanel(
-  core: Core, store: Store, parts: { boot: Boot; pins: Pins; list: List; tabs: Tabs; rows: Rows; prefs: Prefs; open: Open; sync: Sync }
+  core: Core, store: Store, parts: { boot: Boot; pins: Pins; list: List; tabs: Tabs; rows: Rows; prefs: Prefs; open: Open; sync: Sync; folders: Folders }
 ): void {
   const { orca, rows, recentErrors } = core
   const { hidden, mark, saveHidden, dropClosed } = store
@@ -93,6 +94,15 @@ export function answerPanel(
     if (!core.ready) await settled()
     if (dropClosed(sessionId)) publish(0)
     return { ok: true as const }
+  })
+  /** ⌘(Windows·Linux 는 Ctrl)을 누른 채 폴더 줄을 누름: 그 폴더를 파일 관리자로 연다 (#28). 겹쳐 누르면 한 번만 연다 */
+  const folderRuns = new Map<string, ReturnType<Folders['open']>>()
+  orca.panels.handle('folder.open', ({ key }) => {
+    const running = folderRuns.get(key)
+    if (running) return running
+    const run = parts.folders.open(key).finally(() => folderRuns.delete(key))
+    folderRuns.set(key, run)
+    return run
   })
   orca.panels.handle('groups.fold', async ({ folds: changes }) => {
     await prefs.changeFolds((folds) => mergeFolds(folds, parseFolds(changes)))

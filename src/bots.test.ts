@@ -180,7 +180,7 @@ function botHost(list: { workspaces: unknown[]; truncated: boolean }, agents: Re
 }
 const status = (id: string, terminalId: string) => ({ workspaceId: id, workspaceListId: id, paneKey: `p-${terminalId}`, terminalId, title: '새 일', state: 'working' as const, receivedAt: Date.now() })
 
-test('워커: 봇 줄에만 표시를 싣고 프로젝트(Bots)는 싣지 않는다. 경로는 어디에도 보내지 않는다', async () => {
+test('워커: 봇 줄에만 표시를 싣고 프로젝트(Bots)는 싣지 않는다. 경로는 줄에 싣지 않고, 폴더 줄에 띄울 자리(folders)로만 보낸다', async () => {
   const h = botHost({ workspaces: LIST, truncated: false }, { b1: [run('t1')], b2: [run('t2')], w1: [run('t3')], w2: [run('t4')], w3: [run('t5')] })
   const worker = await mountWorker(main, { host: h })
   const snap = await worker.request('sessions.get')
@@ -192,7 +192,10 @@ test('워커: 봇 줄에만 표시를 싣고 프로젝트(Bots)는 싣지 않는
   }
   for (const key of ['t3', 't4', 't5']) assert.ok(!('bot' in by(key)), key)
   assert.deepEqual([by('t3').projectId, by('t4').projectId, by('t5').project], ['P1', 'B', 'Bots'])
-  assert.ok(!/\.orca|"path"/.test(JSON.stringify(snap)))
+  // 경로는 폴더 줄에 커서를 대면 띄울 자리(#28)에만 있다: 묶음마다 하나, 그 밖(줄·개수)에는 없다
+  const { folders, ...rest } = snap
+  assert.ok(!/\.orca|"path"/.test(JSON.stringify(rest)))
+  assert.deepEqual(folders, { 'w:b1': { path: '/Users/kim/.orca/bots/morning', open: true }, 'w:b2': { path: 'C:\\Users\\kim\\.orca\\bots\\deploy\\', open: true } })
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })

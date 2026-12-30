@@ -1,9 +1,10 @@
-// 세션 칩과 닫은 세션의 누름: 열기, 확인함·× 먼저 바꾸기, 이어 열기, 업데이트 소식, 의견 보내기
+// 세션 칩과 닫은 세션의 누름: 열기, 확인함·× 먼저 바꾸기, 이어 열기, 업데이트 소식, 의견 보내기, 폴더 줄의 폴더 열기
 import { ISSUE_NEW_URL, issueUrl, osOf } from '../report'
 import { countByCategory } from '../sessions'
 import { releaseUrl } from '../update'
-import { $, byData, lang, refocusIfLost } from './dom'
+import { $, byData, lang, m, refocusIfLost } from './dom'
 import { focusTab } from './list'
+import { say } from './marks'
 import { load, render } from './redraw'
 import { state } from './state'
 
@@ -87,4 +88,34 @@ export async function reopen(sessionId: string): Promise<void> {
   reopenFailed.add(sessionId)
   render()
   refocusIfLost('reopen', sessionId)
+}
+
+/** 지금 여는 중인 폴더 줄 (겹쳐 누르면 한 번만) */
+const openingFolders = new Set<string>()
+/** 그 폴더 줄의 폴더를 이 컴퓨터의 파일 관리자로 연다 (#28). 경로는 보내지 않고 묶음 key 만 보낸다: 워커가 Orca 에서 읽은 자리를 연다.
+ *  열리면 Finder·탐색기가 앞에 뜨므로 따로 알리지 않고, 못 열었을 때만 패널 아래쪽에 알린다 */
+async function openFolder(key: string): Promise<void> {
+  if (openingFolders.has(key)) return
+  openingFolders.add(key)
+  try {
+    const result = await orca.plugin.request('folder.open', { key })
+    if (!result.ok) say(result.reason === 'missing' ? m.folderMissing : m.folderOpenFailed)
+  } catch {
+    say(m.folderOpenFailed)
+  } finally {
+    openingFolders.delete(key)
+  }
+}
+
+/** ⌘(Windows·Linux 는 Ctrl)을 누른 채 폴더 줄을 누르거나 Enter 를 치면 접지 않고 그 폴더를 연다. 처리했으면 true.
+ *  열 수 있는 폴더 줄(data-place="open")이 아니면 false 다: 평소처럼 접고 편다.
+ *  - 키보드의 Space 가 만든 click(detail 0)도 false: 여는 키는 Enter 하나이고, Ctrl+Space 는 전처럼 접고 편다
+ *  - 누르고 있어 되풀이되는 Enter 는 처리한 것으로 치되(접지 않는다) 다시 열지는 않는다: 창이 여러 개 뜨지 않는다 */
+export function folderClick(ev: MouseEvent | KeyboardEvent): boolean {
+  if (!ev.metaKey && !ev.ctrlKey) return false
+  if (ev.type === 'click' && ev.detail === 0) return false
+  const head = (ev.target as HTMLElement).closest?.<HTMLElement>('[data-fold][data-place="open"]')
+  if (!head) return false
+  if (!(ev as KeyboardEvent).repeat) void openFolder(head.dataset.fold as string)
+  return true
 }

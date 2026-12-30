@@ -1,6 +1,7 @@
 // 패널 <-> 워커 약속. src/panel.ts 와 src/worker.ts 가 함께 읽는다.
 import type { Closed } from './closed'
 import type { PrefKey, Prefs } from './custom'
+import type { FolderPlace, OpenResult } from './folders'
 import type { PinView } from './pins'
 import type { Diagnostics } from './report'
 import type { Counts, Row } from './sessions'
@@ -8,8 +9,9 @@ import type { Counts, Row } from './sessions'
 /** 패널에 보내는 목록. rev 는 워커가 만들 때마다 1씩 오른다 (늦게 온 옛 목록을 버리는 데 씀).
  *  closed: 최근에 닫은 세션 (새로 닫은 것이 맨 앞). host API 1.9 전에는 없다 → 패널이 칸을 그리지 않는다
  *  update: 업데이트 소식을 띄울 버전 (src/update.ts). 없으면 줄을 그리지 않는다
- *  pins: 책갈피 (꽂은 순서). 저장해 둔 것을 못 읽었으면 null, 세션 id 를 주지 않는 옛 Orca(host API 1.8 전)면 없다 → 패널이 칸을 그리지 않는다 */
-export type Snapshot = { rev: number; rows: Row[]; counts: Counts; closed?: Closed[]; update?: string; pins?: PinView[] | null }
+ *  pins: 책갈피 (꽂은 순서). 저장해 둔 것을 못 읽었으면 null, 세션 id 를 주지 않는 옛 Orca(host API 1.8 전)면 없다 → 패널이 칸을 그리지 않는다
+ *  folders: 폴더 줄의 실제 경로 (groups.ts 의 groupKey → 자리, #28). 아는 것만 있고, 하나도 모르면 없다 → 그 폴더 줄은 이름만 보인다 */
+export type Snapshot = { rev: number; rows: Row[]; counts: Counts; closed?: Closed[]; update?: string; pins?: PinView[] | null; folders?: Record<string, FolderPlace> }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -41,6 +43,8 @@ declare module 'orca' {
     'sessions.refresh': { output: Snapshot }
     /** 접거나(false) 펼친(true) 묶음들을 기억한다 (groups.ts 의 groupKey → 펼침). 저장은 워커만 한다: 지운 워크스페이스 정리와 겹쳐도 서로 덮지 않게 */
     'groups.fold': { input: { folds: Record<string, boolean> }; output: { ok: true } }
+    /** 그 폴더 줄(groupKey)의 폴더를 이 컴퓨터의 파일 관리자로 연다 (#28). 경로는 보내지 않는다: 워커가 Orca 에서 읽은 것만 연다 */
+    'folder.open': { input: { key: string }; output: OpenResult }
     /** 업데이트 소식 줄을 닫는다 (다음 버전까지 다시 뜨지 않는다) */
     'update.dismiss': { output: { ok: true } }
     /** 보관·알림 설정 (패널 ⚙ 화면). 워커가 플러그인 저장소에 갖는다 */

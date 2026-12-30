@@ -9,7 +9,7 @@ import { FOLDS_KEY, focusTargets, LAYOUT_KEY, listEntries, movedHeads, retryRead
 import { isPinKey } from './pins'
 import { loadBackdrop } from './panel/backdrop'
 import { placeDecor } from './panel/decor'
-import { $, byData, lang, m, setHtml } from './panel/dom'
+import { $, byData, lang, m, mac, setHtml } from './panel/dom'
 import { fall } from './panel/fall'
 import { focusSelector } from './panel/focus'
 import { fitHeads, fitTabs, focusTab, foldClick, listShown, placeTip, setList } from './panel/list'
@@ -17,7 +17,7 @@ import { applyLook, foldMem, folds, layout, layoutKnown, layoutReads, loadOrder,
 import { openingPin, openPin, say, togglePin } from './panel/marks'
 import { loadPrefs } from './panel/prefs'
 import { connect } from './panel/redraw'
-import { dismissedUpdate, dismissUpdate, openSession, optimistic, reopen, reopenFailed, reopening, report } from './panel/sessions'
+import { dismissedUpdate, dismissUpdate, folderClick, openSession, optimistic, reopen, reopenFailed, reopening, report } from './panel/sessions'
 import { charClick, renderChar } from './panel/settings'
 import { art, folder, loadCustom } from './panel/slots'
 import { pickFilter, state, toggleClosed, usePins } from './panel/state'
@@ -54,7 +54,7 @@ function render(): void {
   renderChar()
   if (setHtml($('tabs'), tabsHtml(state.counts, state.filter, lang, order)) || restyled) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded && layoutReady) {
-    setList(listEntries(sortRows(state.rows, order), state.counts, state.filter, Date.now(), art(), lang, layout, folds, order, folder(), state.pins, openingPin))
+    setList(listEntries(sortRows(state.rows, order), state.counts, state.filter, Date.now(), art(), lang, layout, folds, order, folder(), state.pins, openingPin, { places: state.folders, mac }))
     fitHeads()
   }
   if (loaded) setHtml($('upd'), state.update ? updateHtml(state.update, lang) : '')
@@ -94,6 +94,7 @@ function apply(snap: Snapshot): boolean {
   state.counts = snap.counts
   state.closed = snap.closed
   state.serverPins = snap.pins
+  state.folders = snap.folders ?? {}
   usePins()
   state.update = snap.update && snap.update !== dismissedUpdate ? snap.update : undefined
   // 칸에서 빠진 세션의 '열지 못함' 표시는 버린다
@@ -115,7 +116,7 @@ connect({ render, load })
 
 document.addEventListener('click', (ev) => {
   const t = ev.target as HTMLElement
-  if (charClick(t) || foldClick(t)) return
+  if (charClick(t) || folderClick(ev) || foldClick(t)) return
   const tab = t.closest<HTMLElement>('[data-filter]')
   if (tab) {
     pickFilter(tab.dataset.filter as Category)
@@ -190,6 +191,11 @@ document.addEventListener('keydown', (ev) => {
     return
   }
   if (t.closest?.('[data-dismiss], [data-hide], [data-pin]')) return // ✓·×·리본 버튼은 버튼 자체의 click 으로 처리
+  // ⌘/Ctrl+Enter: 초점이 있는 폴더 줄의 폴더를 연다 (접지 않는다). 그냥 Enter·Space 는 버튼 자체의 click 으로 접고 편다
+  if (ev.key === 'Enter' && folderClick(ev)) {
+    ev.preventDefault()
+    return
+  }
   const chip = t.closest?.<HTMLElement>('[data-open]')
   if (chip && (ev.key === 'Enter' || ev.key === ' ')) {
     ev.preventDefault()

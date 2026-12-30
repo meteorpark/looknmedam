@@ -33,6 +33,13 @@ type Messages = {
   viewingOther: string
   /** 폴더 머리 줄 (화면 낭독기용): 이 폴더에 보고 있는 워크스페이스가 있다 */
   viewingInside: string
+  /** 폴더 줄 풍선 도움말의 둘째 줄 (첫 줄은 그 폴더의 실제 경로, #28): 이 컴퓨터의 폴더를 여는 법. mod 는 ⌘ 나 Ctrl */
+  folderOpenHint: (mod: string) => string
+  /** 같은 자리: 다른 컴퓨터(SSH 등)의 폴더라 여기서는 열 수 없다 */
+  folderElsewhere: string
+  /** 폴더를 열지 못했을 때 패널 아래쪽의 짧은 안내: 그 경로에 폴더가 없다 / 그 밖의 실패 */
+  folderMissing: string
+  folderOpenFailed: string
   openTerminal: string
   openWorkspace: string
   markSeen: string
@@ -254,6 +261,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: "The workspace you're viewing",
     viewingOther: "Another tab in the workspace you're viewing",
     viewingInside: "has the workspace you're viewing",
+    folderOpenHint: (mod) => `${mod}+click (or ${mod}+Enter) opens this folder`,
+    folderElsewhere: "On another computer, so it can't be opened from here",
+    folderMissing: 'That folder is no longer there.',
+    folderOpenFailed: 'Could not open the folder.',
     openTerminal: 'Click to go to this terminal',
     openWorkspace: 'Click to open this workspace',
     markSeen: 'Mark as seen',
@@ -423,6 +434,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: '지금 보고 있는 워크스페이스',
     viewingOther: '보고 있는 워크스페이스의 다른 탭',
     viewingInside: '보고 있는 워크스페이스가 있는 폴더',
+    folderOpenHint: (mod) => `${mod}+클릭(또는 ${mod}+Enter)하면 이 폴더가 열려요`,
+    folderElsewhere: '다른 컴퓨터에 있는 폴더라 여기서는 열 수 없어요',
+    folderMissing: '그 폴더가 지금은 없어요.',
+    folderOpenFailed: '폴더를 열지 못했어요.',
     openTerminal: '누르면 이 터미널로 이동',
     openWorkspace: '누르면 이 워크스페이스를 엶',
     markSeen: '읽음 처리 (확인함으로 옮기기)',
@@ -592,6 +607,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: '正在查看的工作区',
     viewingOther: '正在查看的工作区中的其他标签页',
     viewingInside: '包含正在查看的工作区',
+    folderOpenHint: (mod) => `${mod}+点击（或 ${mod}+Enter）打开此文件夹`,
+    folderElsewhere: '此文件夹在另一台电脑上，无法在这里打开',
+    folderMissing: '该文件夹已不存在。',
+    folderOpenFailed: '无法打开文件夹。',
     openTerminal: '点击跳转到此终端',
     openWorkspace: '点击打开此工作区',
     markSeen: '标记为已查看',
@@ -759,6 +778,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: 'いま表示しているワークスペース',
     viewingOther: '表示中のワークスペースの別のタブ',
     viewingInside: '表示中のワークスペースがあるフォルダー',
+    folderOpenHint: (mod) => `${mod}+クリック（または ${mod}+Enter）でこのフォルダーを開きます`,
+    folderElsewhere: '別のコンピューターにあるフォルダーのため、ここでは開けません',
+    folderMissing: 'そのフォルダーはもうありません。',
+    folderOpenFailed: 'フォルダーを開けませんでした。',
     openTerminal: 'クリックでこのターミナルへ移動',
     openWorkspace: 'クリックでこのワークスペースを開く',
     markSeen: '確認済みにする',

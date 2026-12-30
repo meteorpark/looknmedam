@@ -4,6 +4,7 @@ import { liveClosed } from '../closed'
 import type { Row } from '../sessions'
 import type { Candidate, Closing } from './closing'
 import { isBotPath, isWaiting, projectOf, type Core, type Workspace } from './core'
+import type { Folders } from './folders'
 import type { List } from './list'
 import type { Pins } from './pins'
 import type { Prefs } from './prefs'
@@ -25,11 +26,11 @@ const IDLE_SWEEP_MS = 120_000
 export type Sync = ReturnType<typeof createSync>
 
 export function createSync(
-  core: Core, store: Store, parts: { pins: Pins; list: List; tabs: Tabs; screens: Screens; rows: Rows; seen: Seen; closing: Closing; titles: Titles; prefs: Prefs }, boot: Promise<void>
+  core: Core, store: Store, parts: { pins: Pins; list: List; tabs: Tabs; screens: Screens; rows: Rows; seen: Seen; closing: Closing; titles: Titles; prefs: Prefs; folders: Folders }, boot: Promise<void>
 ) {
   const { orca, rows, names, projects, projectIds, bots, workspaceInfo, sessionAlias, lastSession, sessionAt, sessionUnsure, knowSession, touchedGen, removedWorkspaces, minor, logError } = core
   const { settleMarks, dropClosed, saveDismissed, saveHidden, saveStops, savePanes, saveClosed, unloaded, turned, judged, load } = store
-  const { tabs, screens } = parts
+  const { tabs, screens, folders } = parts
   const { openedPins, checkOpenedPins, refreshPins } = parts.pins
   const { publish } = parts.list
   const { apply, forget, listedDone, mainVerdicts } = parts.rows
@@ -66,6 +67,7 @@ export function createSync(
       if (w.projectId) projectIds.set(w.id, w.projectId)
       if (isBotPath(w.path)) bots.add(w.id)
     }
+    folders.learnWorkspaces(workspaces)
     // 최근에 닫은 세션: 하루가 지난 것과, 지운 워크스페이스의 것(다시 열 곳이 없다)은 뺀다
     store.closed = liveClosed(store.closed, Date.now()).filter((c) => !core.listedAll || names.has(c.workspaceId))
   }
@@ -250,6 +252,7 @@ export function createSync(
     // 빠진 터미널 줄 가운데 터미널까지 닫힌 것을 칸에 넣는다 (Orca 에 터미널 목록을 묻는다. 빠진 줄이 없으면 묻지 않는다)
     if (gone.length || hasPending()) await recordClosed(gone)
     if (openedPins.size) await checkOpenedPins()
+    await folders.readProjects() // 프로젝트 폴더 줄의 실제 경로 (#28). 2분에 한 번, 또는 처음 보는 프로젝트가 있을 때만 묻는다
     if (core.stopped) return
     saveClosed()
     refreshPins()

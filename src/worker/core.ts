@@ -10,7 +10,7 @@ const DAY_MS = 86_400_000
 
 export const isWaiting = (s: AgentState): s is 'blocked' | 'waiting' => s === 'blocked' || s === 'waiting'
 
-export type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; path?: string; status?: { state: string; terminalCount: number } }
+export type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; path?: string; hostId?: string | null; status?: { state: string; terminalCount: number } }
 
 /** 칩에 보일 프로젝트 이름. Orca 가 준 것만 쓴다 (프로젝트 묶음 폴더처럼 주지 않으면 보이지 않는다) */
 export function projectOf(w: Pick<Workspace, 'project'>): string {
