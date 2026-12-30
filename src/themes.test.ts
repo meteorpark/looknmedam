@@ -2,7 +2,7 @@
 // @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
 import { createHash } from 'node:crypto'
 // @ts-expect-error 위와 같다
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import type { Backdrop } from './backdrop'
 import { DAM } from './characters'
@@ -15,7 +15,7 @@ import { STYLE } from './panel/style'
 import { DEFAULT_ORDER, type Kind, type Row } from './sessions'
 import {
   ASSETS, bottomDip, BOW_EDGE, decorRoom, DEFAULT_PICK, fallOn, finishedNow, fitFor, flights, kindsOf, lookOf, NO_THEME, OWN_THEME, parsePick, pickTheme, seasonOf, seasonPlan, shownTheme,
-  themeCss, themeIds, themeName, themeOf, THEMES, themeSectionHtml, themeVars, themeView, toggleFall, toggleSeason, type Palette, type Pick, type Theme
+  themeCss, themeIds, themeName, themeOf, THEMES, themeSectionHtml, themeVars, themeView, toggleFall, toggleSeason, wideMax, type Palette, type Pick, type Theme
 } from './themes'
 
 const LANGS: Lang[] = ['en', 'ko', 'zh', 'ja']
@@ -26,12 +26,13 @@ const [JAN, FEB, MAR, APR, MAY, JUN, AUG, SEP, NOV, DEC] = [0, 1, 2, 3, 4, 5, 7,
 const pick = (over: Partial<Pick> = {}): Pick => ({ ...DEFAULT_PICK, ...over })
 const OWN: Backdrop = { url: 'data:image/webp;base64,AAAA', w: 1600, h: 900, sw: 840, edge: '#CFE0E2', hue: 205, name: '산_풍경.png' }
 const theme = (id: string): Theme => themeOf(id) as Theme
-const fileExists = (file: string): boolean => existsSync(new URL(`../assets/themes/${file}`, import.meta.url))
+const assetUrl = (file: string): URL => new URL(`../assets/themes/${file}`, import.meta.url)
+const fileExists = (file: string): boolean => existsSync(assetUrl(file))
 
 // ── 목록 ──────────────────────────────────────────────
 
-test('테마 목록: 버튼은 기본·벚꽃·첫눈·니트·난로·도트·내 그림 순서이고, 테마마다 빠진 칸이 없다', () => {
-  assert.deepEqual(themeIds(), ['none', 'sakura', 'snow', 'knit', 'hearth', 'dot', 'own'])
+test('테마 목록: 버튼은 기본·벚꽃·첫눈·니트·난로·도트·SF 둘(성운 궤도·네온 시티)·내 그림 순서이고, 테마마다 빠진 칸이 없다', () => {
+  assert.deepEqual(themeIds(), ['none', 'sakura', 'snow', 'knit', 'hearth', 'dot', 'nebula', 'neon', 'own'])
   assert.equal(new Set(THEMES.map((th) => th.id)).size, THEMES.length)
   for (const th of THEMES) {
     for (const lang of LANGS) {
@@ -47,9 +48,9 @@ test('테마 목록: 버튼은 기본·벚꽃·첫눈·니트·난로·도트·�
     assert.ok(th.top.w > 0 && th.top.h > 0 && th.bottom.h > 0)
   }
   // 날리는 조각의 이름 (난로의 중국어는 '화성'으로도 읽히는 火星 이 아니라 불꽃 火花)
-  assert.deepEqual(THEMES.map((th) => th.piece.name.zh), ['花瓣', '雪花', '雪花', '火花', '星星'])
-  assert.deepEqual(THEMES.map((th) => th.piece.name.ko), ['꽃잎', '눈송이', '눈송이', '불빛', '별'])
-  // 계절 테마는 벚꽃(봄)과 겨울 셋. 도트는 계절이 없다
+  assert.deepEqual(THEMES.map((th) => th.piece.name.zh), ['花瓣', '雪花', '雪花', '火花', '星星', '流星', '霓虹灯光'])
+  assert.deepEqual(THEMES.map((th) => th.piece.name.ko), ['꽃잎', '눈송이', '눈송이', '불빛', '별', '별똥별', '네온 빛'])
+  // 계절 테마는 벚꽃(봄)과 겨울 셋. 도트와 SF 둘은 계절이 없다
   assert.deepEqual(THEMES.filter((th) => th.season).map((th) => [th.id, th.season]), [['sakura', 'spring'], ['snow', 'winter'], ['knit', 'winter'], ['hearth', 'winter']])
 })
 
@@ -459,6 +460,76 @@ test('날리기는 테마마다 켜고 끈다. 끈 테마는 날릴 조각이 �
   assert.ok(!fallOn(DEFAULT_PICK, NO_THEME) && !fallOn(DEFAULT_PICK, OWN_THEME))
 })
 
+// ── SF 테마와 완료 효과 ──────────────────────────────────────────────
+
+/** 완료 효과가 있는 테마 (SF 테마 둘) */
+const WITH_EFFECT = THEMES.filter((th) => th.piece.effect)
+const svgText = (file: string): string => readFileSync(assetUrl(file), 'utf8')
+
+test('SF 테마 둘(성운 궤도·네온 시티): 장식은 밝게·어둡게 두 벌의 SVG 이고 계절이 없다. 성운 궤도는 폭을 채우고 네온 시티는 가로로 되풀이한다', () => {
+  assert.deepEqual(THEMES.slice(-2).map((th) => [th.id, th.name.ko, th.season]), [['nebula', '성운 궤도', undefined], ['neon', '네온 시티', undefined]])
+  for (const { id, top, bottom } of WITH_EFFECT) {
+    assert.deepEqual([top.file, top.dark, bottom.file, bottom.dark], [`${id}-top.svg`, `${id}-top-dark.svg`, `${id}-bottom.svg`, `${id}-bottom-dark.svg`])
+    assert.ok(!themeSectionHtml(pick({ id, season: true }), JAN, null, 'ko').includes('data-season'), id)
+  }
+  // 폭을 채우는 아래 장식(wide): 높이는 폭을 따라 늘되 1.5배까지, 넘치는 곳은 그림이 스스로 자른다. 미리보기 칸에도 꽉 채운다
+  assert.deepEqual(declarations(themeCss(theme('nebula')), '.lt-bot'), { 'background-image': `url("${ASSETS}nebula-bottom.svg")`, width: '100%', height: 'auto', 'aspect-ratio': '0.75', 'max-height': `${wideMax(480)}px`, 'background-size': '100% 100%' })
+  assert.match(svgText('nebula-bottom.svg'), /^<svg [^>]*preserveAspectRatio="xMaxYMax slice"/)
+  assert.match(themeSectionHtml(pick({ id: 'nebula' }), JAN, null, 'ko'), /data-theme="nebula"[^>]*><i><span class="fill" style="[^"]*height:44px"/)
+  assert.ok(STYLE.includes('.th i span.fill { background-size:100% 100%; }'))
+  assert.deepEqual(declarations(themeCss(theme('neon')), '.lt-bot'), { 'background-image': `url("${ASSETS}neon-bottom.svg")`, height: '314px', 'background-repeat': 'repeat-x' })
+  // 숨긴 아래 장식은 그리지 않는다 (움직이는 그림이 보이지 않는 채로 돌지 않게)
+  assert.ok(STYLE.includes('#lt.full .lt-bot { visibility:hidden; transition:transform .4s, opacity .3s, visibility 0s .3s; }'))
+})
+
+test('네온 시티의 밤하늘: 뒤쪽 층의 두 겹에 별을 찍고 엇갈려 반짝인다. 색은 밝게·어둡게 두 벌이고 동작 줄이기에서는 멈춘다. 다른 테마에는 없다', () => {
+  assert.deepEqual(THEMES.filter((th) => th.stars).map((th) => th.id), ['neon'])
+  const css = themeCss(theme('neon'))
+  assert.deepEqual(declarations(css, 'html:not(.dark) #lt'), { '--lt-star': '#B79BE8', '--lt-star2': '#E08CCB' })
+  assert.deepEqual(declarations(css, 'html.dark #lt'), { '--lt-star': '#F3EEFF', '--lt-star2': '#8FE9EE' })
+  // 도시가 있는 아래 3분의 1은 비워 둔다
+  assert.ok(css.includes('#lt::before,#lt::after{content:"";position:absolute;inset:0 0 34% 0}'))
+  assert.ok(css.includes('@media (prefers-reduced-motion:reduce){#lt::before,#lt::after{animation:none}}'))
+  for (const th of THEMES.filter((x) => !x.stars)) assert.ok(!themeCss(th).includes('#lt::'), th.id)
+})
+
+test('SF 테마의 그림과 완료 효과: 스크립트·밖의 주소·그림 파일을 부르지 않고, 늘 움직이는 그림은 동작 줄이기를 따른다', () => {
+  for (const { top, bottom } of WITH_EFFECT)
+    for (const file of [top.file, top.dark, bottom.file, bottom.dark]) {
+      const svg = svgText(file as string)
+      // 패널은 네트워크 요청을 하지 않는다: 밖의 주소(네임스페이스 말고), 스크립트, 글꼴, 다른 파일을 부르는 것이 없다
+      assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" ') && !/<script|<foreignObject|@import|@font-face|href="(?!#)|url\((?!#)/.test(svg), file)
+      assert.deepEqual(svg.match(/https?:[^"' )]+/g), ['http://www.w3.org/2000/svg'], file)
+      // <animate> 는 동작 줄이기를 따르지 않는다 → 파일 안의 CSS 로만 움직인다
+      assert.ok(!svg.includes('<animate') && (!svg.includes('animation:') || svg.includes('@media (prefers-reduced-motion:reduce){*{animation:none!important}}')), file)
+    }
+  for (const { id, piece } of WITH_EFFECT) {
+    const fx = piece.effect as NonNullable<Theme['piece']['effect']>
+    assert.ok(fx.html.trim() && fx.ms >= 3000 && fx.ms <= 8000, id)
+    assert.ok(!/<script|<img|<foreignObject|\son\w+=|url\((?!#)|https?:|@import|!important|infinite/.test(fx.html + fx.css), id)
+    // CSS 는 효과의 요소만 가리키고 상태 색 변수를 건드리지 않는다
+    const selectors = fx.css.replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '').split('}').map((rule) => rule.split('{')[0].trim()).filter(Boolean)
+    for (const sel of selectors) for (const one of sel.split(',')) assert.match(one.trim(), /^(\.fx-|html(\.dark|:not\(\.dark\)) \.fx-)/, `${id}: ${one}`)
+    for (const name of STATE_VARS) assert.ok(!fx.css.includes(`${name}:`), `${id} ${name}`)
+  }
+})
+
+test('완료 효과: 성운 궤도는 유성, 네온 시티는 빛기둥. 조각 없이 효과만 그리고, 날리기 스위치로 끈다. 나머지 테마에는 없다', () => {
+  assert.deepEqual(WITH_EFFECT.map((th) => th.id), ['nebula', 'neon'])
+  for (const { id, piece } of WITH_EFFECT) {
+    const on = lookOf(id, DEFAULT_PICK, null)
+    assert.deepEqual([on.piece, on.effect], [undefined, piece.effect], id)
+    assert.ok(piece.effect && on.css.endsWith(piece.effect.css), id)
+    assert.ok(!('effect' in lookOf(id, toggleFall(DEFAULT_PICK, id), null)), id)
+  }
+  for (const th of THEMES.filter((x) => !x.piece.effect)) assert.ok(!('effect' in lookOf(th.id, DEFAULT_PICK, null)), th.id)
+  assert.ok(themeSectionHtml(pick({ id: 'nebula' }), JAN, null, 'ko').includes('완료되면 별똥별 날리기'))
+  // 패널: 앞쪽 층은 누르는 것을 가로막지 않고, 설정 화면과 동작 줄이기에서는 그리지 않는다
+  assert.ok(STYLE.includes('.lt-fx { position:fixed; inset:0; z-index:9; overflow:hidden; pointer-events:none; }'))
+  assert.ok(STYLE.includes('body.set-open .lt-fx { display:none; }') && STYLE.includes('@media (prefers-reduced-motion: reduce) { .lt-fall, .lt-fx { display:none; }'))
+  assert.match(panelFile('../panel.ts'), /fall\(look\.piece, look\.effect\)/)
+})
+
 // ── 아래 장식 ──────────────────────────────────────────────
 
 test('아래 장식: 목록이 장식의 자리로 내려오면 그만큼 내리고, 반 넘게 가리면 숨긴다', () => {
@@ -540,11 +611,11 @@ test('도트 리본: 도트 담이와 같은 격자(28칸)에 맞춰 놓는다. 
 
 const pressed = (html: string): string[] => [...html.matchAll(/data-theme="([a-z]+)" aria-pressed="true"/g)].map((x) => x[1])
 
-test('설정의 테마 칸: 설명 한 줄과 미리보기 버튼 일곱 개, 고른 것만 눌림', () => {
+test('설정의 테마 칸: 설명 한 줄과 미리보기 버튼 아홉 개, 고른 것만 눌림', () => {
   const html = themeSectionHtml(pick({ id: 'knit' }), JAN, null, 'ko')
   assert.ok(html.startsWith('<section aria-labelledby="themeT"><h4 id="themeT">테마</h4><p>패널의 색과 모양을 바꿔요. 승인·멈춤·완료 색은 어느 테마에서나 같아요.</p><div class="th-row">'))
   assert.deepEqual([...html.matchAll(/data-theme="([a-z]+)"/g)].map((x) => x[1]), themeIds())
-  assert.deepEqual([...html.matchAll(/<\/i>([^<]+)<\/button>/g)].map((x) => x[1]), ['기본', '벚꽃', '첫눈', '니트', '난로', '도트', '내 그림'])
+  assert.deepEqual([...html.matchAll(/<\/i>([^<]+)<\/button>/g)].map((x) => x[1]), ['기본', '벚꽃', '첫눈', '니트', '난로', '도트', '성운 궤도', '네온 시티', '내 그림'])
   assert.deepEqual(pressed(html), ['knit'])
   // 미리보기: 테마의 바탕색(밝게·어둡게) 위에 아래 장식
   assert.ok(html.includes(`data-theme="knit" aria-pressed="true" style="--sw-l:${theme('knit').colors.light.bg};--sw-d:${theme('knit').colors.dark.bg}"`))

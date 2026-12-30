@@ -1,7 +1,7 @@
 // 완료되면 날리는 조각 (가짜 화면): 띄우기, 지우기, 날리지 않는 때
 import { assert, test } from 'orca/testing'
 
-type Piece = { className: string; style: { cssText: string }; on: Record<string, (ev: { target: unknown }) => void>; append(el: unknown): void; addEventListener(type: string, run: (ev: { target: unknown }) => void): void; remove(): void }
+type Piece = { className: string; innerHTML?: string; style: { cssText: string }; on: Record<string, (ev: { target: unknown }) => void>; append(el: unknown): void; setAttribute(name: string, value: string): void; addEventListener(type: string, run: (ev: { target: unknown }) => void): void; remove(): void }
 
 /** 화면 흉내: <body> 에 붙은 조각들, 맞춰 둔 타이머, '동작 줄이기' 설정. fall.ts 가 쓰는 것만 있다 */
 const page = (() => {
@@ -11,12 +11,12 @@ const page = (() => {
   const document = {
     hidden: false,
     createElement: (): Piece => {
-      const el: Piece = { className: '', style: { cssText: '' }, on: {}, append() {}, addEventListener: (type, run) => void (el.on[type] = run), remove: () => void (pieces.includes(el) && pieces.splice(pieces.indexOf(el), 1)) }
+      const el: Piece = { className: '', style: { cssText: '' }, on: {}, append() {}, setAttribute() {}, addEventListener: (type, run) => void (el.on[type] = run), remove: () => void (pieces.includes(el) && pieces.splice(pieces.indexOf(el), 1)) }
       return el
     },
     body: { append: (el: Piece) => void pieces.push(el) },
-    querySelector: (sel: string) => pieces.find((p) => `.${p.className}` === sel) ?? null,
-    querySelectorAll: (sel: string) => pieces.filter((p) => `.${p.className}` === sel)
+    querySelector: (sel: string) => pieces.find((p) => sel.split(',').includes(`.${p.className}`)) ?? null,
+    querySelectorAll: (sel: string) => pieces.filter((p) => sel.split(',').includes(`.${p.className}`))
   }
   const fake = { document, window: { innerWidth: 320, innerHeight: 720 }, matchMedia: () => media, setTimeout: (run: () => void, ms: number) => timers.push({ run, ms }) }
   for (const [name, value] of Object.entries(fake)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
@@ -108,4 +108,37 @@ test('날리지 않는 때: 조각이 없는 테마, 보이지 않는 패널, �
   fall(PIECE)
   fall(PIECE) // 아직 날리는 중
   assert.deepEqual([page.pieces.length, page.timers.length], [16, 1])
+})
+
+// ── 완료 효과 ──────────────────────────────────────────────
+
+const EFFECT = { html: '<div class="fx-x"></div>', css: '', ms: 5000 }
+const layers = (): Piece[] => page.pieces.filter((p) => p.className === 'lt-fx')
+
+test('완료 효과: 앞쪽 층 하나를 넣고 다 그릴 시간이 지나면 지운다. 조각이 없는 테마는 효과만 그리고, 그리는 중에는 더 그리지 않는다', () => {
+  page.reset()
+  fall(PIECE, EFFECT)
+  assert.deepEqual([page.pieces.length, layers().map((l) => l.innerHTML)], [17, [EFFECT.html]])
+  page.timers.find((t) => t.ms === EFFECT.ms + 500)?.run()
+  assert.deepEqual([layers().length, page.pieces.length], [0, 16])
+  page.reset()
+  fall(undefined, EFFECT)
+  fall(undefined, EFFECT) // 아직 그리는 중
+  assert.deepEqual([page.pieces.length, layers().length, page.timers.length], [1, 1, 1])
+  page.timers[0].run()
+  assert.equal(page.pieces.length, 0)
+})
+
+test('완료 효과를 그리지 않는 때: 보이지 않는 패널, 동작 줄이기. 그리는 중에 동작 줄이기가 켜지면 바로 지운다', () => {
+  page.reset()
+  page.document.hidden = true
+  fall(undefined, EFFECT)
+  page.document.hidden = false
+  page.still(true)
+  fall(PIECE, EFFECT)
+  assert.deepEqual([page.pieces.length, page.timers.length], [0, 0])
+  page.still(false)
+  fall(PIECE, EFFECT)
+  page.still(true)
+  assert.equal(page.pieces.length, 0)
 })

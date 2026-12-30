@@ -1,11 +1,16 @@
 // 테마 (0.28): 패널의 색·장식·완료 때 날리는 조각을 바꾼다. 자료(THEMES)와 순수 함수뿐이라 Node 테스트가 된다.
 // 테마를 더하려면 THEMES 에 한 덩어리를 넣고 그림을 assets/themes/ 에 둔다. CSS 는 themeCss 가 그 자료에서 만든다.
+// 그림은 움직이는 SVG 여도 된다 (SF 테마 둘: 성운 궤도, 네온 시티): 움직임은 그 파일 안의 CSS 로 그리고, 파일 안에서 '동작 줄이기'를 따른다.
+// 세션이 완료될 때 패널 위에 한 번 그리는 효과(네온 빛기둥·유성)는 테마마다 src/effects-*.ts 에 있다
 // 상태 색(승인·멈춤·완료·작업 중·확인함)은 어느 테마도 바꾸지 않는다. '기본'은 자료가 없고(지금까지의 모습 그대로), '내 그림'은 backdrop.ts 가 맡는다
 import { adviceOf, FITS, OWN_WIDTH, ownCss, ownView, pillCss, tileFits, VEILS, type Backdrop, type Fit, type Veil } from './backdrop'
 import type { Art } from './characters'
 import { choiceHtml, esc } from './chips'
 import { mixHex, rgbOf } from './color'
 import { MODE_ROOT, perMode, PLAIN_DAMS, switchHtml, type Dams, type Mode, type Note, type ViewLook } from './custom'
+import type { Effect } from './effects'
+import { NEBULA_EFFECT } from './effects-nebula'
+import { NEON_EFFECT } from './effects-neon'
 import { fileSizeText } from './gif'
 import { t, type Lang, type Season, type SeasonPlan } from './i18n'
 import { categoryOf, type Kind, type Row } from './sessions'
@@ -27,16 +32,20 @@ type Names = Record<Lang, string>
 const names = (en: string, ko: string, zh: string, ja: string): Names => ({ en, ko, zh, ja })
 
 export type { Season }
+type Stars = { clear: number; colors: Record<Mode, readonly [string, string]> }
 export type Theme = {
   id: string
   name: Names
   colors: Record<Mode, Palette>
   /** 오른쪽 위 모서리의 장식: 그림(dark 는 어두운 모드용이 따로 있을 때), 크기(px), 모서리에서 띄우는 거리 */
   top: { file: string; dark?: string; w: number; h: number; top?: number; right?: number }
-  /** 아래 가장자리의 장식: 그림, 높이(px), 가장자리에서 띄우는 거리. tile 이면 가로로 되풀이하고(center: 가운데부터) 아니면 오른쪽 아래에 한 번 */
-  bottom: { file: string; dark?: string; h: number; bottom?: number; right?: number; tile?: boolean; center?: boolean }
-  /** 세션이 완료되면 날리는 조각: 그림과 이름 ("완료되면 ○○ 날리기") */
-  piece: { file: string; name: Names }
+  /** 아래 가장자리의 장식: 그림, 높이(px), 가장자리에서 띄우는 거리. tile 이면 가로로 되풀이하고(center: 가운데부터) 아니면 오른쪽 아래에 한 번.
+   *  wide(그림의 가로÷세로)가 있으면 패널의 폭을 꽉 채운다: 높이는 폭을 따라 늘고(h 는 그림 제 크기일 때의 높이, 그 1.5배까지), 넘치는 곳은 그림이 스스로 자른다 */
+  bottom: { file: string; dark?: string; h: number; bottom?: number; right?: number; tile?: boolean; center?: boolean; wide?: number }
+  /** 세션이 완료되면 하는 것과 그 이름 ("완료되면 ○○ 날리기" 스위치 하나로 켜고 끈다): 날리는 조각의 그림(file), 패널 위에 한 번 그리는 효과(effect: src/effects.ts). 둘 중 하나만 있어도 된다 */
+  piece: { name: Names; file?: string; effect?: Effect }
+  /** 뒤쪽 층에 까는 반짝이는 별: 아래에서 비워 둘 높이(clear, %)와 두 겹의 색. 장식 그림과 달리 패널의 빈 곳에 깔리고, 목록이 길어져도 숨지 않는다 */
+  stars?: Stars
   /** 이 계절의 테마 ('계절 따라 바꾸기'에 든다) */
   season?: Season
   /** 도트 모양: 각진 모서리, 네모난 색 점, 큰 글자의 도트 글꼴, 도트 담이 */
@@ -95,6 +104,30 @@ export const THEMES: readonly Theme[] = [
     top: { file: 'dot-top.png', w: 90, h: 22, top: 8, right: 8 },
     bottom: { file: 'dot-bottom.png', h: 32, tile: true },
     piece: { file: 'dot-petal.png', name: names('stars', '별', '星星', '星') }
+  },
+  // ── SF 테마 둘. 장식은 움직이는 SVG 이고, 계절이 없다 ──
+  {
+    // Antigravity 가 그린 시안: 성운, 고리 행성, 가는 유성 (아래 장식은 위로 옅어지며 패널의 절반쯤까지 올라온다)
+    id: 'nebula', name: names('Nebula orbit', '성운 궤도', '星云轨道', '星雲の軌道'),
+    colors: {
+      light: colors('#F3F2FC #FFFFFF #D6D2F0 #1E1B42 #544F80 #E5E2F8 #3B366B #FFFFFF #29225C #5B4BC4 #F0DFB0 #D1BA7D #7A6633 #E7E3FA #3D2E94'),
+      dark: colors('#0D0F24 #171A38 #2E3361 #EEF0FF #ACB2DF #131630 #CCD1F2 #2C3161 #F8F9FF #C7A4FF #EAD59B #BA9F5E #695628 #262A54 #E4E6FF')
+    },
+    top: { file: 'nebula-top.svg', dark: 'nebula-top-dark.svg', w: 124, h: 44 },
+    bottom: { file: 'nebula-bottom.svg', dark: 'nebula-bottom-dark.svg', h: 480, wide: 360 / 480 },
+    piece: { name: names('shooting stars', '별똥별', '流星', '流れ星'), effect: NEBULA_EFFECT }
+  },
+  {
+    id: 'neon', name: names('Neon city', '네온 시티', '霓虹城市', 'ネオンシティ'),
+    colors: {
+      light: colors('#FAF7FF #FFFFFF #DDD3F2 #2B2147 #6F628F #EEE7FB #4A3D6E #FFFFFF #3A2A66 #157F8C #D9B8F5 #B48CE0 #7A4FB0 #EFE0FA #7A2E9C'),
+      dark: colors('#15122B #211C40 #3A3266 #F3EEFF #B4AAD8 #1D1838 #D6CCF2 #3A2E6B #FBF7FF #5CE1E6 #D39BFF #A56BE0 #6C3FB0 #3B2A63 #F5C6FF')
+    },
+    top: { file: 'neon-top.svg', dark: 'neon-top-dark.svg', w: 112, h: 40, top: 5, right: 8 },
+    bottom: { file: 'neon-bottom.svg', dark: 'neon-bottom-dark.svg', h: 314, tile: true },
+    piece: { name: names('neon lights', '네온 빛', '霓虹灯光', 'ネオンの光'), effect: NEON_EFFECT },
+    // 도시가 있는 아래 3분의 1에는 별을 찍지 않는다
+    stars: { clear: 34, colors: { light: ['#B79BE8', '#E08CCB'], dark: ['#F3EEFF', '#8FE9EE'] } }
   }
 ]
 
@@ -225,6 +258,24 @@ function pixelCss(): string {
   )
 }
 
+/** 밤하늘의 별: 뒤쪽 층(#lt)의 앞뒤 두 겹에 작은 점을 찍고, 두 겹이 엇갈려 밝아졌다 어두워진다 (반짝임).
+ *  자리는 별을 까는 칸 크기의 %라 어떤 크기에서도 고르게 퍼진다. 점은 [가로 %, 세로 %, 크기 px] */
+const STARS: readonly (readonly [number, number, number][])[] = [
+  [[6, 9, 1.4], [19, 31, 1], [28, 14, 1.2], [37, 52, 1], [44, 6, 1.6], [53, 38, 1.2], [61, 71, 1], [68, 21, 1.4], [77, 47, 1], [84, 12, 1.2], [91, 63, 1.4], [13, 68, 1.2], [96, 33, 1], [48, 84, 1.2], [24, 90, 1]],
+  [[10, 44, 1.2], [16, 17, 1], [33, 77, 1.4], [41, 27, 1], [57, 12, 1.2], [64, 55, 1.6], [72, 86, 1], [80, 29, 1.2], [88, 79, 1], [94, 8, 1.4], [3, 58, 1], [50, 62, 1], [29, 41, 1.6]]
+]
+const starDots = (dots: readonly (readonly [number, number, number])[], color: string): string =>
+  dots.map(([x, y, size]) => `radial-gradient(${size}px ${size}px at ${x}% ${y}%,${color} 98%,transparent)`).join(',')
+function starsCss(stars: Stars): string {
+  return (
+    perMode((mode, root) => `${root} #lt{--lt-star:${stars.colors[mode][0]};--lt-star2:${stars.colors[mode][1]}}`) +
+    `#lt::before,#lt::after{content:"";position:absolute;inset:0 0 ${stars.clear}% 0}` +
+    `#lt::before{background:${starDots(STARS[0], 'var(--lt-star)')};animation:ltStar 3.6s ease-in-out infinite alternate}` +
+    `#lt::after{background:${starDots(STARS[1], 'var(--lt-star2)')};animation:ltStar 5.2s ease-in-out -2s infinite alternate}` +
+    '@keyframes ltStar{from{opacity:.2}to{opacity:1}}@media (prefers-reduced-motion:reduce){#lt::before,#lt::after{animation:none}}'
+  )
+}
+
 /** 리본의 테두리 색. 밝은 테마의 옅은 칩(벚꽃의 분홍 칩) 위에서도 분홍 리본이 구분되게 리본 가장자리에 긋는다 */
 export const BOW_EDGE = '#B8295F'
 
@@ -232,6 +283,13 @@ export const BOW_EDGE = '#B8295F'
  *  색 변수는 <body> 에 둔다: <html> 의 --orca-* 는 Orca 가 넣고 바꾸는 값이라 건드리지 않고, 그 아래에서만 덮는다.
  *  장식은 화면에 고정된 뒤쪽 층(#lt, 틀은 패널 CSS)이라 <body> 의 바탕을 비워 보이게 한다 */
 export function themeCss(theme: Theme): string {
+  let css = CSS_MADE.get(theme)
+  if (css === undefined) CSS_MADE.set(theme, (css = makeCss(theme)))
+  return css
+}
+/** 만들어 둔 테마 CSS. 패널은 그릴 때마다 지금 테마의 CSS 를 묻는다 (lookOf) → 같은 글자를 다시 잇지 않는다 */
+const CSS_MADE = new WeakMap<Theme, string>()
+function makeCss(theme: Theme): string {
   const vars = (mode: Mode) => Object.entries(themeVars(theme.colors[mode], mode)).map(([k, v]) => `${k}:${v}`).join(';')
   const [top, bot] = [theme.top, theme.bottom]
   const px = (name: string, v: number | undefined) => (v ? `;${name}:${v}px` : '')
@@ -240,14 +298,19 @@ export function themeCss(theme: Theme): string {
     'body{background:transparent}' +
     `.lt-top{background-image:${url(top.file)};width:${top.w}px;height:${top.h}px${px('top', top.top)}${px('right', top.right)}}` +
     (top.dark ? `${MODE_ROOT.dark} .lt-top{background-image:${url(top.dark)}}` : '') +
-    `.lt-bot{background-image:${url(bot.file)};height:${bot.h}px${px('bottom', bot.bottom)}${px('right', bot.right)}${bot.tile ? ';background-repeat:repeat-x' : ''}${bot.center ? ';background-position:50% 100%' : ''}}` +
+    `.lt-bot{background-image:${url(bot.file)};height:${bot.h}px${px('bottom', bot.bottom)}${px('right', bot.right)}${bot.tile ? ';background-repeat:repeat-x' : ''}${bot.center ? ';background-position:50% 100%' : ''}${bot.wide ? `;width:100%;height:auto;aspect-ratio:${bot.wide};max-height:${wideMax(bot.h)}px;background-size:100% 100%` : ''}}` +
     (bot.dark ? `${MODE_ROOT.dark} .lt-bot{background-image:${url(bot.dark)}}` : '') +
     `${MODE_ROOT.light} .rb svg [fill^="url"]{stroke:${BOW_EDGE};stroke-width:1.2px}` +
     // 밝은 모드에서는 테마의 바탕이 흰색보다 짙어 상태 글자가 기본 테마에서보다 흐려진다 → 알약을 흰 바탕에 물들인 색으로
     `${MODE_ROOT.light} ${pillCss('#fff')}` +
-    (theme.pixel ? pixelCss() : '')
+    (theme.pixel ? pixelCss() : '') +
+    (theme.stars ? starsCss(theme.stars) : '') +
+    (theme.piece.effect?.css ?? '')
   )
 }
+
+/** 폭을 채우는 아래 장식의 가장 큰 높이: 그림 제 크기일 때 높이의 1.5배 */
+export const wideMax = (h: number): number => Math.round(h * 1.5)
 
 /** 아래 장식이 차지하는 높이(px): 목록이 이 안으로 내려오면 장식을 숨긴다 */
 export const decorRoom = (theme: Theme): number => theme.bottom.h + (theme.bottom.bottom ?? 0) + 8
@@ -270,7 +333,7 @@ const pixelArt = (kind: 'dam' | 'face', size: number): Art => ({
 const PIXEL_DAMS: Dams = { chip: pixelArt('dam', GRID), face: pixelArt('face', 16) }
 
 /** 화면에 보이는 모습 하나: 넣을 CSS, 보고 있는 곳의 색에 줄 것, 뒤쪽 층에 넣을 장식, 담이, 아래 장식의 자리, 날릴 조각 */
-export type Look = { id: string; css: string; view?: ViewLook; layer: string; dams: Dams; room: number; piece?: string }
+export type Look = { id: string; css: string; view?: ViewLook; layer: string; dams: Dams; room: number; piece?: string; effect?: Effect }
 const PLAIN: Look = { id: NO_THEME, css: '', layer: '', dams: PLAIN_DAMS, room: 0 }
 
 /** 그 테마의 모습. 기본은 아무것도 넣지 않는다 (0.27 까지의 화면 그대로). own: 넣어 둔 내 그림 */
@@ -278,9 +341,12 @@ export function lookOf(id: string, pick: Pick, own: Backdrop | null): Look {
   if (id === OWN_THEME && own) return { ...PLAIN, id, css: ownCss(own, pick.fit, pick.veil), view: ownView(own), layer: '<div class="lt-own"></div><div class="lt-veil"></div>' }
   const theme = themeOf(id)
   if (!theme) return PLAIN
+  const on = fallOn(pick, id)
   return {
     id, css: themeCss(theme), view: themeView(theme), layer: '<div class="lt-bot"></div><div class="lt-top"></div>',
-    dams: theme.pixel ? PIXEL_DAMS : PLAIN_DAMS, room: decorRoom(theme), piece: fallOn(pick, id) ? `${ASSETS}${theme.piece.file}` : undefined
+    dams: theme.pixel ? PIXEL_DAMS : PLAIN_DAMS, room: decorRoom(theme), piece: on && theme.piece.file ? `${ASSETS}${theme.piece.file}` : undefined,
+    // 효과는 있는 테마에서만 싣는다 (없는 테마의 모습은 0.28 과 같은 모양이다)
+    ...(on && theme.piece.effect ? { effect: theme.piece.effect } : {})
   }
 }
 
@@ -323,7 +389,8 @@ function previewHtml(id: string, own: boolean): string {
   const theme = themeOf(id)
   if (!theme) return id === OWN_THEME ? (own ? '<i class="own"></i>' : '<i><em>+</em></i>') : '<i><u></u><u></u><u></u></i>'
   const b = theme.bottom
-  return `<i><span${b.tile ? ' class="rep"' : ''} style="--im-l:${esc(url(b.file))};--im-d:${esc(url(b.dark ?? b.file))};height:${Math.round(Math.max(26, b.h * 0.47))}px${b.right ? `;right:${b.right}px` : ''}"></span></i>`
+  // 폭을 채우는 장식(wide)은 미리보기 칸에도 꽉 채운다 (칸의 높이 44px). 나머지는 높이의 절반쯤으로 줄여 아래에 놓는다
+  return `<i><span${b.tile ? ' class="rep"' : b.wide ? ' class="fill"' : ''} style="--im-l:${esc(url(b.file))};--im-d:${esc(url(b.dark ?? b.file))};height:${b.wide ? 44 : Math.round(Math.max(26, b.h * 0.47))}px${b.right ? `;right:${b.right}px` : ''}"></span></i>`
 }
 
 /** 내 그림 칸: 넣은 그림과 고르기·빼기(폴더 속 그림 칸과 같은 모양), 놓는 방법과 권장 크기, 크기가 맞지 않을 때의 안내, 진하기.

@@ -359,7 +359,14 @@ const THEMED = `html { --plain-bg:var(--orca-background); } /* 테마가 바탕�
 .lt-fall img { display:block; width:14px; height:auto; animation:ltSpin 1.7s ease-in-out infinite alternate; }
 @keyframes ltFall { 0% { transform:translate(0, 0); opacity:0; } 8% { opacity:1; } 80% { opacity:1; } 100% { transform:translate(var(--x), var(--y)); opacity:0; } }
 @keyframes ltSpin { from { transform:rotate(-50deg) rotateY(0); } to { transform:rotate(130deg) rotateY(65deg); } }
-@media (prefers-reduced-motion: reduce) { .lt-fall { display:none; } .lt-bot { transition:none; } }
+@media (prefers-reduced-motion: reduce) { .lt-fall, .lt-fx { display:none; } .lt-bot, #lt.full .lt-bot { transition:none; } }
+/* 완료 효과: 패널 위에 한 번 그리는 앞쪽 층. 누르는 것을 가로막지 않고, 설정 화면과 '동작 줄이기'에서는 그리지 않는다 (그 안의 모양은 테마의 CSS 가 그린다) */
+.lt-fx { position:fixed; inset:0; z-index:9; overflow:hidden; pointer-events:none; }
+body.set-open .lt-fx { display:none; }
+/* 숨긴 아래 장식은 그리지도 않는다 (움직이는 그림이 보이지 않는 채로 계속 돌지 않게). 옅어진 뒤에 숨긴다 */
+#lt.full .lt-bot { visibility:hidden; transition:transform .4s, opacity .3s, visibility 0s .3s; }
+/* 미리보기: 폭을 채우는 장식은 칸에 꽉 채운다 */
+.th i span.fill { background-size:100% 100%; }
 /* 설정의 테마 칸: 미리보기 버튼을 세 칸 격자로. 미리보기는 그 테마의 바탕색(--sw-l·--sw-d) 위에 아래 장식(--im-l·--im-d)을 놓는다 */
 .th-row { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-bottom:8px; }
 #set .th { box-sizing:border-box; min-width:0; padding:4px 4px 5px; border:1.5px solid var(--chip-border); border-radius:var(--r); background:var(--chip); color:var(--chip-fg); font-size:11.5px; font-weight:600; overflow-wrap:anywhere; }
