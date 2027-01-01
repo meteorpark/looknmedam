@@ -5,6 +5,7 @@ import type { Snapshot } from './protocol'
 import { closedHtml, tabsHtml } from './chips'
 import { isBackdropKey } from './backdrop'
 import { isCharacterKey, PREFS_KEY, SIZE_KEY, VIEW_KEY } from './custom'
+import { frequentHtml } from './frequent'
 import { FOLDS_KEY, focusTargets, LAYOUT_KEY, listEntries, movedHeads, retryRead, settledWithin } from './groups'
 import { isPinKey } from './pins'
 import { loadBackdrop } from './panel/backdrop'
@@ -20,7 +21,7 @@ import { connect } from './panel/redraw'
 import { dismissedUpdate, dismissUpdate, openSession, optimistic, reopen, reopenFailed, reopening, report } from './panel/sessions'
 import { charClick, renderChar } from './panel/settings'
 import { art, folder, loadCustom } from './panel/slots'
-import { pickFilter, state, toggleClosed, usePins } from './panel/state'
+import { pickFilter, state, toggleClosed, toggleFrequent, usePins } from './panel/state'
 import { REPO_URL } from './report'
 import { ORDER_KEY, sortRows, type Category, type Kind, type Row } from './sessions'
 import { finishedNow, kindsOf, THEME_KEY } from './themes'
@@ -58,7 +59,7 @@ function render(): void {
     fitHeads()
   }
   if (loaded) setHtml($('upd'), state.update ? updateHtml(state.update, lang) : '')
-  if (loaded) setHtml($('closed'), closedHtml(state.closed, state.closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
+  if (loaded) setHtml($('closed'), closedHtml(state.closed, state.closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }) + frequentHtml(state.frequent, state.frequentOpen, lang))
   rowsShown = state.rows
   placeDecor() // 목록의 길이가 바뀌었을 수 있다
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
@@ -93,6 +94,7 @@ function apply(snap: Snapshot): boolean {
   state.rows = snap.rows
   state.counts = snap.counts
   state.closed = snap.closed
+  state.frequent = snap.frequent
   state.serverPins = snap.pins
   usePins()
   state.update = snap.update && snap.update !== dismissedUpdate ? snap.update : undefined
@@ -129,6 +131,18 @@ document.addEventListener('click', (ev) => {
   if (t.closest('#closedToggle')) {
     toggleClosed()
     render()
+    return
+  }
+  if (t.closest('#frequentToggle')) {
+    toggleFrequent()
+    render()
+    return
+  }
+  const go = t.closest<HTMLElement>('[data-go]')
+  if (go) {
+    void orca.plugin.request('frequent.open', { workspaceId: go.dataset.go as string }).catch(() => ({ ok: false })).then(({ ok }) => {
+      if (!ok) say(m.frequentFailed)
+    })
     return
   }
   const again = t.closest<HTMLElement>('[data-reopen]')

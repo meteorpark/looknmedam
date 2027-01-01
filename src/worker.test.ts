@@ -3232,7 +3232,7 @@ const prefsHost = (storage: Store, settings: Settings = {}, results: Record<stri
 test('설정 옮기기: 저장소에 없으면 Orca 설정 값을 한 번 옮겨 적는다', async () => {
   const h = prefsHost({ ...KO }, { keepDays: 3, notifyWaiting: false, notifyDone: true })
   const worker = await mountWorker(main, { host: h })
-  const want = { keepDays: 3, notifyWaiting: false, notifyDone: true, seenByViewing: true } // 예전 설정에 없던 값은 기본값(켬)
+  const want = { keepDays: 3, notifyWaiting: false, notifyDone: true, seenByViewing: true, frequentCount: 5 } // 예전 설정에 없던 값은 기본값(켬)
   assert.deepEqual(await worker.request('prefs.get'), want) // 막 시작했을 때 물어도 옮긴 값
   assert.deepEqual(h.data().storage.prefs, want)
   await worker.deactivate()
@@ -3242,7 +3242,7 @@ test('설정 옮기기: 저장소에 값이 있으면 Orca 설정은 보지 않�
   const saved = { keepDays: 2, notifyWaiting: true, notifyDone: false }
   const h = prefsHost({ ...KO, prefs: saved }, { keepDays: 9, notifyDone: true })
   const worker = await mountWorker(main, { host: h })
-  assert.deepEqual(await worker.request('prefs.get'), { ...saved, seenByViewing: true }) // 0.24.0 까지 저장한 값에는 없다 → 켬
+  assert.deepEqual(await worker.request('prefs.get'), { ...saved, seenByViewing: true, frequentCount: 5 }) // 0.24.0 까지 저장한 값에는 없다 → 켬
   assert.deepEqual(h.data().storage.prefs, saved)
   assert.equal(paramsOf(h, 'storage.set').filter((p) => p.key === 'prefs').length, 0) // 이미 옮겼으면 다시 쓰지 않는다
   await worker.deactivate()
@@ -3251,7 +3251,7 @@ test('설정 옮기기: 저장소에 값이 있으면 Orca 설정은 보지 않�
 test('설정 옮기기: Orca 설정을 못 읽으면 기본값으로 두고 적지 않는다', async () => {
   const h = prefsHost({ ...KO }, {}, { 'settings.get': () => { throw hostError('internal', 'disk') } })
   const worker = await mountWorker(main, { host: h })
-  assert.deepEqual(await worker.request('prefs.get'), { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true })
+  assert.deepEqual(await worker.request('prefs.get'), { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true, frequentCount: 5 })
   assert.equal(h.data().storage.prefs, undefined)
   await worker.deactivate()
 })
@@ -3292,7 +3292,7 @@ test('prefs.set: 모르는 키·틀린 타입은 거절하고 저장값을 바�
     await assert.rejects(worker.request('prefs.set', bad as never), /invalid setting/)
   }
   assert.deepEqual(h.data().storage.prefs, saved)
-  assert.deepEqual(await worker.request('prefs.get'), { ...saved, seenByViewing: true })
+  assert.deepEqual(await worker.request('prefs.get'), { ...saved, seenByViewing: true, frequentCount: 5 })
   await worker.deactivate()
 })
 
@@ -3313,7 +3313,7 @@ test('prefs.set: 거의 동시에 두 값을 바꿔도 둘 다 남는다 (앞의
   const b = worker.request('prefs.set', { key: 'keepDays', value: 4 })
   open()
   await Promise.all([a, b])
-  const want = { keepDays: 4, notifyWaiting: true, notifyDone: true, seenByViewing: true }
+  const want = { keepDays: 4, notifyWaiting: true, notifyDone: true, seenByViewing: true, frequentCount: 5 }
   assert.deepEqual(stored.prefs, want)
   assert.deepEqual(await worker.request('prefs.get'), want)
   await worker.deactivate()
@@ -4059,7 +4059,7 @@ const prefsFailHost = (w3: unknown[], prefs: Record<string, unknown>, fail: () =
 
 quick('Orca 에서 본 완료: 시작할 때 저장해 둔 설정을 못 읽었으면(꺼 뒀을 수 있다) 읽힐 때까지 내리지 않고, 설정을 저장해 꺼 둔 값을 덮지도 않는다', async () => {
   let failing = true
-  const saved = { ...PREFS0, keepDays: 3, seenByViewing: false }
+  const saved = { ...PREFS0, keepDays: 3, seenByViewing: false, frequentCount: 5 }
   const h = prefsFailHost([agent('t3', 'done', 'c')], saved, () => failing)
   const worker = await mount(h)
   await worker.request('sessions.get')

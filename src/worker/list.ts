@@ -1,5 +1,6 @@
 // 목록을 내보낸다: 패널에 보내는 목록(snapshot), 상태 표시줄, 알림
 import { CLOSED_MAX, liveClosed } from '../closed'
+import { frequentFolders } from '../frequent'
 import { t } from '../i18n'
 import { PINS_KEY } from '../pins'
 import type { Snapshot } from '../protocol'
@@ -47,6 +48,8 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
       // 다시 열기(agent.resume)는 host API 1.9 부터 → 그 전에는 칸을 보내지 않는다 (패널은 칸을 그리지 않는다)
       // 책갈피를 꽂은 세션은 책갈피 칸에 있으므로 여기서는 뺀다
       ...(closedOn() ? { closed: liveClosed(store.closed, Date.now()).filter((c) => !pinned.has(c.sessionId)).slice(0, CLOSED_MAX) } : {}),
+      // 설정을 못 읽은 동안은 보내지 않는다 (0개로 숨겨 둔 칸이 보이지 않게)
+      ...(core.prefsRead ? { frequent: frequentFolders(core.folders, store.visits, core.prefs.frequentCount, Date.now()) } : {}),
       ...(pinsOn() ? { pins: canPin ? store.pins.map(pinView) : null } : {}),
       ...(core.updateNotice ? { update: core.updateNotice } : {})
     }
@@ -66,7 +69,7 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
     post.set(() => {
       if (core.stopped) return
       const snap = snapshot()
-      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.update ?? null, snap.pins ?? null])
+      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.frequent ?? null, snap.update ?? null, snap.pins ?? null])
       if (panelSig !== lastPanel) {
         lastPanel = panelSig
         orca.panels.post('sessions.changed', snap)

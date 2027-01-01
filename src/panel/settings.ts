@@ -1,5 +1,5 @@
 // 설정 화면 (⚙): 여닫기, 그리기, 누름
-import { settingsHtml, parseSize, parseView, pickColor, stepKeep, TOGGLE_KEYS, type PictureSlot } from '../custom'
+import { settingsHtml, parseSize, parseView, pickColor, stepFrequent, stepKeep, TOGGLE_KEYS, type PictureSlot } from '../custom'
 import { parseLayout } from '../groups'
 import { DEFAULT_ORDER, moveKind, type Kind } from '../sessions'
 import { fitFor, NO_THEME, parsePick, pickTheme, themeSectionHtml, toggleFall, toggleSeason } from '../themes'
@@ -78,6 +78,14 @@ function prefClick(t: HTMLElement): boolean {
     void savePref('keepDays', stepKeep(prefs.keepDays, delta))
     // 다시 그린 뒤 누른 쪽 버튼에 포커스, 0 에 닿아 못 누르면 반대쪽 버튼
     focusUsable(byData('keep', String(delta)), byData('keep', String(-delta)))
+    return true
+  }
+  const count = t.closest<HTMLElement>('[data-count]')
+  if (count) {
+    if (!prefs) return true
+    const delta = Number(count.dataset.count)
+    void savePref('frequentCount', stepFrequent(prefs.frequentCount, delta))
+    focusUsable(byData('count', String(delta)), byData('count', String(-delta)))
     return true
   }
   const toggle = t.closest<HTMLElement>('[data-toggle]')

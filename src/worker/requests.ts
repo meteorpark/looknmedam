@@ -23,7 +23,7 @@ export function answerPanel(
   const { snapshot, publish } = parts.list
   const { sync, settled } = parts.sync
   const { dismissNow } = parts.rows
-  const { openRow, reopenClosed, openPin } = open
+  const { openRow, reopenClosed, openPin, openWorkspace } = open
   // ── 패널 요청 ──────────────────────────────────────────────────────────
   orca.panels.handle('sessions.get', async () => {
     await settled()
@@ -64,6 +64,7 @@ export function answerPanel(
     return run
   }
   orca.panels.handle('closed.reopen', ({ sessionId }) => openOnce(sessionId, reopenClosed))
+  orca.panels.handle('frequent.open', ({ workspaceId }) => openWorkspace(workspaceId))
   orca.panels.handle('pins.set', async (input) => {
     if (!core.ready) await settled()
     const res = await setPin(input)

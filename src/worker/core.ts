@@ -2,6 +2,7 @@
 // 저장해 두는 기록은 store.ts 에 있다. 값마다 바꾸는 부품은 하나로 정해 두고(주석), 나머지는 읽기만 한다
 import type { OrcaWorkerApi } from 'orca/worker'
 import { parsePrefs, type Prefs } from '../custom'
+import type { Folder } from '../frequent'
 import { langOf, type Lang } from '../i18n'
 import type { AgentState, Focus, Row } from '../sessions'
 import type { Layout } from '../tabs'
@@ -10,7 +11,7 @@ const DAY_MS = 86_400_000
 
 export const isWaiting = (s: AgentState): s is 'blocked' | 'waiting' => s === 'blocked' || s === 'waiting'
 
-export type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; path?: string; status?: { state: string; terminalCount: number } }
+export type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; path?: string; status?: { state: string; terminalCount: number; lastActivityAt?: number | null } }
 
 /** 칩에 보일 프로젝트 이름. Orca 가 준 것만 쓴다 (프로젝트 묶음 폴더처럼 주지 않으면 보이지 않는다) */
 export function projectOf(w: Pick<Workspace, 'project'>): string {
@@ -99,6 +100,8 @@ export function createCore(orca: OrcaWorkerApi) {
     touchedGen, removedWorkspaces, minor, closedOn, pinsOn, retryAfter, recentErrors, logError,
     /** 마지막으로 읽은 워크스페이스 목록이 잘리지 않았는가 (아직 못 읽었으면 거짓) */
     listedAll: false,
+    /** 마지막으로 읽은 워크스페이스 목록의 폴더들 (봇은 뺀다). 자주 연 폴더 칸이 쓴다 */
+    folders: [] as Folder[],
     /** 지난 바퀴에 못 읽은 워크스페이스. 쉬는 워크스페이스여도 다음 바퀴에 다시 읽는다: 다 읽어 내기 전에는
      *  사라진 세션의 표시를 버리지 않는데, 다시 읽지 않으면 "못 읽은 것이 없는 바퀴"가 되어 그 표시가 버려진다 */
     unread: new Set<string | null>(),

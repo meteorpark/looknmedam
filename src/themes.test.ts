@@ -7,7 +7,7 @@ import { assert, test } from 'orca/testing'
 import type { Backdrop } from './backdrop'
 import { DAM } from './characters'
 import { blend, contrast, hexOf, rgbOf, type Rgb } from './color'
-import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, parseView, pickColor, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View, type ViewLook } from './custom'
+import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, frequentSectionHtml, MODE_ROOT, parseView, pickColor, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View, type ViewLook } from './custom'
 import { LIST_LAYOUTS, type ListLayout } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { panelFile } from './panel-source'
@@ -680,18 +680,24 @@ function settingsCases(): (readonly [CustomArt | null, readonly Kind[], Size, Vi
   const PNG = 'data:image/png;base64,iVBORw0KGgo='
   const looks: (readonly [CustomArt | null, readonly Kind[], View, Prefs | null])[] = [
     [null, DEFAULT_ORDER, DEFAULT_VIEW, null],
-    [{ all: PNG }, [...DEFAULT_ORDER].reverse(), { color: 'pink', strength: 'strong' }, { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true }],
-    [{ waiting: PNG, done: PNG, folder: PNG }, DEFAULT_ORDER, { color: '#ff8800', strength: 'soft' }, { keepDays: 0, notifyWaiting: false, notifyDone: true, seenByViewing: false }]
+    [{ all: PNG }, [...DEFAULT_ORDER].reverse(), { color: 'pink', strength: 'strong' }, { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true, frequentCount: 5 }],
+    [{ waiting: PNG, done: PNG, folder: PNG }, DEFAULT_ORDER, { color: '#ff8800', strength: 'soft' }, { keepDays: 0, notifyWaiting: false, notifyDone: true, seenByViewing: false, frequentCount: 0 }]
   ]
   return LANGS.flatMap((lang) => SIZES.flatMap((size) => LIST_LAYOUTS.flatMap((layout) => looks.map(([custom, order, view, prefs]) => [custom, order, size, view, prefs, lang, layout] as const))))
 }
 
-test('설정 화면: 테마 칸을 뺀 나머지는 0.27 의 HTML 과 한 자도 다르지 않다', () => {
+test('설정 화면: 테마 칸과 자주 연 폴더 칸(#34)을 뺀 나머지는 0.27 의 HTML 과 한 자도 다르지 않다', () => {
   // 0.27.0(bef2894)의 settingsHtml 을 아래 144가지로 불러 이은 것(2,525,250자)의 해시. 다른 칸의 HTML 을 바꾸면 여기서 걸린다
   const BASE = '460d0aeab65fc37a01fce2e2f50cc9608b34be4bca9eb6e8faf1a057e81eaf7d'
   const cases = settingsCases()
   assert.equal(cases.length, 144)
-  const digest = (html: (args: (typeof cases)[number]) => string): string => cases.reduce((hash, args) => hash.update(html(args)), createHash('sha256')).digest('hex')
+  const old = (html: string, [, , , , prefs, lang]: (typeof cases)[number]): string => {
+    if (!prefs) return html
+    const added = frequentSectionHtml(prefs.frequentCount, lang)
+    assert.equal(html.split(added).length, 2) // 한 번만 들어 있다
+    return html.replace(added, '')
+  }
+  const digest = (html: (args: (typeof cases)[number]) => string): string => cases.reduce((hash, args) => hash.update(old(html(args), args)), createHash('sha256')).digest('hex')
   // 테마를 넘기지 않을 때, 그리고 패널이 기본 테마에서 넘기는 것(빈 테마 칸, 지금까지의 담이)일 때
   assert.equal(digest((args) => settingsHtml(...args)), BASE)
   assert.equal(digest((args) => settingsHtml(...args, { section: '', dams: lookOf(NO_THEME, DEFAULT_PICK, null).dams })), BASE)

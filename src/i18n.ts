@@ -141,6 +141,14 @@ type Messages = {
   closedTitle: string
   /** 닫은 세션이 없을 때 칸 안의 안내 */
   closedEmpty: string
+  /** 자주 연 폴더 칸 (#34)과 그 설정. 풍선 도움말에는 누르면 갈 워크스페이스 이름을 넣는다 */
+  frequentTitle: string
+  frequentLabel: string
+  frequentHint: string
+  frequentLess: string
+  frequentMore: string
+  frequentTip: (workspace: string) => string
+  frequentFailed: string
   reopen: string
   reopenTip: string
   reopening: string
@@ -335,6 +343,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: 'Can be frequent with many sessions.',
     closedTitle: 'Recently closed',
     closedEmpty: 'Close an agent tab and you can reopen it here for a day',
+    frequentTitle: 'Frequent folders',
+    frequentLabel: 'Folders to show',
+    frequentHint: 'The folders you open most, under Recently closed. 0 hides them.',
+    frequentLess: 'One folder fewer',
+    frequentMore: 'One folder more',
+    frequentTip: (w) => `Click to go to this workspace: ${w}`,
+    frequentFailed: 'Could not go to that folder.',
     reopen: '↻ Reopen',
     reopenTip: 'Continue this conversation in a new tab',
     reopening: 'Opening…',
@@ -505,6 +520,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: '세션이 많으면 자주 올 수 있어요.',
     closedTitle: '최근에 닫은 세션',
     closedEmpty: '에이전트 탭을 닫으면 하루 동안 여기서 다시 열 수 있습니다',
+    frequentTitle: '자주 연 폴더',
+    frequentLabel: '보여 줄 개수',
+    frequentHint: '자주 여는 폴더를 최근에 닫은 세션 아래에 보여 줘요. 0이면 숨겨요.',
+    frequentLess: '하나 줄이기',
+    frequentMore: '하나 늘리기',
+    frequentTip: (w) => `누르면 이 워크스페이스로 이동: ${w}`,
+    frequentFailed: '그 폴더로 이동하지 못했어요.',
     reopen: '↻ 다시 열기',
     reopenTip: '새 탭에서 이 대화를 이어서 엽니다',
     reopening: '여는 중…',
@@ -673,6 +695,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: '会话多时可能会很频繁。',
     closedTitle: '最近关闭的会话',
     closedEmpty: '关闭智能体标签页后，一天内可在这里重新打开',
+    frequentTitle: '常用文件夹',
+    frequentLabel: '显示数量',
+    frequentHint: '在“最近关闭的会话”下方显示你常打开的文件夹。设为 0 则隐藏。',
+    frequentLess: '减少一个',
+    frequentMore: '增加一个',
+    frequentTip: (w) => `点击跳转到此工作区：${w}`,
+    frequentFailed: '无法跳转到该文件夹。',
     reopen: '↻ 重新打开',
     reopenTip: '在新标签页中继续此对话',
     reopening: '正在打开…',
@@ -840,6 +869,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: 'セッションが多いと頻繁になることがあります。',
     closedTitle: '最近閉じたセッション',
     closedEmpty: 'エージェントのタブを閉じると、1日のあいだここから開き直せます',
+    frequentTitle: 'よく開くフォルダー',
+    frequentLabel: '表示する数',
+    frequentHint: 'よく開くフォルダーを「最近閉じたセッション」の下に表示します。0 にすると隠します。',
+    frequentLess: '1 つ減らす',
+    frequentMore: '1 つ増やす',
+    frequentTip: (w) => `クリックでこのワークスペースへ移動: ${w}`,
+    frequentFailed: 'そのフォルダーへ移動できませんでした。',
     reopen: '↻ もう一度開く',
     reopenTip: '新しいタブでこの会話を続けます',
     reopening: '開いています…',

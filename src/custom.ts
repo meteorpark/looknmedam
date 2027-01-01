@@ -374,27 +374,33 @@ export function orderSectionHtml(order: readonly Kind[], lang: Lang): string {
 
 /** 패널 설정 화면의 '확인함'·'보관'·'알림' 값. 워커가 플러그인 저장소(PREFS_KEY)에 갖고, 패널은 prefs.get·prefs.set 요청으로 읽고 바꾼다.
  *  0.19.x 까지는 Orca 설정(contributes.settings)에 있었다 → 워커가 시작할 때 저장소에 없으면 한 번 옮긴다.
+ *  frequentCount = 자주 연 폴더 칸에 보일 개수, 0 이면 칸을 숨긴다 (src/frequent.ts)
  *  seenByViewing = 패널을 누르지 않고 Orca 에서 직접 본 완료·멈춤도 확인함으로 내린다 (src/seen.ts) */
-export type Prefs = { keepDays: number; notifyWaiting: boolean; notifyDone: boolean; seenByViewing: boolean }
-export const PREF_KEYS = ['keepDays', 'notifyWaiting', 'notifyDone', 'seenByViewing'] as const
+export type Prefs = { keepDays: number; notifyWaiting: boolean; notifyDone: boolean; seenByViewing: boolean; frequentCount: number }
+export const PREF_KEYS = ['keepDays', 'notifyWaiting', 'notifyDone', 'seenByViewing', 'frequentCount'] as const
 export type PrefKey = (typeof PREF_KEYS)[number]
 /** 켜고 끄는 값 (설정 화면의 스위치). 화면에 나오는 순서 */
 export const TOGGLE_KEYS = ['seenByViewing', 'notifyWaiting', 'notifyDone'] as const
 export type ToggleKey = (typeof TOGGLE_KEYS)[number]
 export const PREFS_KEY = 'prefs'
 export const DEFAULT_KEEP_DAYS = 7
+export const DEFAULT_FREQUENT = 5
+export const MAX_FREQUENT = 20
 
 /** 저장값(예전 Orca 설정 값 포함) 검사:
  *  보관은 유한한 숫자일 때 0 이상 정수(아니면 7일), 승인 알림은 false 일 때만 끔, 완료 알림은 true 일 때만 켬,
+ *  자주 연 폴더는 0~20 의 정수(숫자가 아니면 5개. 0.28.0 까지 저장한 값에는 없다),
  *  Orca 에서 본 완료 확인은 false 일 때만 끔 (0.24.0 까지 저장한 값에는 없다 → 켬) */
 export function parsePrefs(v: unknown): Prefs {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
   const keep = o.keepDays
+  const frequent = o.frequentCount
   return {
     keepDays: typeof keep === 'number' && Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : DEFAULT_KEEP_DAYS,
     notifyWaiting: o.notifyWaiting !== false,
     notifyDone: o.notifyDone === true,
-    seenByViewing: o.seenByViewing !== false
+    seenByViewing: o.seenByViewing !== false,
+    frequentCount: typeof frequent === 'number' && Number.isFinite(frequent) ? stepFrequent(frequent, 0) : DEFAULT_FREQUENT
   }
 }
 
@@ -402,6 +408,9 @@ export function parsePrefs(v: unknown): Prefs {
 export function stepKeep(days: number, delta: 1 | -1): number {
   return Math.max(0, Math.floor(days) + delta)
 }
+
+/** 자주 연 폴더의 개수를 늘리거나 줄인다 (0~MAX_FREQUENT) */
+export const stepFrequent = (count: number, delta: number): number => Math.min(MAX_FREQUENT, Math.max(0, Math.floor(count) + delta))
 
 /** 설정 화면의 스위치 한 줄: 줄 전체가 스위치(role="switch") 버튼이다. 이름(줄 제목)과 설명(힌트)을 화면 낭독기가 따로 읽는다.
  *  data: 누름을 알아보는 속성 (data-…="…"), id: 제목·설명 id 의 앞 글자 */
@@ -432,8 +441,20 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   )
 }
 
-/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 테마 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 확인함 + 보관 + 알림.
- *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 확인함·보관·알림은 그리지 않는다.
+/** 설정 화면의 '자주 연 폴더' 부분: 보일 개수. −/+ 는 보관 기간과 같은 모양이다 */
+export function frequentSectionHtml(n: number, lang: Lang): string {
+  const m = t(lang)
+  const step = (delta: 1 | -1, label: string, end: boolean) =>
+    `<button type="button" data-count="${delta}" aria-label="${esc(label)}" aria-describedby="countVal"${end ? ' disabled' : ''}>${delta < 0 ? '−' : '+'}</button>`
+  return (
+    `<section aria-labelledby="frequentT"><h4 id="frequentT">${esc(m.frequentTitle)}</h4>` +
+    `<div class="opt"><span class="tx"><b id="countL">${esc(m.frequentLabel)}</b><small>${esc(m.frequentHint)}</small></span>` +
+    `<span class="num" role="group" aria-labelledby="countL">${step(-1, m.frequentLess, n <= 0)}<output id="countVal">${n}</output>${step(1, m.frequentMore, n >= MAX_FREQUENT)}</span></div></section>`
+  )
+}
+
+/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 테마 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 자주 연 폴더 + 확인함 + 보관 + 알림.
+ *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 자주 연 폴더·확인함·보관·알림은 그리지 않는다.
  *  themed: 맨 위의 테마 칸(themes.ts 의 themeSectionHtml), 지금 테마의 담이, 지금 테마가 보고 있는 곳의 색에 주는 것 */
 export function settingsHtml(
   custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang, layout: ListLayout = 'groups',
@@ -448,6 +469,6 @@ export function settingsHtml(
     viewSectionHtml(view, lang, themed.view) +
     layoutSectionHtml(layout, lang) +
     orderSectionHtml(order, lang) +
-    (prefs ? prefsSectionHtml(prefs, lang) : '')
+    (prefs ? frequentSectionHtml(prefs.frequentCount, lang) + prefsSectionHtml(prefs, lang) : '')
   )
 }

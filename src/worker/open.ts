@@ -147,6 +147,10 @@ export function createOpen(core: Core, store: Store, { publish }: List, { layout
       publish(0)
       return { ok: true }
     }
+    return openWorkspace(workspaceId)
+  }
+  /** 그 워크스페이스로 간다 (Orca 사이드바에서 누른 것과 같다) */
+  const openWorkspace = async (workspaceId: string): Promise<{ ok: boolean }> => {
     try {
       await orca.host.call('workspace.open', { workspaceId })
       return { ok: true }
@@ -156,5 +160,5 @@ export function createOpen(core: Core, store: Store, { publish }: List, { layout
     }
   }
 
-  return { openRow, toggleOrRevivePanel, openNextWaiting, moveMessage, reopenClosed, openPin }
+  return { openRow, toggleOrRevivePanel, openNextWaiting, moveMessage, reopenClosed, openPin, openWorkspace }
 }

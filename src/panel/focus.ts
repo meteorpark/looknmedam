@@ -5,7 +5,7 @@ export const dataSelector = (name: string, value: string): string =>
   `[data-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(value)}"]`
 
 /** 초점을 되살리는 버튼들의 이름 (dataset). 한 요소에 둘이 있으면 앞의 것으로 찾는다 */
-const KEPT = ['filter', 'pick', 'up', 'down', 'size', 'fold', 'layout', 'viewColor', 'viewStrength', 'keep', 'toggle', 'reopen', 'again', 'theme', 'fall', 'season', 'fit', 'veil', 'own']
+const KEPT = ['filter', 'pick', 'up', 'down', 'size', 'fold', 'layout', 'viewColor', 'viewStrength', 'keep', 'toggle', 'count', 'go', 'reopen', 'again', 'theme', 'fall', 'season', 'fit', 'veil', 'own']
 
 /** 초점이 있던 요소를 다시 그린 화면에서 찾는 선택자. 이름도 id 도 없으면 null */
 export function focusSelector(el: { id: string; dataset: Record<string, string | undefined> } | null): string | null {

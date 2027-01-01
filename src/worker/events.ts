@@ -22,7 +22,7 @@ export function listenEvents(
   core: Core, store: Store, parts: { boot: Boot; list: List; tabs: Tabs; screens: Screens; rows: Rows; seen: Seen; prefs: Prefs; sync: Sync }
 ): void {
   const { orca, rows, workspaceInfo, paneAlias, paneHeard, sessionAlias, touchedGen, removedWorkspaces, knowSession, logError } = core
-  const { chatPanes, dropClosed, savePanes, saveDismissed, saveStops } = store
+  const { chatPanes, countVisit, dropClosed, savePanes, saveDismissed, saveStops } = store
   const { boot, screens, prefs } = parts
   const { publish } = parts.list
   const { apply, mainVerdicts } = parts.rows
@@ -96,14 +96,15 @@ export function listenEvents(
     void refreshPreviews()
     watchWaits()
   })
-  orca.events.on('workspace.changed', (e: { context: { workspaceId?: string; terminals: { id: string }[] } | null }) => {
+  orca.events.on('workspace.changed', (e: { context: { workspaceId?: string; displayName?: string; terminals: { id: string }[] } | null }) => {
     syncSoon()
     // 보고 있는 워크스페이스가 바뀌었을 때만 패널에 바로 알린다 (탭 제목·순서만 바뀐 이벤트는 건너뜀)
-    const next: Focus = e.context && { workspaceId: e.context.workspaceId, terminals: e.context.terminals.map((x) => ({ id: x.id })) }
+    const next: Focus = e.context && { workspaceId: e.context.workspaceId, name: e.context.displayName, terminals: e.context.terminals.map((x) => ({ id: x.id })) }
     const sig = (f: Focus) => JSON.stringify(f && [f.workspaceId ?? null, f.terminals.map((x) => x.id).sort()])
     if (sig(next) === sig(core.focus)) return
     core.focus = next
     core.focusAt = mono()
+    countVisit()
     if (core.ready) publish(0) // 첫 sync 전에는 목록이 비어 있다. 그 뒤의 publish() 가 focus 를 읽어 here 를 붙인다
     seenCheck() // 떠난 워크스페이스에서 보고 있던 완료를 내리고, 새로 온 곳의 완료는 머문 뒤에 내린다
     layoutNow() // 새로 본 워크스페이스의 앞 탭 (빠른 확인도 다시 시작한다)

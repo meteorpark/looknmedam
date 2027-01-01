@@ -1,6 +1,7 @@
 // 전체 다시 읽기(sync): 모든 워크스페이스의 에이전트를 읽어 목록을 맞춘다
 import type { HostResult } from 'orca/host'
 import { liveClosed } from '../closed'
+import { foldersOf } from '../frequent'
 import type { Row } from '../sessions'
 import type { Candidate, Closing } from './closing'
 import { isBotPath, isWaiting, projectOf, type Core, type Workspace } from './core'
@@ -28,7 +29,7 @@ export function createSync(
   core: Core, store: Store, parts: { pins: Pins; list: List; tabs: Tabs; screens: Screens; rows: Rows; seen: Seen; closing: Closing; titles: Titles; prefs: Prefs }, boot: Promise<void>
 ) {
   const { orca, rows, names, projects, projectIds, bots, workspaceInfo, sessionAlias, lastSession, sessionAt, sessionUnsure, knowSession, touchedGen, removedWorkspaces, minor, logError } = core
-  const { settleMarks, dropClosed, saveDismissed, saveHidden, saveStops, savePanes, saveClosed, unloaded, turned, judged, load } = store
+  const { settleMarks, dropClosed, saveDismissed, saveHidden, saveStops, savePanes, saveClosed, countVisit, unloaded, turned, judged, load } = store
   const { tabs, screens } = parts
   const { openedPins, checkOpenedPins, refreshPins } = parts.pins
   const { publish } = parts.list
@@ -66,6 +67,8 @@ export function createSync(
       if (w.projectId) projectIds.set(w.id, w.projectId)
       if (isBotPath(w.path)) bots.add(w.id)
     }
+    core.folders = foldersOf(workspaces, (w) => bots.has(w.id))
+    countVisit()
     // 최근에 닫은 세션: 하루가 지난 것과, 지운 워크스페이스의 것(다시 열 곳이 없다)은 뺀다
     store.closed = liveClosed(store.closed, Date.now()).filter((c) => !core.listedAll || names.has(c.workspaceId))
   }
