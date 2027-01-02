@@ -10,6 +10,7 @@ import { startBoot } from './worker/boot'
 import { createClosing } from './worker/closing'
 import { createCore } from './worker/core'
 import { listenEvents } from './worker/events'
+import { createFolders } from './worker/folders'
 import { createList } from './worker/list'
 import { createOpen } from './worker/open'
 import { createPins } from './worker/pins'
@@ -33,7 +34,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const core = createCore(orca)
   const store = createStore(core)
   const pins = createPins(core, store)
-  const list = createList(core, store, pins)
+  const folders = createFolders(core)
+  const list = createList(core, store, pins, folders)
   const prefs = createPrefs(core, list, { boot: () => boot.done, seenCheck: () => seen.seenCheck() })
   const tabs = createTabs(core, store, list, { syncSoon: () => sync.syncSoon(), seenCheck: () => seen.seenCheck(), seenBreak: () => seen.seenBreak() })
   const screens = createScreens(core, list)
@@ -42,11 +44,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   const closing = createClosing(core, store)
   const titles = createTitles(core, list)
   const boot = startBoot(core, store, prefs)
-  const sync = createSync(core, store, { pins, list, tabs, screens, rows, seen, closing, titles, prefs }, boot.done)
+  const sync = createSync(core, store, { pins, list, tabs, screens, rows, seen, closing, titles, prefs, folders }, boot.done)
   const open = createOpen(core, store, list, tabs, rows, pins, sync)
 
   listenEvents(core, store, { boot, list, tabs, screens, rows, seen, prefs, sync })
-  answerPanel(core, store, { boot, pins, list, tabs, rows, prefs, open, sync })
+  answerPanel(core, store, { boot, pins, list, tabs, rows, prefs, open, sync, folders })
 
   // 단축키·팔레트: 승인 대기 세션으로 바로 가기
   orca.commands.register('looknmedam.nextWaiting', async () => open.moveMessage(await open.openNextWaiting()))

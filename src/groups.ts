@@ -2,6 +2,7 @@
 // 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일은 panel/list.ts, 저장은 panel/look.ts 가 한다.
 import { DAM, type Art } from './characters'
 import { chipHtml, choiceHtml, esc, ICON_CHECKS, listItems, markHtml } from './chips'
+import type { FolderPlaces } from './folders'
 import { t, type Lang } from './i18n'
 import { pinnedKeys, type PinView } from './pins'
 import { categoryOf, countByCategory, isBackground, matches, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -195,6 +196,13 @@ export function groupKey(row: Row): string {
   return row.workspaceId ? WORKSPACE + row.workspaceId : `n:${JSON.stringify([row.project?.trim() ?? '', row.workspaceName])}`
 }
 
+/** 묶음 key 가 가리키는 Orca 의 것: 프로젝트(p:)나 워크스페이스(w:)와 그 id. 이름으로 나눈 묶음(id 를 모른다)은 null */
+export function groupTarget(key: string): { kind: 'project' | 'workspace'; id: string } | null {
+  if (key.startsWith(PROJECT)) return { kind: 'project', id: key.slice(PROJECT.length) }
+  if (key.startsWith(WORKSPACE)) return { kind: 'workspace', id: key.slice(WORKSPACE.length) }
+  return null
+}
+
 /** 묶음(폴더)의 이름 하나: 프로젝트 이름, 프로젝트가 없으면 워크스페이스 이름. 이름을 아직 모르는 줄이 섞여 있을 수 있어 아는 줄의 것을 쓴다 */
 export function groupName(rows: readonly Row[], fallback: string): string {
   const first = (name: (r: Row) => string | undefined) => rows.map((r) => name(r)?.trim()).find(Boolean)
@@ -304,9 +312,25 @@ export function tipAbove(rowTop: number, rowBottom: number, tipHeight: number, v
   return below < tipHeight && rowTop - gap > below
 }
 
+/** 폴더 줄에 붙일 실제 경로 (#28). places: 묶음 key → 자리 (워커가 준다), mac: 여는 키가 ⌘ 인가 (아니면 Ctrl) */
+export type FolderTips = { places: FolderPlaces; mac: boolean }
+export const NO_TIPS: FolderTips = { places: {}, mac: false }
+
+/** 폴더 줄의 풍선 도움말과 표시. 줄에는 지금처럼 이름만 보이고, 실제 경로는 도움말에만 있다 (#28).
+ *  자리를 알면: 첫 줄에 경로, 둘째 줄에 여는 법(이 컴퓨터의 폴더)이나 열 수 없는 까닭(다른 컴퓨터의 폴더). data-place 로 열 수 있는지 가른다.
+ *  커서를 올리면 title 이 뜨고, 키보드 초점에는 title 이 뜨지 않으므로 패널 CSS 가 같은 글을 줄 아래에 띄운다 (.gh[data-place]).
+ *  자리를 모르면 0.28 까지처럼 이름만 */
+function placeAttrs(key: string, name: string, lang: Lang, tips: FolderTips): string {
+  const m = t(lang)
+  const place = Object.hasOwn(tips.places, key) ? tips.places[key] : undefined
+  if (!place) return ` title="${esc(name)}"`
+  const how = place.open ? m.folderOpenHint(tips.mac ? '⌘' : 'Ctrl') : m.folderElsewhere
+  return ` title="${esc(`${place.path}\n${how}`)}" data-place="${place.open ? 'open' : 'far'}"${place.open ? ` aria-keyshortcuts="${tips.mac ? 'Meta' : 'Control'}+Enter"` : ''}`
+}
+
 /** 묶음 머리 줄: 폴더 그림(접기 표시를 겸한다) · 폴더 이름(groupName) · 상태별 알약(상태 글자와 개수, 사용자 순서).
  *  알약의 색 점(<i>)은 좁아서 점으로 줄였을 때만 보인다 (패널 CSS 의 .gh.dots, fitCounts) */
-function headHtml(g: Group, name: string, lang: Lang, order: readonly Kind[], folder: Art): string {
+function headHtml(g: Group, name: string, lang: Lang, order: readonly Kind[], folder: Art, tips: FolderTips): string {
   const m = t(lang)
   const c = countByCategory(g.rows)
   // 화면 낭독기에는 이름 뒤에 ", 완료 2, 작업 중 1" 로 이어 읽힌다 (쉼표는 화면에 안 보임)
@@ -314,7 +338,7 @@ function headHtml(g: Group, name: string, lang: Lang, order: readonly Kind[], fo
     `<span class="t-${k}" title="${esc(`${m.state[k]} ${c[k]}`)}"><i></i><span class="sr">, </span><span class="gl">${esc(m.state[k])} </span>${c[k]}</span>`
   ).join('')
   return (
-    `<button class="gh${g.here ? ' here' : ''}" type="button" data-fold="${esc(g.key)}" aria-expanded="${g.open}" title="${esc(name)}">` +
+    `<button class="gh${g.here ? ' here' : ''}" type="button" data-fold="${esc(g.key)}" aria-expanded="${g.open}"${placeAttrs(g.key, name, lang, tips)}>` +
     folderHtml(folder[faceKind(g.rows, order)], g.bot) +
     `<span class="gx"><span class="gn">${g.bot ? '<span class="sr">bot </span>' : ''}<b class="gw">${esc(name)}</b>${g.here ? `<span class="sr"> (${esc(m.viewingInside)})</span>` : ''}</span>` +
     `<span class="gc">${counts}</span></span></button>`
@@ -416,11 +440,12 @@ export const FOLD_BUTTONS = { foldBots: true, foldAll: false } as const
 
 /** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로.
  *  folder: 묶음 머리 줄의 폴더에 넣을 그림 (상태마다. 패널이 folderArtOf 로 고른다).
- *  pins: 책갈피. undefined 면 책갈피를 쓸 수 없는 Orca 라 칸이 없고, null 이면 저장해 둔 것을 못 읽었다. opening: 지금 이어 여는 책갈피의 세션 */
+ *  pins: 책갈피. undefined 면 책갈피를 쓸 수 없는 Orca 라 칸이 없고, null 이면 저장해 둔 것을 못 읽었다. opening: 지금 이어 여는 책갈피의 세션.
+ *  tips: 폴더 줄의 실제 경로 (#28) */
 export function listEntries(
   sorted: readonly Row[], counts: Counts, filter: Category, now: number, art: Art, lang: Lang,
   layout: ListLayout, folds: Folds, order: readonly Kind[], folder: Art = DAM_FOLDER,
-  pins?: readonly PinView[] | null, opening: string | null = null
+  pins?: readonly PinView[] | null, opening: string | null = null, tips: FolderTips = NO_TIPS
 ): Entry[] {
   const m = t(lang)
   const chip = (r: Row): Entry => ({ key: `chip:${r.key}`, html: chipHtml(r, now, art, lang) })
@@ -463,7 +488,7 @@ export function listEntries(
     out.push({ key, html: titleHtml(title, mine.length, buttons + `<button id="${button}" type="button">${esc(anyOpen(mine) ? m.foldAll : m.unfoldAll)}</button>`) })
     for (const g of mine) {
       const name = groupName(g.rows, m.currentWorkspace)
-      out.push({ key: `head:${g.key}`, html: headHtml(g, name, lang, order, folder) })
+      out.push({ key: `head:${g.key}`, html: headHtml(g, name, lang, order, folder, tips) })
       if (g.open) for (const r of g.rows) out.push({ key: `kid:${r.key}`, html: `<div class="kid">${chipHtml(r, now, art, lang, name)}</div>` })
     }
   }

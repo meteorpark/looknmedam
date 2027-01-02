@@ -81,12 +81,15 @@ function fitTitles(): void {
   }
 }
 
-/** '완료 모두 확인'의 설명이 떠 있으면 보이는 영역에서 잘리지 않는 쪽에 둔다 (tipAbove). 자리가 있으면 늘 아래쪽이다 */
+/** 떠 있는 설명을 보이는 영역에서 잘리지 않는 쪽에 둔다 (tipAbove). 자리가 있으면 늘 아래쪽이다.
+ *  '완료 모두 확인'의 설명, 그리고 키보드 초점이 있는 폴더 줄의 실제 경로 (#28. 다시 그리면 머리 줄의 class 가 처음으로 돌아가므로 그릴 때마다 다시 고른다) */
 export function placeTip(): void {
+  const up = (el: HTMLElement, row: DOMRect) =>
+    el.classList.toggle('up', tipAbove(row.top, row.bottom, parseFloat(getComputedStyle(el, '::after').height), document.documentElement.clientHeight))
   const b = document.getElementById('dismissAll')
-  if (!b?.matches(':hover, :focus-visible')) return
-  const row = (b.parentElement as HTMLElement).getBoundingClientRect()
-  b.classList.toggle('up', tipAbove(row.top, row.bottom, parseFloat(getComputedStyle(b, '::after').height), document.documentElement.clientHeight))
+  if (b?.matches(':hover, :focus-visible')) up(b, (b.parentElement as HTMLElement).getBoundingClientRect())
+  const head = document.activeElement
+  if (head instanceof HTMLElement && head.matches('.gh[data-place]:focus-visible')) up(head, head.getBoundingClientRect())
 }
 for (const type of ['mouseover', 'focusin', 'scroll', 'resize']) window.addEventListener(type, placeTip, { capture: true, passive: true })
 

@@ -1,12 +1,15 @@
 // 패널의 뼈대를 화면에 올리고, 요소를 찾고 고쳐 쓰는 도구. 이 파일을 가져다 쓰는 쪽은 뼈대가 이미 있다고 보아도 된다
 import { shellHtml } from '../chips'
 import { langOf, t } from '../i18n'
+import { osOf } from '../report'
 import { dataSelector } from './focus'
 import { STYLE } from './style'
 
 /** Orca UI 언어 (en·ko·zh·ja, 그 밖은 영어) */
 export const lang = langOf(orca.locale)
 export const m = t(lang)
+/** macOS 인가 (폴더 줄을 여는 키가 ⌘ 이다. 그 밖은 Ctrl) */
+export const mac = osOf(navigator.userAgent) === 'macOS'
 document.documentElement.lang = lang
 
 document.head.insertAdjacentHTML('beforeend', `<style>${STYLE}</style>`)
