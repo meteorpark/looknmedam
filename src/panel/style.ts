@@ -386,9 +386,10 @@ html.dark .th i span { background-image:var(--im-d); } .th i span.rep { backgrou
 
 // 폴더 줄의 실제 경로 (#28). 커서를 올리면 칩처럼 기본 풍선 도움말(title)로 뜬다. 키보드 초점에는 title 이 뜨지 않으므로
 // 같은 글(경로, 줄을 바꿔 여는 법)을 줄 아래에 띄운다. 긴 경로는 줄 너비에서 줄을 바꾸고, 아래 줄을 누르는 것을 막지 않는다.
-// 앞의 규칙을 건드리지 않게 맨 뒤에 둔다: 경로를 아는 폴더 줄(data-place)에 키보드 초점이 있을 때만 걸린다
-const PLACES = `.gh[data-place]:focus-visible::after { content:attr(title); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:var(--r); background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none; }
-.gh.up[data-place]:focus-visible::after { top:auto; bottom:calc(100% + 4px); }
+// 앞의 규칙을 건드리지 않게 맨 뒤에 둔다: 경로를 아는 폴더 줄과 자주 연 폴더의 줄(data-place)에 키보드 초점이 있을 때만 걸린다
+const PLACES = `.cl-head[data-place] { position:relative; }
+.gh[data-place]:focus-visible::after, .cl-head[data-place]:focus-visible::after { content:attr(title); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:var(--r); background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none; }
+.gh.up[data-place]:focus-visible::after, .cl-head.up[data-place]:focus-visible::after { top:auto; bottom:calc(100% + 4px); }
 `
 
 export const STYLE = COLORS + LAYOUT + THEMED + PLACES

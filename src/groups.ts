@@ -319,13 +319,14 @@ export const NO_TIPS: FolderTips = { places: {}, mac: false }
 /** 폴더 줄의 풍선 도움말과 표시. 줄에는 지금처럼 이름만 보이고, 실제 경로는 도움말에만 있다 (#28).
  *  자리를 알면: 첫 줄에 경로, 둘째 줄에 여는 법(이 컴퓨터의 폴더)이나 열 수 없는 까닭(다른 컴퓨터의 폴더). data-place 로 열 수 있는지 가른다.
  *  커서를 올리면 title 이 뜨고, 키보드 초점에는 title 이 뜨지 않으므로 패널 CSS 가 같은 글을 줄 아래에 띄운다 (.gh[data-place]).
- *  자리를 모르면 0.28 까지처럼 이름만 */
-function placeAttrs(key: string, name: string, lang: Lang, tips: FolderTips): string {
+ *  자리를 모르면 0.28 까지처럼 이름만.
+ *  go: 그냥 눌렀을 때 하는 일 (자주 연 폴더의 줄, src/frequent.ts). 그 줄은 긴 이름이 잘리므로 이름도 함께 적는다 */
+export function placeAttrs(key: string, name: string, lang: Lang, tips: FolderTips, go?: string): string {
   const m = t(lang)
   const place = Object.hasOwn(tips.places, key) ? tips.places[key] : undefined
-  if (!place) return ` title="${esc(name)}"`
+  if (!place) return ` title="${esc(go ? `${name}\n${go}` : name)}"`
   const how = place.open ? m.folderOpenHint(tips.mac ? '⌘' : 'Ctrl') : m.folderElsewhere
-  return ` title="${esc(`${place.path}\n${how}`)}" data-place="${place.open ? 'open' : 'far'}"${place.open ? ` aria-keyshortcuts="${tips.mac ? 'Meta' : 'Control'}+Enter"` : ''}`
+  return ` title="${esc((go ? [name, place.path, go, how] : [place.path, how]).join('\n'))}" data-place="${place.open ? 'open' : 'far'}"${place.open ? ` aria-keyshortcuts="${tips.mac ? 'Meta' : 'Control'}+Enter"` : ''}`
 }
 
 /** 묶음 머리 줄: 폴더 그림(접기 표시를 겸한다) · 폴더 이름(groupName) · 상태별 알약(상태 글자와 개수, 사용자 순서).

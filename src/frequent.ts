@@ -2,6 +2,7 @@
 // 플러그인 API(Application Programming Interface, host API 1.10)에는 폴더를 연 횟수가 없다 → 보고 있는 워크스페이스가 바뀔 때마다(workspace.changed) 워커가 스스로 센다.
 // 여기는 순수 함수만 둔다. 언제 세고 저장하는지는 src/worker/store.ts
 import { esc, sectionHead } from './chips'
+import { NO_TIPS, placeAttrs, type FolderTips } from './groups'
 import { t, type Lang } from './i18n'
 
 /** 폴더 하나를 연 기록. 이름과 경로는 적지 않는다 (보일 때 Orca 의 지금 목록에서 찾는다) */
@@ -79,8 +80,8 @@ export function foldersOf(workspaces: readonly Listed[], isBot: (w: Listed) => b
   return [...out.values()]
 }
 
-/** 칸의 한 줄. 줄에는 폴더 이름만 보이고, 누르면 갈 워크스페이스의 이름은 (잘린 폴더 이름과 함께) 풍선 도움말에 둔다 */
-export type FrequentFolder = { name: string; workspaceId: string; workspaceName: string }
+/** 칸의 한 줄. key 는 폴더(folderKey): 실제 경로를 찾고 여는 데 쓴다. 줄에는 폴더 이름만 보이고, 누르면 갈 워크스페이스의 이름은 (잘린 폴더 이름과 함께) 풍선 도움말에 둔다 */
+export type FrequentFolder = { key: string; name: string; workspaceId: string; workspaceName: string }
 
 /** 보일 폴더 count 개: 센 것이 있는 폴더를 점수 순으로, 모자라면 Orca 가 알려 준 마지막 활동이 최근인 폴더로 채운다 (설치한 첫날에도 비지 않게).
  *  한 번도 쓴 적이 없는 폴더는 넣지 않는다. 지금 Orca 에 없는 폴더도 보이지 않는다 (기록은 남아, 끊긴 SSH 가 다시 이어지면 돌아온다) */
@@ -90,22 +91,23 @@ export function frequentFolders(folders: readonly Folder[], visits: readonly Vis
     .map((f) => {
       const visit = byKey.get(f.key)
       const latest = f.workspaces.reduce((a, b) => (b.at > a.at ? b : a))
-      return { name: f.name, score: visit ? scoreAt(visit, now) : 0, at: latest.at, go: f.workspaces.find((w) => w.id === visit?.workspaceId) ?? latest }
+      return { key: f.key, name: f.name, score: visit ? scoreAt(visit, now) : 0, at: latest.at, go: f.workspaces.find((w) => w.id === visit?.workspaceId) ?? latest }
     })
     .filter((x) => x.score > 0 || x.at > 0)
     .sort((a, b) => b.score - a.score || b.at - a.at)
     .slice(0, count)
-    .map(({ name, go }) => ({ name, workspaceId: go.id, workspaceName: go.name }))
+    .map(({ key, name, go }) => ({ key, name, workspaceId: go.id, workspaceName: go.name }))
 }
 
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
 
-/** '최근에 닫은 세션' 아래의 '자주 연 폴더' 칸. 보일 폴더가 없으면 '' (설정에서 0개로 두었거나 아직 연 것이 없다). 모양은 닫은 세션 칸의 것을 그대로 쓴다 */
-export function frequentHtml(list: readonly FrequentFolder[] | undefined, open: boolean, lang: Lang): string {
+/** '최근에 닫은 세션' 아래의 '자주 연 폴더' 칸. 보일 폴더가 없으면 '' (설정에서 0개로 두었거나 아직 연 것이 없다). 모양은 닫은 세션 칸의 것을 그대로 쓴다.
+ *  tips: 실제 경로 (#28). 목록의 폴더 줄처럼 도움말에 보이고, 이 컴퓨터의 폴더면 ⌘/Ctrl+클릭으로 연다 */
+export function frequentHtml(list: readonly FrequentFolder[] | undefined, open: boolean, lang: Lang, tips: FolderTips = NO_TIPS): string {
   if (!list?.length) return ''
   const m = t(lang)
   const rows = list.map((f) =>
-    `<button class="cl-head" type="button" style="min-height:24px" data-go="${esc(f.workspaceId)}" title="${esc(`${f.name}\n${m.frequentTip(f.workspaceName)}`)}">${ICON_FOLDER}<span class="cl-name">${esc(f.name)}</span></button>`
+    `<button class="cl-head" type="button" style="min-height:24px" data-go="${esc(f.workspaceId)}" data-folder="${esc(f.key)}"${placeAttrs(f.key, f.name, lang, tips, m.frequentTip(f.workspaceName))}>${ICON_FOLDER}<span class="cl-name">${esc(f.name)}</span></button>`
   ).join('')
   return `<div class="cl-sec">${sectionHead('frequent', m.frequentTitle, list.length, open)}${open ? `<div id="frequentList" class="cl-list">${rows}</div>` : ''}</div>`
 }

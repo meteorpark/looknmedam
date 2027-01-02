@@ -73,13 +73,36 @@ test('폴더 경로: 프로젝트 폴더는 프로젝트의 폴더, 워크스페
   await worker.deactivate()
 })
 
+test('자주 연 폴더(#34): 세션이 없는 폴더도 실제 경로를 함께 보내고, 그 경로로 연다. 칸에도 목록에도 없는 폴더의 것은 보내지 않는다', async () => {
+  reset()
+  const h = host({})
+  const worker = await mountWorker(main, { host: h })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows, [])
+  assert.deepEqual(snap.frequent?.map((f) => f.key).sort(), ['p:api', 'p:shop', 'w:w3'])
+  assert.deepEqual(snap.folders, {
+    'p:shop': { path: '/Users/me/code/shop', open: true },
+    'w:w3': { path: '/Users/me/notes', open: true },
+    'p:api': { path: '/home/me/api', open: false }
+  })
+  assert.ok(!JSON.stringify(snap.frequent).includes('/Users/me'))
+  assert.deepEqual(await worker.request('folder.open', { key: 'p:shop' }), { ok: true })
+  assert.deepEqual(opened, ['/Users/me/code/shop'])
+  await worker.request('prefs.set', { key: 'frequentCount', value: 0 })
+  snap = await worker.request('sessions.get')
+  assert.equal('folders' in snap, false)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
 test('폴더 경로: 프로젝트 목록은 다시 읽을 때마다 묻지 않고, 처음 보는 프로젝트가 생겼을 때 다시 묻는다', async () => {
   reset()
   const agents: Agents = { w1: [agent('t1')] }
   let projects = PROJECTS.projects.slice(0, 1)
   const h = host(agents, { 'project.list': () => ({ projects, truncated: false }) })
   const worker = await mountWorker(main, { host: h })
-  assert.deepEqual((await worker.request('sessions.get')).folders, { 'p:shop': { path: '/Users/me/code/shop', open: true } })
+  // w3 은 세션이 없지만 자주 연 폴더 칸에 보인다
+  assert.deepEqual((await worker.request('sessions.get')).folders, { 'p:shop': { path: '/Users/me/code/shop', open: true }, 'w:w3': { path: '/Users/me/notes', open: true } })
   assert.equal(calls(h, 'project.list'), 1)
   await worker.request('sessions.refresh')
   await worker.request('sessions.refresh')

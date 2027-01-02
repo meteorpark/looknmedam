@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "looknmedam",
   "name": "Looknme Dam",
-  "version": "0.28.0",
-  "description": "See which agent sessions in every Orca workspace need your approval, failed or just finished, as character chips, one folder per project and one per bot. Pin the ones you come back to with a bow, and dress the panel in a theme or your own picture. Get notified when an agent waits, jump to it, and reopen a session you closed. English, Korean, Chinese and Japanese.",
+  "version": "0.29.0",
+  "description": "See which agent sessions in every Orca workspace need your approval, failed or just finished, as character chips, one folder per project and one per bot. Pin the ones you come back to with a bow, and dress the panel in a theme or your own picture. Get notified when an agent waits, jump to it, and reopen a session you closed. Go back to the folders you open most, see where a folder is on your disk and open it. English, Korean, Chinese and Japanese.",
   "author": { "name": "meteorpark", "url": "https://github.com/meteorpark" },
   "license": "MIT",
   "repository": "https://github.com/meteorpark/looknmedam",
@@ -13,8 +13,8 @@
   "screenshots": [
     { "path": "assets/screenshot-light.png", "alt": "Panel with approval and stopped sessions under Your turn, pinned sessions under Bookmarks, bot folders above project folders, and a recently closed session", "caption": "One glance, every agent", "theme": "light" },
     { "path": "assets/where.png", "alt": "Where to find it: the bell icon in Orca's right sidebar opens the panel, and the status bar item jumps to the oldest approval", "caption": "Bell in the sidebar, count in the status bar", "theme": "light" },
+    { "path": "assets/screenshot-folders.png", "alt": "The panel with project folders, a recently closed session and the Frequent folders list, where the focused folder shows its path and how to open it", "caption": "See where a folder is, and open it", "theme": "light" },
     { "path": "assets/screenshot-themes.png", "alt": "The panel in six themes: Cherry blossom, First snow, Knit, Fireside, Pixel and My picture", "caption": "Pick a theme, or use your own picture", "theme": "light" },
-    { "path": "assets/screenshot-dark.png", "alt": "The same panel in a dark Orca theme", "caption": "Follows your Orca theme", "theme": "dark" },
     { "path": "assets/screenshot-settings.png", "alt": "Settings: the themes with a small preview each, and your own character for every state or per state", "caption": "Your theme, your character", "theme": "light" },
     { "path": "assets/screenshot-ko.png", "alt": "The panel in Korean", "caption": "English, Korean, Chinese and Japanese", "theme": "light" }
   ],

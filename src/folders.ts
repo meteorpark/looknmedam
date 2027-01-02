@@ -36,11 +36,10 @@ export function placeOfGroup(key: string, projects: ReadonlyMap<string, FolderPl
   return target ? (target.kind === 'project' ? projects : workspaces).get(target.id) : undefined
 }
 
-/** 목록에 보이는 줄들의 폴더마다 자리. 아는 것만 넣는다 (모르는 폴더 줄은 지금처럼 이름만 보인다) */
-export function folderPlaces(rows: readonly Row[], projects: ReadonlyMap<string, FolderPlace>, workspaces: ReadonlyMap<string, FolderPlace>): Record<string, FolderPlace> {
+/** 목록에 보이는 줄들의 폴더마다 자리. 아는 것만 넣는다 (모르는 폴더 줄은 지금처럼 이름만 보인다). more: 줄이 없어도 보이는 폴더의 묶음 key (자주 연 폴더 칸) */
+export function folderPlaces(rows: readonly Row[], projects: ReadonlyMap<string, FolderPlace>, workspaces: ReadonlyMap<string, FolderPlace>, more: readonly string[] = []): Record<string, FolderPlace> {
   const out = new Map<string, FolderPlace>()
-  for (const r of rows) {
-    const key = groupKey(r)
+  for (const key of [...rows.map(groupKey), ...more]) {
     if (out.has(key)) continue
     const place = placeOfGroup(key, projects, workspaces)
     if (place) out.set(key, place)

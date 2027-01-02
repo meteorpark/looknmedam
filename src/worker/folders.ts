@@ -55,8 +55,8 @@ export function createFolders(core: Core) {
     unknown = new Set([...wanted].filter((id) => !projects.has(id)))
   }
 
-  /** 목록에 보이는 줄들의 폴더마다 자리 (묶음 key → 자리) */
-  const places = (list: readonly Row[]): Record<string, FolderPlace> => folderPlaces(list, projects, workspaces)
+  /** 목록에 보이는 줄들의 폴더와 자주 연 폴더(more)마다 자리 (묶음 key → 자리) */
+  const places = (list: readonly Row[], more: readonly string[]): Record<string, FolderPlace> => folderPlaces(list, projects, workspaces, more)
 
   /** 그 폴더 줄의 폴더를 이 컴퓨터의 파일 관리자로 연다. 경로는 패널이 보낸 것이 아니라 Orca 가 알려 준 것만 쓴다 */
   const open = async (key: unknown): Promise<OpenResult> => {

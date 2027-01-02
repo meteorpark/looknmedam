@@ -59,7 +59,7 @@ function render(): void {
     fitHeads()
   }
   if (loaded) setHtml($('upd'), state.update ? updateHtml(state.update, lang) : '')
-  if (loaded) setHtml($('closed'), closedHtml(state.closed, state.closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }) + frequentHtml(state.frequent, state.frequentOpen, lang))
+  if (loaded) setHtml($('closed'), closedHtml(state.closed, state.closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }) + frequentHtml(state.frequent, state.frequentOpen, lang, { places: state.folders, mac }))
   rowsShown = state.rows
   placeDecor() // 목록의 길이가 바뀌었을 수 있다
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
@@ -205,7 +205,7 @@ document.addEventListener('keydown', (ev) => {
     return
   }
   if (t.closest?.('[data-dismiss], [data-hide], [data-pin]')) return // ✓·×·리본 버튼은 버튼 자체의 click 으로 처리
-  // ⌘/Ctrl+Enter: 초점이 있는 폴더 줄의 폴더를 연다 (접지 않는다). 그냥 Enter·Space 는 버튼 자체의 click 으로 접고 편다
+  // ⌘/Ctrl+Enter: 초점이 있는 폴더 줄이나 자주 연 폴더의 폴더를 연다. 그냥 Enter·Space 는 버튼 자체의 click 으로 접고 펴거나 그 워크스페이스로 간다
   if (ev.key === 'Enter' && folderClick(ev)) {
     ev.preventDefault()
     return

@@ -99,27 +99,27 @@ test('머리 줄: 여는 키는 macOS 는 ⌘, 그 밖은 Ctrl 이고, 네 언�
   for (const lang of ['en', 'zh', 'ja'] as const) assert.ok(!/[가-힣]/.test(MESSAGES[lang].folderOpenHint('Ctrl') + MESSAGES[lang].folderElsewhere + MESSAGES[lang].folderMissing + MESSAGES[lang].folderOpenFailed), lang)
 })
 
-test('패널 CSS: 키보드 초점이 온 폴더 줄은 풍선 도움말과 같은 글을 줄 아래에 띄우고, 누르는 것을 막지 않는다', () => {
+test('패널 CSS: 키보드 초점이 온 폴더 줄과 자주 연 폴더의 줄은 풍선 도움말과 같은 글을 줄 아래에 띄우고, 누르는 것을 막지 않는다', () => {
   const rule = (selector: string) => new RegExp(`(?:^|\\n|} )${selector.replace(/[.[\]:()]/g, '\\$&')} \\{([^}]*)\\}`).exec(STYLE)?.[1] ?? ''
-  const tip = rule('.gh[data-place]:focus-visible::after')
+  const tip = rule('.gh[data-place]:focus-visible::after, .cl-head[data-place]:focus-visible::after')
   assert.match(tip, /content:attr\(title\)/)
   assert.match(tip, /white-space:pre-wrap/) // 경로와 여는 법 사이의 줄바꿈이 남는다
   assert.match(tip, /overflow-wrap:anywhere/) // 빈칸이 없는 긴 경로도 줄 너비에서 줄을 바꾼다
   assert.match(tip, /max-width:100%/)
   assert.match(tip, /pointer-events:none/)
-  assert.match(rule('.gh.up[data-place]:focus-visible::after'), /top:auto; bottom:calc\(100% \+ 4px\)/)
+  assert.match(rule('.gh.up[data-place]:focus-visible::after, .cl-head.up[data-place]:focus-visible::after'), /top:auto; bottom:calc\(100% \+ 4px\)/)
   // 커서로는 띄우지 않는다 (기본 풍선 도움말과 겹친다): 자리가 있는 줄의 설명 규칙은 초점일 때 것뿐이다
-  assert.ok(!/\.gh[^{}]*:hover::after/.test(STYLE))
+  assert.ok(!/\.(gh|cl-head)[^{}]*:hover::after/.test(STYLE))
 })
 
 test('패널: 여는 것은 ⌘/Ctrl 을 누른 채 한 클릭과 Enter 한 번뿐이다. 키보드의 Space 가 만든 click 은 전처럼 접고, 되풀이되는 Enter 는 다시 열지 않는다', () => {
   const src: string = panelSource()
   // 폴더 열기를 접기보다 먼저 보고, 열 수 있는 줄(data-place="open")에서만 연다
   assert.ok(src.includes('if (charClick(t) || folderClick(ev) || foldClick(t)) return'))
-  assert.ok(src.includes(`closest?.<HTMLElement>('[data-fold][data-place="open"]')`))
+  assert.ok(src.includes(`closest?.<HTMLElement>('[data-place="open"]')`))
   assert.ok(src.includes('if (!ev.metaKey && !ev.ctrlKey) return false'))
   assert.ok(src.includes("if (ev.type === 'click' && ev.detail === 0) return false"))
-  assert.ok(src.includes('if (!(ev as KeyboardEvent).repeat) void openFolder(head.dataset.fold as string)'))
+  assert.ok(src.includes('if (!(ev as KeyboardEvent).repeat) void openFolder((head.dataset.fold ?? head.dataset.folder) as string)'))
   // ⌘/Ctrl+Enter 는 버튼의 click(접기)으로 이어지지 않게 막는다
   assert.match(src, /if \(ev\.key === 'Enter' && folderClick\(ev\)\) \{\s*ev\.preventDefault\(\)/)
   // 패널은 묶음 key 만 보낸다 (경로를 보내지 않는다)

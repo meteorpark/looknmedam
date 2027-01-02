@@ -79,21 +79,36 @@ test('누르면 갈 곳: 그 폴더에서 마지막으로 본 워크스페이스
 })
 
 test('칸: 줄에는 폴더 이름만 보이고 갈 곳은 도움말에 있다. 이름은 글자로만 들어가고, 보일 것이 없으면 칸도 없다', () => {
-  const list = [{ name: '<b>가게</b>', workspaceId: 'P::/x"y', workspaceName: '결제 화면' }]
+  const list = [{ key: 'p:P', name: '<b>가게</b>', workspaceId: 'P::/x"y', workspaceName: '결제 화면' }]
   for (const lang of LANGS) {
     const html = frequentHtml(list, true, lang)
     assert.ok(html.includes(t(lang).frequentTitle) && html.includes('<b>1</b>'), lang)
     assert.ok(!html.includes('<b>가게') && !html.includes('x"y'), lang)
     const shown = html.replace(/<[^>]*>/g, '')
     assert.ok(shown.includes('가게') && !shown.includes('결제 화면') && !shown.includes('›'), lang)
-    assert.match(html, /<button class="cl-head" type="button" style="min-height:24px" data-go="[^"]*" title="[^"]*가게[^"]*\n[^"]*결제 화면[^"]*">/)
+    assert.match(html, /<button class="cl-head" type="button" style="min-height:24px" data-go="[^"]*" data-folder="p:P" title="[^"]*가게[^"]*\n[^"]*결제 화면[^"]*">/)
   }
   const shut = frequentHtml(list, false, 'ko')
   assert.ok(shut.includes('id="frequentToggle"') && shut.includes('aria-expanded="false"') && !shut.includes('data-go'))
   assert.equal(frequentHtml([], true, 'ko'), '')
   assert.equal(frequentHtml(undefined, true, 'ko'), '')
   // 패널: 최근에 닫은 세션 바로 아래에 그린다
-  assert.match(panelSource(), /closedHtml\([^\n]*\) \+ frequentHtml\(state\.frequent, state\.frequentOpen, lang\)\)/)
+  assert.match(panelSource(), /closedHtml\([^\n]*\) \+ frequentHtml\(state\.frequent, state\.frequentOpen, lang, \{ places: state\.folders, mac \}\)\)/)
+})
+
+test('칸: 경로를 아는 폴더는 목록의 폴더 줄처럼 도움말에 실제 경로와 여는 법을 더한다. 줄에는 경로가 보이지 않는다 (#28)', () => {
+  const list = [{ key: 'p:P', name: '가게', workspaceId: 'a1', workspaceName: '결제 화면' }]
+  const html = (open: boolean, mac = true) => frequentHtml(list, true, 'ko', { places: { 'p:P': { path: '/코드/"가게"', open } }, mac })
+  const m = t('ko')
+  const title = (s: string) => /data-folder="p:P" title="([^"]*)"/.exec(s)?.[1].split('\n')
+  const path = '/코드/&#34;가게&#34;'
+  assert.deepEqual(title(html(true)), ['가게', path, m.frequentTip('결제 화면'), m.folderOpenHint('⌘')])
+  assert.ok(html(true).includes(' data-place="open" aria-keyshortcuts="Meta+Enter"'))
+  assert.equal(title(html(true, false))?.[3], m.folderOpenHint('Ctrl'))
+  // 다른 컴퓨터의 폴더: 경로만 보이고 열 수 없다
+  assert.deepEqual(title(html(false)), ['가게', path, m.frequentTip('결제 화면'), m.folderElsewhere])
+  assert.ok(html(false).includes(' data-place="far"') && !html(false).includes('aria-keyshortcuts'))
+  assert.ok(!html(true).replace(/<[^>]*>/g, '').includes('/코드'))
 })
 
 // ── 설정 ──────────────────────────────────────────────────────────

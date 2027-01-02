@@ -670,9 +670,9 @@ test('패널 CSS: 0.27 의 글자는 한 자도 바뀌지 않았고, 그 뒤에 
   const added = STYLE.slice(BASE_LENGTH).replace(/\/\*[^]*?\*\//g, '')
   assert.ok(added.includes('#lt {') && added.includes('.th-row {'))
   // 덧붙인 규칙은 새 요소만 가리킨다 (기본 테마의 화면에는 없는 것들).
-  // 폴더 줄에는 하나만 걸린다 (#28): 경로를 아는 줄(data-place)에 키보드 초점이 있을 때 뜨는 풍선. 줄 자체의 모양은 바꾸지 않는다
+  // 폴더 줄과 자주 연 폴더의 줄에는 하나만 걸린다 (#28): 경로를 아는 줄(data-place)에 키보드 초점이 있을 때 뜨는 풍선. 줄 자체의 모양은 바꾸지 않는다
   const selectors = added.replace(/@media[^{]*\{|@keyframes[^{]*\{[^]*?\}\s*\}/g, '').split('}').map((rule) => rule.split('{')[0].trim()).filter(Boolean)
-  const NEW = /#lt|\.lt-|\.th\b|\.th-|\.ownbox|\.thumb|^html$|^\.gh(\.up)?\[data-place\]:focus-visible::after$/
+  const NEW = /#lt|\.lt-|\.th\b|\.th-|\.ownbox|\.thumb|^html$|^\.(gh|cl-head)(\.up)?\[data-place\]:focus-visible::after$|^\.cl-head\[data-place\]$/
   for (const sel of selectors) for (const one of sel.split(',')) assert.match(one.trim(), NEW, one)
 })
 
