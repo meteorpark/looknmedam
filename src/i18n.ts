@@ -33,6 +33,13 @@ type Messages = {
   viewingOther: string
   /** 폴더 머리 줄 (화면 낭독기용): 이 폴더에 보고 있는 워크스페이스가 있다 */
   viewingInside: string
+  /** 폴더 줄 풍선 도움말의 둘째 줄 (첫 줄은 그 폴더의 실제 경로, #28): 이 컴퓨터의 폴더를 여는 법. mod 는 ⌘ 나 Ctrl */
+  folderOpenHint: (mod: string) => string
+  /** 같은 자리: 다른 컴퓨터(SSH 등)의 폴더라 여기서는 열 수 없다 */
+  folderElsewhere: string
+  /** 폴더를 열지 못했을 때 패널 아래쪽의 짧은 안내: 그 경로에 폴더가 없다 / 그 밖의 실패 */
+  folderMissing: string
+  folderOpenFailed: string
   openTerminal: string
   openWorkspace: string
   markSeen: string
@@ -141,6 +148,14 @@ type Messages = {
   closedTitle: string
   /** 닫은 세션이 없을 때 칸 안의 안내 */
   closedEmpty: string
+  /** 자주 연 폴더 칸 (#34)과 그 설정. 풍선 도움말에는 누르면 갈 워크스페이스 이름을 넣는다 */
+  frequentTitle: string
+  frequentLabel: string
+  frequentHint: string
+  frequentLess: string
+  frequentMore: string
+  frequentTip: (workspace: string) => string
+  frequentFailed: string
   reopen: string
   reopenTip: string
   reopening: string
@@ -254,6 +269,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: "The workspace you're viewing",
     viewingOther: "Another tab in the workspace you're viewing",
     viewingInside: "has the workspace you're viewing",
+    folderOpenHint: (mod) => `${mod}+click (or ${mod}+Enter) opens this folder`,
+    folderElsewhere: "On another computer, so it can't be opened from here",
+    folderMissing: 'That folder is no longer there.',
+    folderOpenFailed: 'Could not open the folder.',
     openTerminal: 'Click to go to this terminal',
     openWorkspace: 'Click to open this workspace',
     markSeen: 'Mark as seen',
@@ -335,6 +354,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: 'Can be frequent with many sessions.',
     closedTitle: 'Recently closed',
     closedEmpty: 'Close an agent tab and you can reopen it here for a day',
+    frequentTitle: 'Frequent folders',
+    frequentLabel: 'Folders to show',
+    frequentHint: 'The folders you open most, under Recently closed. 0 hides them.',
+    frequentLess: 'One folder fewer',
+    frequentMore: 'One folder more',
+    frequentTip: (w) => `Click to go to this workspace: ${w}`,
+    frequentFailed: 'Could not go to that folder.',
     reopen: '↻ Reopen',
     reopenTip: 'Continue this conversation in a new tab',
     reopening: 'Opening…',
@@ -423,6 +449,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: '지금 보고 있는 워크스페이스',
     viewingOther: '보고 있는 워크스페이스의 다른 탭',
     viewingInside: '보고 있는 워크스페이스가 있는 폴더',
+    folderOpenHint: (mod) => `${mod}+클릭(또는 ${mod}+Enter)하면 이 폴더가 열려요`,
+    folderElsewhere: '다른 컴퓨터에 있는 폴더라 여기서는 열 수 없어요',
+    folderMissing: '그 폴더가 지금은 없어요.',
+    folderOpenFailed: '폴더를 열지 못했어요.',
     openTerminal: '누르면 이 터미널로 이동',
     openWorkspace: '누르면 이 워크스페이스를 엶',
     markSeen: '읽음 처리 (확인함으로 옮기기)',
@@ -505,6 +535,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: '세션이 많으면 자주 올 수 있어요.',
     closedTitle: '최근에 닫은 세션',
     closedEmpty: '에이전트 탭을 닫으면 하루 동안 여기서 다시 열 수 있습니다',
+    frequentTitle: '자주 연 폴더',
+    frequentLabel: '보여 줄 개수',
+    frequentHint: '자주 여는 폴더를 최근에 닫은 세션 아래에 보여 줘요. 0이면 숨겨요.',
+    frequentLess: '하나 줄이기',
+    frequentMore: '하나 늘리기',
+    frequentTip: (w) => `누르면 이 워크스페이스로 이동: ${w}`,
+    frequentFailed: '그 폴더로 이동하지 못했어요.',
     reopen: '↻ 다시 열기',
     reopenTip: '새 탭에서 이 대화를 이어서 엽니다',
     reopening: '여는 중…',
@@ -592,6 +629,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: '正在查看的工作区',
     viewingOther: '正在查看的工作区中的其他标签页',
     viewingInside: '包含正在查看的工作区',
+    folderOpenHint: (mod) => `${mod}+点击（或 ${mod}+Enter）打开此文件夹`,
+    folderElsewhere: '此文件夹在另一台电脑上，无法在这里打开',
+    folderMissing: '该文件夹已不存在。',
+    folderOpenFailed: '无法打开文件夹。',
     openTerminal: '点击跳转到此终端',
     openWorkspace: '点击打开此工作区',
     markSeen: '标记为已查看',
@@ -673,6 +714,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: '会话多时可能会很频繁。',
     closedTitle: '最近关闭的会话',
     closedEmpty: '关闭智能体标签页后，一天内可在这里重新打开',
+    frequentTitle: '常用文件夹',
+    frequentLabel: '显示数量',
+    frequentHint: '在“最近关闭的会话”下方显示你常打开的文件夹。设为 0 则隐藏。',
+    frequentLess: '减少一个',
+    frequentMore: '增加一个',
+    frequentTip: (w) => `点击跳转到此工作区：${w}`,
+    frequentFailed: '无法跳转到该文件夹。',
     reopen: '↻ 重新打开',
     reopenTip: '在新标签页中继续此对话',
     reopening: '正在打开…',
@@ -759,6 +807,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewing: 'いま表示しているワークスペース',
     viewingOther: '表示中のワークスペースの別のタブ',
     viewingInside: '表示中のワークスペースがあるフォルダー',
+    folderOpenHint: (mod) => `${mod}+クリック（または ${mod}+Enter）でこのフォルダーを開きます`,
+    folderElsewhere: '別のコンピューターにあるフォルダーのため、ここでは開けません',
+    folderMissing: 'そのフォルダーはもうありません。',
+    folderOpenFailed: 'フォルダーを開けませんでした。',
     openTerminal: 'クリックでこのターミナルへ移動',
     openWorkspace: 'クリックでこのワークスペースを開く',
     markSeen: '確認済みにする',
@@ -840,6 +892,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     notifyDoneHint: 'セッションが多いと頻繁になることがあります。',
     closedTitle: '最近閉じたセッション',
     closedEmpty: 'エージェントのタブを閉じると、1日のあいだここから開き直せます',
+    frequentTitle: 'よく開くフォルダー',
+    frequentLabel: '表示する数',
+    frequentHint: 'よく開くフォルダーを「最近閉じたセッション」の下に表示します。0 にすると隠します。',
+    frequentLess: '1 つ減らす',
+    frequentMore: '1 つ増やす',
+    frequentTip: (w) => `クリックでこのワークスペースへ移動: ${w}`,
+    frequentFailed: 'そのフォルダーへ移動できませんでした。',
     reopen: '↻ もう一度開く',
     reopenTip: '新しいタブでこの会話を続けます',
     reopening: '開いています…',

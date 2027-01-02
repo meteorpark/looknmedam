@@ -2,6 +2,7 @@
 // 읽기(시작할 때와 못 읽은 것을 다시 읽을 때)와 쓰기(바뀌었을 때만), 저장해 둔 표시를 지금 상태에 맞추는 일을 맡는다
 import type { OrcaWorkerApi } from 'orca/worker'
 import { CLOSED_MAX, parseClosed, type Closed } from '../closed'
+import { addVisit, mergeVisits, parseVisits, type Visit } from '../frequent'
 import { MAX_PINS, parsePins, PINS_KEY, type Pin } from '../pins'
 import type { AgentState, Row } from '../sessions'
 import type { Core } from './core'
@@ -17,6 +18,8 @@ const STOPPED = 'stopped'
 const PANES = 'panes'
 /** 최근에 닫은 세션 (패널 맨 아래 칸, src/closed.ts). 워커가 다시 시작해도 남게 저장한다 */
 const CLOSED = 'closed'
+/** 폴더를 연 기록 (자주 연 폴더 칸, src/frequent.ts) */
+const VISITS = 'visits'
 
 type Saved = Parameters<OrcaWorkerApi['storage']['set']>[1]
 
@@ -30,6 +33,8 @@ export function createStore(core: Core) {
     stops: new Map<string, number>(),
     /** 최근에 닫은 세션 (storage 'closed'). 새로 닫은 것이 맨 앞 */
     closed: [] as Closed[],
+    /** 폴더를 연 기록 (storage 'visits'). 방금 연 것이 맨 앞 */
+    visits: [] as Visit[],
     /** 책갈피 (storage 'pins', src/pins.ts). 꽂은 순서. 세션 id 로 기억한다 */
     pins: [] as readonly Pin[]
   }
@@ -44,7 +49,7 @@ export function createStore(core: Core) {
   // ── 완료 확인 표시 저장 (바뀌었을 때만) ────────────────────────────────
   /** 저장해 둔 기록 가운데 아직 읽어 내지 못한 것 (시작할 때 저장소 읽기가 실패했다). 못 읽은 기록은 저장하지 않는다:
    *  이번 실행에서 생긴 것만으로 저장해 둔 것을 덮게 된다. 다시 읽기(sync)마다 다시 읽어, 읽히면 그 사이 생긴 것과 합친다 (설정의 prefsRead 와 같다) */
-  const unloaded = new Set<string>([DISMISSED, HIDDEN, STOPPED, PANES, CLOSED, PINS_KEY])
+  const unloaded = new Set<string>([DISMISSED, HIDDEN, STOPPED, PANES, CLOSED, VISITS, PINS_KEY])
   /** 못 읽은 기록이 있는 동안 이번 실행에서 상태가 바뀐 줄. 뒤늦게 읽힌 옛 표시를 이 줄에는 붙이지 않는다 (그 표시를 한 뒤에 다시 일했다) */
   const turned = new Set<string>()
   /** 못 읽은 기록이 있는 동안 이번 실행에서 이벤트가 판정(성공이든 실패든)을 알려 준 줄. 상태가 그대로 완료여도, 뒤늦게 읽힌 옛 멈춤 표시를 이 줄에는 붙이지 않는다 (이번 판정이 더 새롭다) */
@@ -71,7 +76,7 @@ export function createStore(core: Core) {
       }
     }
   }
-  const records = { dismissed: record(DISMISSED), hidden: record(HIDDEN), stops: record(STOPPED), panes: record(PANES), closed: record(CLOSED) }
+  const records = { dismissed: record(DISMISSED), hidden: record(HIDDEN), stops: record(STOPPED), panes: record(PANES), closed: record(CLOSED), visits: record(VISITS) }
   /** 목록에서 사라진 세션의 것을 버린다 */
   const prune = (marks: Map<string, unknown>): void => {
     for (const key of [...marks.keys()]) if (!rows.has(key)) marks.delete(key)
@@ -98,6 +103,25 @@ export function createStore(core: Core) {
     store.closed = next
     saveClosed()
     return true
+  }
+
+  /** 마지막으로 센 워크스페이스. 그곳을 계속 보고 있는 동안은 다시 세지 않는다 */
+  let counted: string | undefined
+  /** 보고 있는 워크스페이스가 바뀌었으면 그 폴더를 연 것으로 센다 (봇은 세지 않는다).
+   *  Orca 가 알려 준 id 가 목록의 것과 다르거나 없으면(focusedKeys 와 같은 까닭) 그 화면의 터미널이 있는 줄, 그것도 없으면 목록에 하나뿐인 같은 이름으로 찾는다.
+   *  아직 목록에 없는 워크스페이스(첫 sync 전, 막 만든 것)는 sync 가 목록을 읽은 뒤 다시 불러 센다 */
+  const countVisit = (): void => {
+    const { focus, names } = core
+    if (!focus) return
+    const row = [...rows.values()].find((r) => r.terminalId && focus.terminals.some((x) => x.id === r.terminalId))
+    const named = [...names].filter(([, name]) => name === focus.name)
+    const id = [focus.workspaceId, row?.workspaceId, named.length === 1 ? named[0][0] : null].find((x) => !!x && names.has(x))
+    if (!id || id === counted) return
+    counted = id
+    const folder = core.folders.find((f) => f.workspaces.some((w) => w.id === id))
+    if (!folder) return
+    store.visits = addVisit(store.visits, folder.key, id, Date.now())
+    records.visits.save(() => store.visits)
   }
 
   /** 책갈피를 꽂은 세션들 */
@@ -201,6 +225,12 @@ export function createStore(core: Core) {
       records.closed.loaded(saved)
       store.closed = parseClosed([...store.closed, ...saved], max) // 이번 실행에서 닫은 것과 합친다 (최근 순, 같은 세션은 나중 것, 개수 제한)
     },
+    [VISITS]: (v) => {
+      const saved = parseVisits(v)
+      records.visits.loaded(saved)
+      store.visits = mergeVisits(store.visits, saved) // 이번 실행에서 센 것과 합친다
+      records.visits.save(() => store.visits)
+    },
     [PINS_KEY]: (v) => {
       store.pins = parsePins(v)
     }
@@ -222,6 +252,6 @@ export function createStore(core: Core) {
 
   return Object.assign(store, {
     chatPanes, unloaded, turned, judged, uncheckedStops, mark, settleMarks,
-    saveDismissed, saveHidden, saveStops, savePanes, saveClosed, dropClosed, pinnedIds, load, settleBoot
+    saveDismissed, saveHidden, saveStops, savePanes, saveClosed, dropClosed, countVisit, pinnedIds, load, settleBoot
   })
 }

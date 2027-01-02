@@ -59,7 +59,7 @@ export type Row = {
 
 /** Orca 가 알려 주는 지금 보고 있는 워크스페이스: 워크스페이스 id 와 그 터미널 id. 없으면 null.
  *  어느 탭이 앞인지는 여기에 없다 (워커가 orca 명령으로 따로 읽어 behind 를 붙인다) */
-export type Focus = { workspaceId?: string; terminals: readonly { id: string }[] } | null
+export type Focus = { workspaceId?: string; name?: string; terminals: readonly { id: string }[] } | null
 
 /** 보고 있는 워크스페이스의 행 key 들.
  *  context 에는 워크스페이스 id 가 없을 수 있고(선택 값), 있어도 목록(workspace.list)의 id 와 다를 수 있어, 터미널이 맞은 행의 워크스페이스 id 도 함께 쓴다

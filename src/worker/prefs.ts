@@ -42,7 +42,7 @@ export function createPrefs(core: Core, { publish }: List, later: { boot(): Prom
       const k = key as PrefKey
       const ok = !PREF_KEYS.includes(k)
         ? false
-        : k === 'keepDays'
+        : k === 'keepDays' || k === 'frequentCount'
           ? typeof value === 'number' && Number.isFinite(value)
           : typeof value === 'boolean'
       if (!ok) throw new Error(`invalid setting: ${String(key)}`)

@@ -403,14 +403,14 @@ test('순서: 예전에 저장한 네 분류 순서는 그대로 두고, 멈춤�
   assert.deepEqual(parseOrder(['stopped', 'done', 'working', 'idle']), [...DEFAULT_ORDER])
 })
 
-const PREFS = { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true }
+const PREFS = { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true, frequentCount: 5 }
 /** 그 속성을 가진 여는 태그 하나 */
 const tag = (html: string, attr: string) => html.match(new RegExp(`<[^>]*${attr}[^>]*>`))?.[0] ?? ''
 
 test('설정 값 읽기: 워커와 같은 규칙 (보관은 0 이상 정수, 승인 알림과 Orca 에서 본 완료 확인은 끈 때만 꺼짐, 완료 알림은 켠 때만 켜짐)', () => {
   assert.deepEqual(parsePrefs(null), PREFS)
   assert.deepEqual(parsePrefs({}), PREFS)
-  assert.deepEqual(parsePrefs({ keepDays: 3.9, notifyWaiting: false, notifyDone: true }), { keepDays: 3, notifyWaiting: false, notifyDone: true, seenByViewing: true })
+  assert.deepEqual(parsePrefs({ keepDays: 3.9, notifyWaiting: false, notifyDone: true }), { keepDays: 3, notifyWaiting: false, notifyDone: true, seenByViewing: true, frequentCount: 5 })
   assert.equal(parsePrefs({ keepDays: -5 }).keepDays, 0)
   assert.equal(parsePrefs({ keepDays: '9' }).keepDays, 7)
   assert.equal(parsePrefs({ keepDays: Number.NaN }).keepDays, 7)
@@ -477,7 +477,7 @@ test('Orca 설정 → Plugins 에는 설정 칸이 없다: contributes.settings 
   assert.equal(manifest.contributes.settings, undefined)
   assert.ok(manifest.capabilities.some((c: { kind: string }) => c.kind === 'settings:own'))
   // 기본값은 0.19.x 까지 선언해 두었던 값과 같다 (옮길 값이 없을 때)
-  assert.deepEqual(parsePrefs({}), { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true })
+  assert.deepEqual(parsePrefs({}), { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true, frequentCount: 5 })
 })
 
 test('설정 화면: ← 가 제목 앞에 오고, 내 캐릭터 → 크기 → 순서 → 확인함 → 보관 → 알림 순서. 설정을 못 읽으면 확인함·보관·알림을 그리지 않는다', () => {
@@ -485,10 +485,10 @@ test('설정 화면: ← 가 제목 앞에 오고, 내 캐릭터 → 크기 → 
   const at = (s: string) => html.indexOf(s)
   assert.ok(at('id="setClose"') >= 0 && at('id="setClose"') < at('id="setT"'))
   assert.ok(tag(html, 'id="setClose"').includes(`aria-label="${t('ko').back}"`))
-  const order = ['id="charT"', 'id="sizeT"', 'id="orderT"', 'id="seenT"', 'id="keepT"', 'id="notifyT"'].map(at)
+  const order = ['id="charT"', 'id="sizeT"', 'id="orderT"', 'id="frequentT"', 'id="seenT"', 'id="keepT"', 'id="notifyT"'].map(at)
   assert.ok(order.every((v, i) => v >= 0 && (i === 0 || order[i - 1] < v)), String(order))
   const none = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko')
-  assert.ok(!none.includes('data-keep') && !none.includes('data-toggle') && !none.includes('id="keepT"') && !none.includes('id="seenT"'))
+  assert.ok(!none.includes('data-keep') && !none.includes('data-toggle') && !none.includes('id="keepT"') && !none.includes('id="seenT"') && !none.includes('data-count'))
   assert.ok(none.includes('id="orderT"'))
 })
 

@@ -7,7 +7,7 @@ import { assert, test } from 'orca/testing'
 import type { Backdrop } from './backdrop'
 import { DAM } from './characters'
 import { blend, contrast, hexOf, rgbOf, type Rgb } from './color'
-import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, parseView, pickColor, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View, type ViewLook } from './custom'
+import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, frequentSectionHtml, MODE_ROOT, parseView, pickColor, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View, type ViewLook } from './custom'
 import { LIST_LAYOUTS, type ListLayout } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { panelFile } from './panel-source'
@@ -663,15 +663,16 @@ test('내 그림 칸: 그림 자체는 HTML 에 넣지 않고, 파일 이름과 
 
 // ── 기본 테마 그대로 ──────────────────────────────────────────────
 
-test('패널 CSS: 0.27 의 글자는 한 자도 바뀌지 않았고, 그 뒤에 테마의 틀만 덧붙었다', () => {
+test('패널 CSS: 0.27 의 글자는 한 자도 바뀌지 않았고, 그 뒤에 테마의 틀과 폴더 경로 풍선(#28)만 덧붙었다', () => {
   // 0.27.0(bef2894)의 STYLE: 32,826자
   const BASE_LENGTH = 32826
   assert.equal(createHash('sha256').update(STYLE.slice(0, BASE_LENGTH)).digest('hex'), '80fbad77bccfc3b87673d4026fd8d086fe0c4ce082f9e4e5bc0b8aa2827fd327')
   const added = STYLE.slice(BASE_LENGTH).replace(/\/\*[^]*?\*\//g, '')
   assert.ok(added.includes('#lt {') && added.includes('.th-row {'))
-  // 덧붙인 규칙은 새 요소만 가리킨다 (기본 테마의 화면에는 없는 것들)
+  // 덧붙인 규칙은 새 요소만 가리킨다 (기본 테마의 화면에는 없는 것들).
+  // 폴더 줄과 자주 연 폴더의 줄에는 하나만 걸린다 (#28): 경로를 아는 줄(data-place)에 키보드 초점이 있을 때 뜨는 풍선. 줄 자체의 모양은 바꾸지 않는다
   const selectors = added.replace(/@media[^{]*\{|@keyframes[^{]*\{[^]*?\}\s*\}/g, '').split('}').map((rule) => rule.split('{')[0].trim()).filter(Boolean)
-  const NEW = /#lt|\.lt-|\.th\b|\.th-|\.ownbox|\.thumb|^html$/
+  const NEW = /#lt|\.lt-|\.th\b|\.th-|\.ownbox|\.thumb|^html$|^\.(gh|cl-head)(\.up)?\[data-place\]:focus-visible::after$|^\.cl-head\[data-place\]$/
   for (const sel of selectors) for (const one of sel.split(',')) assert.match(one.trim(), NEW, one)
 })
 
@@ -680,18 +681,24 @@ function settingsCases(): (readonly [CustomArt | null, readonly Kind[], Size, Vi
   const PNG = 'data:image/png;base64,iVBORw0KGgo='
   const looks: (readonly [CustomArt | null, readonly Kind[], View, Prefs | null])[] = [
     [null, DEFAULT_ORDER, DEFAULT_VIEW, null],
-    [{ all: PNG }, [...DEFAULT_ORDER].reverse(), { color: 'pink', strength: 'strong' }, { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true }],
-    [{ waiting: PNG, done: PNG, folder: PNG }, DEFAULT_ORDER, { color: '#ff8800', strength: 'soft' }, { keepDays: 0, notifyWaiting: false, notifyDone: true, seenByViewing: false }]
+    [{ all: PNG }, [...DEFAULT_ORDER].reverse(), { color: 'pink', strength: 'strong' }, { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true, frequentCount: 5 }],
+    [{ waiting: PNG, done: PNG, folder: PNG }, DEFAULT_ORDER, { color: '#ff8800', strength: 'soft' }, { keepDays: 0, notifyWaiting: false, notifyDone: true, seenByViewing: false, frequentCount: 0 }]
   ]
   return LANGS.flatMap((lang) => SIZES.flatMap((size) => LIST_LAYOUTS.flatMap((layout) => looks.map(([custom, order, view, prefs]) => [custom, order, size, view, prefs, lang, layout] as const))))
 }
 
-test('설정 화면: 테마 칸을 뺀 나머지는 0.27 의 HTML 과 한 자도 다르지 않다', () => {
+test('설정 화면: 테마 칸과 자주 연 폴더 칸(#34)을 뺀 나머지는 0.27 의 HTML 과 한 자도 다르지 않다', () => {
   // 0.27.0(bef2894)의 settingsHtml 을 아래 144가지로 불러 이은 것(2,525,250자)의 해시. 다른 칸의 HTML 을 바꾸면 여기서 걸린다
   const BASE = '460d0aeab65fc37a01fce2e2f50cc9608b34be4bca9eb6e8faf1a057e81eaf7d'
   const cases = settingsCases()
   assert.equal(cases.length, 144)
-  const digest = (html: (args: (typeof cases)[number]) => string): string => cases.reduce((hash, args) => hash.update(html(args)), createHash('sha256')).digest('hex')
+  const old = (html: string, [, , , , prefs, lang]: (typeof cases)[number]): string => {
+    if (!prefs) return html
+    const added = frequentSectionHtml(prefs.frequentCount, lang)
+    assert.equal(html.split(added).length, 2) // 한 번만 들어 있다
+    return html.replace(added, '')
+  }
+  const digest = (html: (args: (typeof cases)[number]) => string): string => cases.reduce((hash, args) => hash.update(old(html(args), args)), createHash('sha256')).digest('hex')
   // 테마를 넘기지 않을 때, 그리고 패널이 기본 테마에서 넘기는 것(빈 테마 칸, 지금까지의 담이)일 때
   assert.equal(digest((args) => settingsHtml(...args)), BASE)
   assert.equal(digest((args) => settingsHtml(...args, { section: '', dams: lookOf(NO_THEME, DEFAULT_PICK, null).dams })), BASE)

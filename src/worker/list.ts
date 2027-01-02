@@ -1,11 +1,13 @@
 // 목록을 내보낸다: 패널에 보내는 목록(snapshot), 상태 표시줄, 알림
 import { CLOSED_MAX, liveClosed } from '../closed'
+import { frequentFolders } from '../frequent'
 import { t } from '../i18n'
 import { PINS_KEY } from '../pins'
 import type { Snapshot } from '../protocol'
 import { screenOf } from '../seen'
 import { countByCategory, displayTitle, expired, placeOf, sortRows, statusIcon, statusLine, statusTone, type Row } from '../sessions'
 import type { Core } from './core'
+import type { Folders } from './folders'
 import type { Pins } from './pins'
 import type { Store } from './store'
 import { timerSlot } from './time'
@@ -15,7 +17,7 @@ const PUBLISH_MS = 1_000
 
 export type List = ReturnType<typeof createList>
 
-export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins) {
+export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins, { places }: Folders) {
   const { orca, rows, sessionOf, closedOn, pinsOn, retryAfter } = core
   const { hidden, unloaded, pinnedIds } = store
   let rev = 0
@@ -40,6 +42,9 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
       const sessionId = canPin ? sessionOf(r.key) : undefined
       return sessionId ? { ...r, sessionId } : r
     }
+    // 설정을 못 읽은 동안은 보내지 않는다 (0개로 숨겨 둔 칸이 보이지 않게)
+    const frequent = core.prefsRead ? frequentFolders(core.folders, store.visits, core.prefs.frequentCount, Date.now()) : undefined
+    const folders = places(list, (frequent ?? []).map((f) => f.key))
     return {
       rev: ++rev,
       rows: list.map((r) => withId(here.has(r.key) ? { ...r, here: true, ...(behind(r) ? { behind: true } : {}) } : r)),
@@ -47,7 +52,10 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
       // 다시 열기(agent.resume)는 host API 1.9 부터 → 그 전에는 칸을 보내지 않는다 (패널은 칸을 그리지 않는다)
       // 책갈피를 꽂은 세션은 책갈피 칸에 있으므로 여기서는 뺀다
       ...(closedOn() ? { closed: liveClosed(store.closed, Date.now()).filter((c) => !pinned.has(c.sessionId)).slice(0, CLOSED_MAX) } : {}),
+      ...(frequent ? { frequent } : {}),
       ...(pinsOn() ? { pins: canPin ? store.pins.map(pinView) : null } : {}),
+      // 폴더 줄의 실제 경로 (#28). 하나도 모르면 싣지 않는다
+      ...(Object.keys(folders).length ? { folders } : {}),
       ...(core.updateNotice ? { update: core.updateNotice } : {})
     }
   }
@@ -66,7 +74,7 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
     post.set(() => {
       if (core.stopped) return
       const snap = snapshot()
-      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.update ?? null, snap.pins ?? null])
+      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.frequent ?? null, snap.update ?? null, snap.pins ?? null, snap.folders ?? null])
       if (panelSig !== lastPanel) {
         lastPanel = panelSig
         orca.panels.post('sessions.changed', snap)

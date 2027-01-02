@@ -1,5 +1,6 @@
 // 워커가 쓰는 시간 간격과 실행 자리. 테스트가 바꿔 끼는 것은 여기에 둔다
 import { runOrca } from '../cli'
+import { openFolder } from '../opener'
 
 /** 한 번에 읽는 줄 수: 미리보기 / 승인 대기 화면 다시 보기 */
 export const PREVIEW_LINES = 60
@@ -44,3 +45,5 @@ export const TIMING = {
 }
 /** orca 명령 실행. 테스트가 바꿔 낀다 */
 export const CLI = { run: runOrca }
+/** 폴더를 파일 관리자로 열기 (src/opener.ts). 테스트가 바꿔 낀다: 테스트는 Finder·탐색기를 띄우지 않는다 */
+export const FILES = { open: openFolder }

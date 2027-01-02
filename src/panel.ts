@@ -5,11 +5,12 @@ import type { Snapshot } from './protocol'
 import { closedHtml, tabsHtml } from './chips'
 import { isBackdropKey } from './backdrop'
 import { isCharacterKey, PREFS_KEY, SIZE_KEY, VIEW_KEY } from './custom'
+import { frequentHtml } from './frequent'
 import { FOLDS_KEY, focusTargets, LAYOUT_KEY, listEntries, movedHeads, retryRead, settledWithin } from './groups'
 import { isPinKey } from './pins'
 import { loadBackdrop } from './panel/backdrop'
 import { placeDecor } from './panel/decor'
-import { $, byData, lang, m, setHtml } from './panel/dom'
+import { $, byData, lang, m, mac, setHtml } from './panel/dom'
 import { fall } from './panel/fall'
 import { focusSelector } from './panel/focus'
 import { fitHeads, fitTabs, focusTab, foldClick, listShown, placeTip, setList } from './panel/list'
@@ -17,10 +18,10 @@ import { applyLook, foldMem, folds, layout, layoutKnown, layoutReads, loadOrder,
 import { openingPin, openPin, say, togglePin } from './panel/marks'
 import { loadPrefs } from './panel/prefs'
 import { connect } from './panel/redraw'
-import { dismissedUpdate, dismissUpdate, openSession, optimistic, reopen, reopenFailed, reopening, report } from './panel/sessions'
+import { dismissedUpdate, dismissUpdate, folderClick, openSession, optimistic, reopen, reopenFailed, reopening, report } from './panel/sessions'
 import { charClick, renderChar } from './panel/settings'
 import { art, folder, loadCustom } from './panel/slots'
-import { pickFilter, state, toggleClosed, usePins } from './panel/state'
+import { pickFilter, state, toggleClosed, toggleFrequent, usePins } from './panel/state'
 import { REPO_URL } from './report'
 import { ORDER_KEY, sortRows, type Category, type Kind, type Row } from './sessions'
 import { finishedNow, kindsOf, THEME_KEY } from './themes'
@@ -54,11 +55,11 @@ function render(): void {
   renderChar()
   if (setHtml($('tabs'), tabsHtml(state.counts, state.filter, lang, order)) || restyled) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded && layoutReady) {
-    setList(listEntries(sortRows(state.rows, order), state.counts, state.filter, Date.now(), art(), lang, layout, folds, order, folder(), state.pins, openingPin))
+    setList(listEntries(sortRows(state.rows, order), state.counts, state.filter, Date.now(), art(), lang, layout, folds, order, folder(), state.pins, openingPin, { places: state.folders, mac }))
     fitHeads()
   }
   if (loaded) setHtml($('upd'), state.update ? updateHtml(state.update, lang) : '')
-  if (loaded) setHtml($('closed'), closedHtml(state.closed, state.closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
+  if (loaded) setHtml($('closed'), closedHtml(state.closed, state.closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }) + frequentHtml(state.frequent, state.frequentOpen, lang, { places: state.folders, mac }))
   rowsShown = state.rows
   placeDecor() // 목록의 길이가 바뀌었을 수 있다
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
@@ -93,7 +94,9 @@ function apply(snap: Snapshot): boolean {
   state.rows = snap.rows
   state.counts = snap.counts
   state.closed = snap.closed
+  state.frequent = snap.frequent
   state.serverPins = snap.pins
+  state.folders = snap.folders ?? {}
   usePins()
   state.update = snap.update && snap.update !== dismissedUpdate ? snap.update : undefined
   // 칸에서 빠진 세션의 '열지 못함' 표시는 버린다
@@ -115,7 +118,7 @@ connect({ render, load })
 
 document.addEventListener('click', (ev) => {
   const t = ev.target as HTMLElement
-  if (charClick(t) || foldClick(t)) return
+  if (charClick(t) || folderClick(ev) || foldClick(t)) return
   const tab = t.closest<HTMLElement>('[data-filter]')
   if (tab) {
     pickFilter(tab.dataset.filter as Category)
@@ -129,6 +132,18 @@ document.addEventListener('click', (ev) => {
   if (t.closest('#closedToggle')) {
     toggleClosed()
     render()
+    return
+  }
+  if (t.closest('#frequentToggle')) {
+    toggleFrequent()
+    render()
+    return
+  }
+  const go = t.closest<HTMLElement>('[data-go]')
+  if (go) {
+    void orca.plugin.request('frequent.open', { workspaceId: go.dataset.go as string }).catch(() => ({ ok: false })).then(({ ok }) => {
+      if (!ok) say(m.frequentFailed)
+    })
     return
   }
   const again = t.closest<HTMLElement>('[data-reopen]')
@@ -190,6 +205,11 @@ document.addEventListener('keydown', (ev) => {
     return
   }
   if (t.closest?.('[data-dismiss], [data-hide], [data-pin]')) return // ✓·×·리본 버튼은 버튼 자체의 click 으로 처리
+  // ⌘/Ctrl+Enter: 초점이 있는 폴더 줄이나 자주 연 폴더의 폴더를 연다. 그냥 Enter·Space 는 버튼 자체의 click 으로 접고 펴거나 그 워크스페이스로 간다
+  if (ev.key === 'Enter' && folderClick(ev)) {
+    ev.preventDefault()
+    return
+  }
   const chip = t.closest?.<HTMLElement>('[data-open]')
   if (chip && (ev.key === 'Enter' || ev.key === ' ')) {
     ev.preventDefault()

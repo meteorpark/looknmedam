@@ -41,6 +41,16 @@ const closedList = (lang) => {
   return [{ sessionId: 'closed-1', agent: 'claude', workspaceId: 'search-speed', workspaceName: 'search-speed', project: ko ? '홈페이지' : 'website', title: ko ? '검색 페이지 속도 개선' : 'Speed up the search page', closedAt: Date.now() - 6 * MIN }]
 }
 
+// 폴더 화면(screenshot-folders*.png): 자주 연 폴더 칸(예시 셋)과 폴더의 실제 경로
+const frequentList = (lang) => {
+  const ko = lang === 'ko'
+  return [['p:web', ko ? '홈페이지' : 'website', 'checkout-tests'], ['p:app', ko ? '모바일 앱' : 'mobile-app', 'push-refactor'], ['w:notes', ko ? '메모' : 'notes', ko ? '메모' : 'notes']]
+    .map(([key, name, workspaceName]) => ({ key, name, workspaceId: workspaceName, workspaceName }))
+}
+const PLACES = { 'p:web': { path: '/Users/me/code/website', open: true }, 'p:app': { path: '/Users/me/code/mobile-app', open: true }, 'w:notes': { path: '/Users/me/notes', open: true } }
+/** 폴더 화면의 짧은 목록: 프로젝트 폴더 둘 */
+const folderRows = (lang) => rows(lang).filter((r) => r.key === 'b' || r.key === 'd')
+
 const panelPage = `<!doctype html><html><head><meta charset="utf-8"><style>
 html.light { --orca-background:#fff; --orca-foreground:#212529; }
 html.dark { --orca-background:#1f2128; --orca-foreground:#f1f3f5; }
@@ -52,7 +62,7 @@ const q = new URLSearchParams(location.search)
 document.documentElement.className = q.get('theme')
 if (q.get('zoom')) document.documentElement.style.zoom = q.get('zoom')
 const store = JSON.parse(q.get('store') || '{}'); const listeners = []
-const prefs = { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true }
+const prefs = { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true, frequentCount: 5 }
 const snap = JSON.parse(decodeURIComponent(q.get('snap')))
 window.orca = { locale: q.get('lang'),
   plugin: { request: async (n) => (n === 'sessions.get' || n === 'sessions.refresh') ? snap : n === 'prefs.get' ? { ...prefs } : { ok: true, opened: true }, on() {} },
@@ -66,6 +76,10 @@ const SHOTS = [
     bullets: ['Approval requests first, with what they ask', 'Pin a session with the pink bow and it keeps its place', 'One folder per project, and one per bot', 'Click a chip to jump to its terminal'] },
   { file: 'screenshot-settings.png', lang: 'en', theme: 'light', settings: true, title: 'Make it yours',
     bullets: ['Themes for the whole panel, or your own picture behind it', 'Your own character instead of Dam, one for every state or one per state', 'Choose the character size, the colors and the tab order', 'Pictures stay on this computer'] },
+  { file: 'screenshot-folders.png', lang: 'en', theme: 'light', folders: true, title: 'Your folders, close at hand',
+    bullets: ['Point at a folder to see where it is on your disk', 'Cmd/Ctrl+click opens it in Finder or File Explorer', 'The folders you open most, at the bottom of the panel'] },
+  { file: 'screenshot-folders-ko.png', lang: 'ko', theme: 'light', folders: true, title: '폴더를 가까이',
+    bullets: ['폴더에 커서를 대면 실제 경로가 보임', 'Cmd/Ctrl+클릭하면 Finder나 파일 탐색기로 열림', '자주 연 폴더는 패널 맨 아래에'] },
   { file: 'screenshot-dark.png', lang: 'en', theme: 'dark', title: 'Follows your Orca theme',
     bullets: ['Light and dark', 'English, 한국어, 中文, 日本語', 'Status bar count + Cmd+Option+L jumps to the oldest approval'] },
   { file: 'screenshot-ko.png', lang: 'ko', theme: 'light', title: '한눈에 보는 에이전트',
@@ -170,21 +184,27 @@ const save = async (file) => {
 
 // 묶은 목록이라 보이는 칩은 셋: 내 차례 둘(승인·멈춤) + 펼쳐진 '보고 있는 폴더'의 하나 (나머지는 책갈피 줄)
 for (const s of SHOTS) {
-  const snapRows = rows(s.lang)
-  const counts = { all: 7, waiting: 1, stopped: 1, done: 2, working: 2, idle: 1 }
-  const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts, closed: closedList(s.lang), pins: pins(snapRows) }))
-  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + (s.settings ? '&zoom=0.78' : '&zoom=0.72') // 설정 칸은 여섯 칸이 한 줄에, 목록은 맨 위 바와 탭 여섯 개가 한 줄씩 + 최근에 닫은 세션 칸까지 들어가게
+  const snapRows = s.folders ? folderRows(s.lang) : rows(s.lang)
+  const counts = s.folders ? { all: 2, waiting: 0, stopped: 0, done: 1, working: 1, idle: 0 } : { all: 7, waiting: 1, stopped: 1, done: 2, working: 2, idle: 1 }
+  const chips = s.folders ? 1 : 3
+  const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts, closed: closedList(s.lang), ...(s.folders ? { frequent: frequentList(s.lang), folders: PLACES } : { pins: pins(snapRows) }) }))
+  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + (s.settings ? '&zoom=0.78' : s.folders ? '&zoom=0.95' : '&zoom=0.72') // 설정 칸은 여섯 칸이 한 줄에, 목록은 맨 위 바와 탭 여섯 개가 한 줄씩 + 최근에 닫은 세션 칸까지 들어가게
   writeFileSync(join(work, 'frame.html'), frame(s, url))
   await send('Page.navigate', { url: base + '/frame.html?' + Date.now() })
   await sleep(300)
   const inFrame = (code) => run('const w = document.querySelector("iframe").contentWindow; const document_ = w.document; return await (async (document, window) => {' + code + '})(document_, w)')
-  for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip').length === 3")); i++) await sleep(50)
+  for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('.chip').length === " + chips)); i++) await sleep(50)
   await inFrame("document.activeElement?.blur()")
   if (s.settings) {
     await inFrame("document.getElementById('setBtn').click()")
     await inFrame('await ' + PICTURE)
     for (let i = 0; i < 100 && !(await inFrame("return document.querySelectorAll('#list .chip .art.badge img').length === 3")); i++) await sleep(50)
     await inFrame("document.activeElement?.blur()")
+  }
+  // 커서의 풍선 도움말은 찍히지 않으므로, 키보드 초점에 뜨는 같은 글을 찍는다
+  if (s.folders) {
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await inFrame("document.body.style.overflow = 'visible'; window.focus(); document.querySelector('[data-folder=\"w:notes\"]').focus({ focusVisible: true })")
   }
   await sleep(200)
   await save(s.file)

@@ -172,6 +172,11 @@ export function listHtml(rows: readonly Row[], counts: Counts, filter: Category,
   return listItems(rows, counts, filter, now, art, lang).join('')
 }
 
+/** 목록 아래 칸의 머리 (누르면 접고 편다): 제목과 개수. id 로 버튼(…Toggle)과 접히는 목록(…List)을 잇는다 */
+export const sectionHead = (id: string, title: string, count: number, open: boolean): string =>
+  `<button id="${id}Toggle" class="cl-head" type="button" aria-expanded="${open}" aria-controls="${id}List">` +
+  `<span>${esc(title)}</span> <b>${count}</b><span class="cl-grow"></span><span class="cl-caret" aria-hidden="true">▾</span></button>`
+
 /** 목록 아래 '최근에 닫은 세션' 칸. 닫은 것이 없거나 옛 Orca 라 목록이 없으면 '' (칸을 숨긴다).
  *  open: 펼쳤는지 (접으면 머리와 개수만). opening: 지금 여는 세션 (그동안 모든 다시 열기 버튼을 막는다). failed: 열지 못한 세션 (빨간 안내) */
 export function closedHtml(
@@ -183,9 +188,7 @@ export function closedHtml(
 ): string {
   if (!list) return '' // 옛 Orca: 다시 열 수 없어 칸을 보내지 않는다
   const m = t(lang)
-  const head =
-    `<button id="closedToggle" class="cl-head" type="button" aria-expanded="${open}" aria-controls="closedList">` +
-    `<span>${esc(m.closedTitle)}</span> <b>${list.length}</b><span class="cl-grow"></span><span class="cl-caret" aria-hidden="true">▾</span></button>`
+  const head = sectionHead('closed', m.closedTitle, list.length, open)
   if (!open) return `<div class="cl-sec">${head}</div>`
   // 비어 있어도 칸은 보인다: 이런 기능이 있다는 것을 탭을 잃기 전에 알게
   if (!list.length) return `<div class="cl-sec">${head}<div id="closedList" class="cl-list"><div class="cl-empty">${esc(m.closedEmpty)}</div></div></div>`
@@ -217,7 +220,7 @@ const ICON_BUBBLE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none"
 export const ICON_CHECKS = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L7 17l-5-5"/><path d="M22 10l-7.5 7.5L13 16"/></svg>'
 const ICON_STAR = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.49l-5.87 3.09 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>'
 
-/** 패널의 뼈대. 화면 순서가 곧 탭 키 순서다: 바(⚙·의견·별) → 업데이트 소식 → 분류 탭 → 목록 → 최근에 닫은 세션.
+/** 패널의 뼈대. 화면 순서가 곧 탭 키 순서다: 바(⚙·의견·별) → 업데이트 소식 → 분류 탭 → 목록 → 최근에 닫은 세션 → 자주 연 폴더 (뒤의 둘은 #closed 안에 그린다).
  *  바는 0.23 까지 맨 아래에 있었다. 줄 수는 그대로라 패널 길이는 같고, 긴 목록에서도 ⚙ 가 바로 보인다.
  *  바의 버튼은 그림뿐이다: 짧은 이름은 화면 낭독기에(aria-label), 무엇을 하는지는 커서를 올리거나 키보드 초점이 오면 바로 뜨는 설명에 둔다
  *  (data-tip 을 패널 CSS 가 그린다. 브라우저의 title 은 늦게 뜨고 우리 설명과 겹쳐서 쓰지 않는다). CSS 로 그린 글자는 화면 낭독기가 읽지 않아 aria-description 에도 넣는다.
